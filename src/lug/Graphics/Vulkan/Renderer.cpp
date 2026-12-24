@@ -194,6 +194,7 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
 
         instanceBuilder.setApplicationInfo(appName, appVersion);
         instanceBuilder.setEngineInfo(LUG_NAME, {LUG_VERSION_MAJOR, LUG_VERSION_MINOR, LUG_VERSION_PATCH});
+        instanceBuilder.setRequiredVulkanVersion({1, 0, 0});
 
         instanceBuilder.setLayers(_loadedInstanceLayers);
         instanceBuilder.setExtensions(_loadedInstanceExtensions);
