@@ -1,8 +1,11 @@
 #pragma once
 
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 #include <lug/System/Export.hpp>
 #include <lug/System/Logger/Common.hpp>

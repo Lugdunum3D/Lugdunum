@@ -67,7 +67,7 @@ constexpr const char* handlerName = "MyTestHandler";
 TEST(OstreamHandler, Stdout) {
     Handler* handler = makeHandler<OstreamHandler>(handlerName, std::cout);
     priv::Message msg;
-    msg.formatted << "Hello world!";
+    msg.formatted.append(fmt::string_view("Hello world!"));
     Util::capture(std::cout);
     handler->handle(msg);
     EXPECT_EQ(Util::getCaptured(), "Hello world!");
@@ -79,7 +79,7 @@ TEST(OstreamHandler, Stdout) {
 TEST(OstreamHandler, Stderr) {
     Handler* handler = makeHandler<OstreamHandler>(handlerName, std::cerr);
     priv::Message msg;
-    msg.formatted << "Hello world!";
+    msg.formatted.append(fmt::string_view("Hello world!"));
     Util::capture(std::cerr);
     handler->handle(msg);
     EXPECT_EQ(Util::getCaptured(), "Hello world!");
@@ -91,7 +91,7 @@ TEST(OstreamHandler, Stderr) {
 TEST(OstreamHandler, StdoutHandler) {
     Handler* handler = makeHandler<StdoutHandler>(handlerName);
     priv::Message msg;
-    msg.formatted << "Hello world!";
+    msg.formatted.append(fmt::string_view("Hello world!"));
     Util::capture(std::cout);
     handler->handle(msg);
     EXPECT_EQ(Util::getCaptured(), "Hello world!");
@@ -103,7 +103,7 @@ TEST(OstreamHandler, StdoutHandler) {
 TEST(OstreamHandler, StderrHandler) {
     Handler* handler = makeHandler<StderrHandler>(handlerName);
     priv::Message msg;
-    msg.formatted << "Hello world!";
+    msg.formatted.append(fmt::string_view("Hello world!"));
     Util::capture(std::cerr);
     handler->handle(msg);
     EXPECT_EQ(Util::getCaptured(), "Hello world!");
@@ -117,7 +117,7 @@ TEST(OstreamHandler, StringStream) {
 
     Handler* handler = makeHandler<OstreamHandler>(handlerName, test);
     priv::Message msg;
-    msg.formatted << "Hello world!";
+    msg.formatted.append(fmt::string_view("Hello world!"));
     Util::capture(test);
     handler->handle(msg);
     EXPECT_EQ(Util::getCaptured(), "Hello world!");
@@ -138,13 +138,13 @@ TEST(OstreamHandler, CallsFormat) {
     EXPECT_CALL(*(formatter.get()), format(AllOf(
         Field(&priv::Message::loggerName, StrEq("Test")),
         Field(&priv::Message::level, Level::Info),
-        Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq("Hello world!")))
+        Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq("Hello world!")))
     ))).Times(1);
 
     Handler* handler = makeHandler<StdoutHandler>(handlerName);
     handler->setFormatter(std::move(formatter));
     priv::Message msg("Test", Level::Info);
-    msg.raw << "Hello world!";
+    msg.raw.append(fmt::string_view("Hello world!"));
     handler->format(msg);
 
     LoggingFacility::clear();

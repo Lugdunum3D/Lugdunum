@@ -7,7 +7,7 @@ namespace Logger {
 LogCatHandler::LogCatHandler(const std::string& name) : Handler(name) {}
 
 void LogCatHandler::handle(const priv::Message& msg) {
-    __android_log_write(lugLevelToLogCatPrio(msg.level), msg.loggerName.c_str(), msg.formatted.c_str());
+    __android_log_write(lugLevelToLogCatPrio(msg.level), msg.loggerName.c_str(), fmt::to_string(msg.formatted).c_str());
 }
 
 void LogCatHandler::flush() {

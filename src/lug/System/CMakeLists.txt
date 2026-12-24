@@ -79,11 +79,15 @@ endif()
 source_group("src" FILES ${SRC})
 source_group("inc" FILES ${INC})
 
-find_package(Threads)
+find_package(Threads REQUIRED)
 
-# define the target
+# Define the target
 lug_add_library(lug-system
-                SOURCES ${SRC} ${INC}
-                EXTERNAL_LIBS ${EXT_LIBRARIES}
-                ${CMAKE_THREAD_LIBS_INIT}
+    SOURCES
+        ${SRC}
+        ${INC}
+    EXTERNAL_LIBS
+        ${EXT_LIBRARIES}
+        fmt::fmt-header-only
+        Threads::Threads
 )

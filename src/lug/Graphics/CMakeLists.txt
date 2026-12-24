@@ -343,83 +343,49 @@ if(LUG_OS_ANDROID)
     list(APPEND EXT_LIBRARIES android)
 endif()
 
-# Find glTF2-loader
-find_package(GLTF2-Loader)
+# Dependencies
+find_package(GLTF2-Loader REQUIRED)
+find_package(Threads REQUIRED)
 
-if (NOT GLTF2-LOADER_FOUND)
-    if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/glTF2-loader")
-        message(FATAL_ERROR "Can't find glTF2-loader in the thirdparty directory")
-    endif()
-
-    set(GLTF2-LOADER_ROOT "${LUG_THIRDPARTY_DIR}/glTF2-loader")
-
-    find_package(GLTF2-Loader REQUIRED)
-
-    message(STATUS "Found glTF2-loader library: ${GLTF2-LOADER_LIBRARY}")
-    message(STATUS "Found glTF2-loader includes: ${GLTF2-LOADER_INCLUDE_DIR}")
-endif()
-
-include_directories(${GLTF2-LOADER_INCLUDE_DIR})
-
-find_package(Threads)
-
-# find imgui
-if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/imgui")
-    message(FATAL_ERROR "Can't find imgui in the thirdparty directory")
-endif()
-
-set(IMGUI_INCLUDE_DIR ${LUG_THIRDPARTY_DIR}/imgui/include)
-message(STATUS "Found Imgui: ${IMGUI_INCLUDE_DIR}")
-
-set(IMGUI_SOURCE_DIR ${LUG_THIRDPARTY_DIR}/imgui/src)
-message(STATUS "Found Imgui: ${IMGUI_SOURCE_DIR}")
-
-include_directories(${IMGUI_INCLUDE_DIR})
+# Dear ImGui
+set(IMGUI_DIR "${LUG_THIRDPARTY_DIR}/imgui")
+set(IMGUI_FREETYPE_DIR "${LUG_THIRDPARTY_DIR}/imgui_club/imgui_freetype")
 
 set(IMGUI_SOURCE_FILES
-    ${IMGUI_SOURCE_DIR}/imgui.cpp
-    ${IMGUI_SOURCE_DIR}/imgui_demo.cpp
-    ${IMGUI_SOURCE_DIR}/imgui_draw.cpp
+    "${IMGUI_DIR}/imgui.cpp"
+    "${IMGUI_DIR}/imgui_demo.cpp"
+    "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_FREETYPE_DIR}/imgui_freetype.cpp"
 )
 
-# find imgui_club
-if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/imgui_club")
-    message(FATAL_ERROR "Can't find imgui_club in the thirdparty directory")
-endif()
-
-set(IMGUI_CLUB_DIR ${LUG_THIRDPARTY_DIR}/imgui_club)
-message(STATUS "Found Imgui_club: ${IMGUI_CLUB_DIR}")
-
-include_directories(${IMGUI_CLUB_DIR}/include)
-list(APPEND IMGUI_SOURCE_FILES ${IMGUI_CLUB_DIR}/src/imgui_freetype.cpp)
-
-# find freetype
-find_package(Freetype)
-if (NOT FREETYPE_FOUND)
-    if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/freetype")
-        message(FATAL_ERROR "Can't find freetype in the thirdparty directory")
-    endif()
-
-    if(LUG_OS_ANDROID)
-        set(CMAKE_FIND_ROOT_PATH "${LUG_THIRDPARTY_DIR}/freetype")
-    else()
-        set(ENV{FREETYPE_DIR} "${LUG_THIRDPARTY_DIR}/freetype")
-    endif()
-    find_package(Freetype REQUIRED)
-
-    message(STATUS "Found freetype include : ${FREETYPE_INCLUDE_DIRS}")
-    message(STATUS "Found freetype library : ${FREETYPE_LIBRARIES}")
-endif()
-
-include_directories(${FREETYPE_INCLUDE_DIRS})
-
 if(LUG_COMPILER_GCC)
-    set_source_files_properties(${IMGUI_SOURCE_FILES} PROPERTIES COMPILE_FLAGS -Wno-error=maybe-uninitialized)
+    set_source_files_properties(${IMGUI_SOURCE_FILES}
+        PROPERTIES COMPILE_FLAGS -Wno-error=maybe-uninitialized)
 endif()
 
-# define the target
+# Define the target
 lug_add_library(lug-graphics
-                SOURCES ${SRC} ${INC} ${IMGUI_SOURCE_FILES}
-                DEPENDS lug-window lug-system lug-math
-                EXTERNAL_LIBS ${EXT_LIBRARIES} ${GLTF2-LOADER_LIBRARY} ${SHADERC_LIBRARY} ${CMAKE_THREAD_LIBS_INIT} ${FREETYPE_LIBRARIES}
+    SOURCES
+        ${SRC}
+        ${INC}
+        ${IMGUI_SOURCE_FILES}
+    DEPENDS
+        lug-window
+        lug-system
+        lug-math
+    EXTERNAL_LIBS
+        ${EXT_LIBRARIES}
+        ${GLTF2-LOADER_LIBRARY}
+        Vulkan::Headers
+        unofficial::shaderc::shaderc
+        Freetype::Freetype
+        Threads::Threads
+)
+
+target_include_directories(lug-graphics
+    PUBLIC
+        "${GLTF2-LOADER_INCLUDE_DIR}"
+    PRIVATE
+        "${IMGUI_DIR}"
+        "${IMGUI_FREETYPE_DIR}"
 )

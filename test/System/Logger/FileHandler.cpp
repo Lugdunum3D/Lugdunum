@@ -26,13 +26,13 @@ TEST(FileHandler, CallsFormat) {
     EXPECT_CALL(*(formatter.get()), format(AllOf(
         Field(&priv::Message::loggerName, StrEq("Test")),
         Field(&priv::Message::level, Level::Info),
-        Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq("Hello world!")))
+        Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq("Hello world!")))
     ))).Times(1);
 
     Handler* handler = makeHandler<FileHandler>(handlerName, "toto", true);
     handler->setFormatter(std::move(formatter));
     priv::Message msg("Test", Level::Info);
-    msg.raw << "Hello world!";
+    msg.raw.append(fmt::string_view("Hello world!"));
     handler->format(msg);
 
     LoggingFacility::clear();
@@ -41,7 +41,7 @@ TEST(FileHandler, CallsFormat) {
 TEST(FileHandler, Test) {
     Handler* handler = makeHandler<FileHandler>(handlerName, fileName, true);
     priv::Message msg("Test", Level::Info);
-    msg.raw << "Hello world!";
+    msg.raw.append(fmt::string_view("Hello world!"));
     handler->setPattern("%v\n");
     handler->format(msg);
     handler->handle(msg);

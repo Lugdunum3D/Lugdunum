@@ -14,23 +14,23 @@ TEST(Formatter, Formats) {
     Formatter formatter("[%v]\n");
 
     priv::Message msg("Test", Level::Info);
-    msg.raw << "Hello world!";
+    msg.raw.append(fmt::string_view("Hello world!"));
 
     formatter.format(msg);
 
-    ASSERT_STREQ(msg.formatted.c_str(), "[Hello world!]\n");
+    ASSERT_EQ(fmt::to_string(msg.formatted), "[Hello world!]\n");
 }
 
 TEST(Formatter, FormatsWithLevel) {
     Formatter formatter("[%l][%v]\n");
 
     priv::Message msg("Test", Level::Info);
-    msg.raw << "Hello world!";
+    msg.raw.append(fmt::string_view("Hello world!"));
 
     auto testOneLevel = [&](Level level, std::string stringified) {
         msg.level = level;
         formatter.format(msg);
-        ASSERT_STREQ(msg.formatted.c_str(), ("[" + stringified + "][Hello world!]\n").c_str());
+        ASSERT_EQ(fmt::to_string(msg.formatted), "[" + stringified + "][Hello world!]\n");
     };
 
     testOneLevel(Level::Debug,   "DEBUG  ");
@@ -67,7 +67,7 @@ TEST(Formatter, FormatsTime) {
     std::stringstream ss;
     ss << std::put_time(&tf, "%y-%Y-%m-%d-%H-%M-%S\n");
 
-    ASSERT_STREQ(msg.formatted.c_str(), ss.str().c_str());
+    ASSERT_EQ(fmt::to_string(msg.formatted), ss.str());
 }
 
 }
