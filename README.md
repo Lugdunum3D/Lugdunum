@@ -2,7 +2,7 @@
 
 Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Hello](./samples/hello) to see the Damaged Helmet rendered with physically based materials, environment lighting and bloom.
 
-![Hello sample showing the Damaged Helmet](./doc/hello.jpg)
+![Hello sample showing the Damaged Helmet](./doc/Capture d'écran 2026-12-24 105935.png)
 
 *Battle Damaged Sci-fi Helmet – PBR* by [theblueturtle_](https://sketchfab.com/models/b81008d513954189a063ff901f7abfe4).
 
