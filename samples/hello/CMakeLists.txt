@@ -1,40 +1,39 @@
-cmake_minimum_required(VERSION 3.1)
+# Hello sample
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/modules")
-
-# use macros
-include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Macros.cmake)
-
-# determine the build type
-lug_set_option(CMAKE_BUILD_TYPE Release STRING "Choose the type of build (Debug or Release)")
-
-if(ANDROID)
-    populate_android_infos()
-endif()
-
-# set the path of thirdparty
-lug_set_option(LUG_THIRDPARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../thirdparty" STRING "Choose the path for the thirdparty directory")
-
-# project name
-project(hello)
-
-# use config
-include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Config.cmake)
-
-# use sample' macros
-include(${PROJECT_SOURCE_DIR}/../Macros.cmake)
-
-set(SRC
-    src/Application.cpp
+add_executable(hello
     src/main.cpp
-)
-source_group("src" FILES ${SRC})
-
-set(INC
+    src/Application.cpp
     include/Application.hpp
 )
-source_group("inc" FILES ${INC})
 
+target_include_directories(hello
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(hello
+    PRIVATE
+        lug-core
+        lug-graphics
+        lug-system
+        lug-window
+        lug-math
+)
+
+# Resources
+set(LUG_RESOURCES_DIR "${PROJECT_SOURCE_DIR}/resources")
+
+# Shader compiler
+find_program(GLSLC_EXECUTABLE
+    NAMES glslc
+    HINTS
+        "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/shaderc"
+    REQUIRED
+)
+
+message(STATUS "Found glslc: ${GLSLC_EXECUTABLE}")
+
+# GLSL shaders compiled to SPIR-V
 set(SHADERS
     gui.frag
     gui.vert
@@ -51,7 +50,33 @@ set(SHADERS
     blur-blend.frag
 )
 
-set(LUG_RESOURCES
+set(COMPILED_SHADERS)
+
+foreach(SHADER IN LISTS SHADERS)
+    set(INPUT "${LUG_RESOURCES_DIR}/shaders/${SHADER}")
+    set(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shaders/${SHADER}.spv")
+
+    add_custom_command(
+        OUTPUT "${OUTPUT}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        COMMAND "${GLSLC_EXECUTABLE}" "${INPUT}" -o "${OUTPUT}"
+        DEPENDS "${INPUT}"
+        COMMENT "Compiling shader ${SHADER}"
+        VERBATIM
+    )
+
+    list(APPEND COMPILED_SHADERS "${OUTPUT}")
+endforeach()
+
+add_custom_target(hello-shaders
+    DEPENDS ${COMPILED_SHADERS}
+)
+
+add_dependencies(hello hello-shaders)
+
+# Runtime resources
+set(RESOURCES
     models/DamagedHelmet/DamagedHelmet.bin
     models/DamagedHelmet/DamagedHelmet.gltf
     models/DamagedHelmet/textures/Default_AO.jpg
@@ -65,11 +90,21 @@ set(LUG_RESOURCES
     shaders/forward/shader.vert
 )
 
-include_directories(include)
+foreach(RESOURCE IN LISTS RESOURCES)
+    configure_file(
+        "${LUG_RESOURCES_DIR}/${RESOURCE}"
+        "${CMAKE_CURRENT_BINARY_DIR}/${RESOURCE}"
+        COPYONLY
+    )
+endforeach()
 
-lug_add_sample(hello
-               SOURCES ${SRC} ${INC}
-               DEPENDS core graphics system window math
-               SHADERS ${SHADERS}
-               LUG_RESOURCES ${LUG_RESOURCES}
-)
+# Copy runtime DLLs next to the executable
+if(WIN32 AND BUILD_SHARED_LIBS)
+    add_custom_command(TARGET hello POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:hello>
+            $<TARGET_FILE_DIR:hello>
+        COMMAND_EXPAND_LISTS
+        VERBATIM
+    )
+endif()

@@ -1,0 +1,14 @@
+{
+  "name": "lugdunum",
+  "version": "0.1.0",
+  "builtin-baseline": "86ca3afa1af6ac43be1ecebd4245aa129a82b278",
+  "dependencies": [
+    "vulkan-headers",
+    "shaderc",
+    "fmt",
+    {
+         "name": "freetype",
+        "default-features": false
+    }
+  ]
+}

@@ -43,3 +43,9 @@ build/
 # Android Studio
 *.iml
 /.vs
+
+# vcpkg
+/vcpkg_installed/
+
+# Third Party Libraries
+/thirdparty/

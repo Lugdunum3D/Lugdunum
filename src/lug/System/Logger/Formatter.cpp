@@ -36,7 +36,7 @@ std::string MessageFlag::format(Message* message) const {
         return "NoMsg!";
     }
 
-    return message->raw.str();
+    return fmt::to_string(message->raw);
 }
 
 } // namespace priv
@@ -182,9 +182,9 @@ void Formatter::format(priv::Message& msg, const std::tm* now) {
 
     for (priv::Token& elem : _formatChain) {
         if (elem.basic) {
-            msg.formatted << (this->*elem.basic)(now);
+            msg.formatted.append((this->*elem.basic)(now));
         } else if (elem.advanced) {
-            msg.formatted << elem.advanced->format(&msg);
+            msg.formatted.append(elem.advanced->format(&msg));
         }
     }
 }

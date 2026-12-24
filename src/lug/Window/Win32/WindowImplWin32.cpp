@@ -422,7 +422,7 @@ void WindowImpl::processWindowEvents(UINT message, WPARAM wParam, LPARAM lParam)
             // The mouse has moved, if the cursor is in our window we must refresh the cursor
             if (LOWORD(lParam) == HTCLIENT)
                 SetCursor(_cursor);
-            break;
+            return;
 
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:

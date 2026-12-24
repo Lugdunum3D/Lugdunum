@@ -23,7 +23,7 @@ TEST(Logger, OneHandler) {
     EXPECT_CALL(*handler, handle(AllOf(
         Field(&priv::Message::loggerName, StrEq(loggerName)),
         Field(&priv::Message::level, Level::Info),
-        Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq(helloWorld)))
+        Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq(helloWorld)))
     ))).Times(1);
 
     logger->addHandler(handler);
@@ -41,13 +41,13 @@ TEST(Logger, TwoHandlers) {
     EXPECT_CALL(*handler, handle(AllOf(
         Field(&priv::Message::loggerName, StrEq(loggerName)),
         Field(&priv::Message::level, Level::Info),
-        Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq(helloWorld)))
+        Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq(helloWorld)))
     ))).Times(1);
 
     EXPECT_CALL(*handler2, handle(AllOf(
         Field(&priv::Message::loggerName, StrEq(loggerName)),
         Field(&priv::Message::level, Level::Info),
-        Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq(helloWorld)))
+        Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq(helloWorld)))
     ))).Times(1);
 
     logger->addHandler(handler);
@@ -65,7 +65,7 @@ TEST(Logger, Fmt) {
     EXPECT_CALL(*handler, handle(AllOf(
         Field(&priv::Message::loggerName, StrEq(loggerName)),
         Field(&priv::Message::level, Level::Info),
-        Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq("abracadabra 101010")))
+        Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq("abracadabra 101010")))
     ))).Times(1);
 
     logger->addHandler(handler);
@@ -209,7 +209,7 @@ TEST(Logger, OstreamCustomClass) {
     MockHandler* handler = makeHandler<MockHandler>(handlerName);
     Custom custom;
 
-    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq("Test"))))).Times(2);
+    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq("Test"))))).Times(2);
 
     logger->addHandler(handler);
     logger->info("{}", custom);
@@ -241,7 +241,7 @@ TEST(Logger, OstreamEnum) {
     MockHandler* handler = makeHandler<MockHandler>(handlerName);
     TestEnum custom = TEST_1;
 
-    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq("TEST_1"))))).Times(2);
+    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq("TEST_1"))))).Times(2);
 
     logger->addHandler(handler);
     logger->info("{}", custom);
@@ -249,7 +249,7 @@ TEST(Logger, OstreamEnum) {
 
     custom = TEST_0;
 
-    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, StrEq("TEST_0"))))).Times(2);
+    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, StrEq("TEST_0"))))).Times(2);
 
     logger->addHandler(handler);
     logger->info("{}", custom);
@@ -284,7 +284,7 @@ TEST(Logger, ExceptionHandler) {
     MockHandler* handler = makeHandler<MockHandler>(handlerName);
     Custom custom{true};
 
-    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, Property(&fmt::MemoryWriter::c_str, HasSubstr("Uncaught"))))).Times(1);
+    EXPECT_CALL(*handler, handle(Field(&priv::Message::raw, ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); }, HasSubstr("Uncaught"))))).Times(1);
 
     logger->addHandler(handler);
     logger->info(custom);
@@ -298,7 +298,7 @@ TEST(Logger, LogsExceptionWhenParseFails) {
     MockHandler* handler = makeHandler<MockHandler>(handlerName);
 
     EXPECT_CALL(*handler, handle(Field(&priv::Message::raw,
-                                       Property(&fmt::MemoryWriter::c_str,
+                                       ResultOf([](const fmt::memory_buffer& b) { return fmt::to_string(b); },
                                        HasSubstr("cannot switch from manual to automatic argument indexing"))))
     ).Times(1);
 

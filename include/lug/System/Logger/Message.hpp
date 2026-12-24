@@ -27,8 +27,8 @@ public:
     const std::string loggerName;
     Level level;
 
-    fmt::MemoryWriter raw;
-    fmt::MemoryWriter formatted;
+    fmt::memory_buffer raw;
+    fmt::memory_buffer formatted;
 };
 
 } // priv
