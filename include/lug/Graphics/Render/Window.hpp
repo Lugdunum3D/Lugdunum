@@ -31,6 +31,9 @@ public:
 
     virtual bool beginFrame(const lug::System::Time& elapsedTime) = 0;
     virtual bool endFrame() = 0;
+
+    virtual bool isKeyboardCaptured() const { return false; }
+    virtual bool isMouseCaptured() const { return false; }
 };
 
 } // Render

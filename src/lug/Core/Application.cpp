@@ -47,12 +47,25 @@ bool Application::run() {
     while (!_closed && _window && _window->isOpen()) {
         const auto elapsedTime = clock.reset();
 
+        _input.beginFrame();
+        _input.setKeyboardCaptured(_window->isKeyboardCaptured());
+        _input.setMouseCaptured(_window->isMouseCaptured());
+
         // Poll events
         {
             lug::Window::Event event;
 
             while (_window->pollEvent(event)) {
-                onEvent(event);
+                // Always drain releases and window events, including during UI capture.
+                _input.processEvent(event);
+                using Type = lug::Window::Event::Type;
+                const bool keyboard = event.type == Type::KeyPressed || event.type == Type::KeyReleased ||
+                                      event.type == Type::CharEntered;
+                const bool mouse = event.type == Type::ButtonPressed || event.type == Type::ButtonReleased ||
+                                   event.type == Type::MouseMoved || event.type == Type::MouseWheel;
+                if (!(keyboard && _input.isKeyboardCaptured()) && !(mouse && _input.isMouseCaptured())) {
+                    onEvent(event);
+                }
             }
         }
 

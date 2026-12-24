@@ -206,6 +206,11 @@ bool Window::pollEvent(Event& event) {
             return false;
         }
 
+        if (event.type == Event::Type::FocusLost) {
+            initKeyState();
+            initMouseState();
+        }
+
         if (event.type == Event::Type::KeyPressed) {
             _keyState[event.key.code] = true;
         } else if (event.type == Event::Type::KeyReleased) {

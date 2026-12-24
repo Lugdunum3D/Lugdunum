@@ -5,6 +5,8 @@ set(SRCROOT ${PROJECT_SOURCE_DIR}/src/lug/Core)
 set(SRC
      ${SRCROOT}/Application.cpp
      ${SRCROOT}/FreeMovement.cpp
+     ${SRCROOT}/Input/ActionMap.cpp
+     ${SRCROOT}/Input/InputManager.cpp
 )
 source_group("src" FILES ${SRC})
 
@@ -13,6 +15,8 @@ set(INC
     ${INCROOT}/Application.hpp
     ${INCROOT}/Application.inl
     ${INCROOT}/FreeMovement.hpp
+    ${INCROOT}/Input/ActionMap.hpp
+    ${INCROOT}/Input/InputManager.hpp
     ${INCROOT}/Version.hpp
     ${INCROOT}/Version.inl
     ${INCROOT}/Export.hpp

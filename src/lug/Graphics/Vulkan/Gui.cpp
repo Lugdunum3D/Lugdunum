@@ -579,37 +579,38 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
     return true;
 }
 
-bool Gui::processEvent(const lug::Window::Event event) {
+void Gui::processEvent(const lug::Window::Event& event) {
+    using Type = lug::Window::Event::Type;
+    using Button = lug::Window::Mouse::Button;
     ImGuiIO& io = ImGui::GetIO();
 
-    if (io.WantCaptureMouse) {
-        if (event.type == lug::Window::Event::Type::ButtonPressed ||
-            event.type == lug::Window::Event::Type::ButtonReleased) {
-            switch (event.mouse.code) {
-                case lug::Window::Mouse::Button::Left:
-                    io.MouseDown[0] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::Right:
-                    io.MouseDown[1] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::Middle:
-                    io.MouseDown[2] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::XButton1:
-                    io.MouseDown[3] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::XButton2:
-                    io.MouseDown[4] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                default:
-                    break;
+    // ImGui needs all inputs, even while the application owns the keyboard/mouse.
+    switch (event.type) {
+        case Type::KeyPressed:
+        case Type::KeyReleased:
+            io.KeysDown[static_cast<int>(event.key.code)] = event.type == Type::KeyPressed;
+            io.KeyCtrl = event.key.ctrl;
+            io.KeyShift = event.key.shift;
+            io.KeyAlt = event.key.alt;
+            io.KeySuper = event.key.system;
+            break;
+        case Type::CharEntered:
+            if (event.character.val >= 32) {
+                io.AddInputCharacter(static_cast<ImWchar>(event.character.val));
             }
-            return true;
-        } else if (event.type == lug::Window::Event::Type::MouseWheel) {
-                io.MouseWheel += static_cast<float>(event.mouse.scrollOffset.xOffset);
-                return true;
-        } else if (event.type == lug::Window::Event::Type::TouchScreenChange) {
-            if (event.touchScreen.drag) {
+            break;
+        case Type::ButtonPressed:
+        case Type::ButtonReleased:
+            if (event.mouse.code >= Button::Left && event.mouse.code <= Button::XButton2) {
+                const int index = static_cast<int>(event.mouse.code) - static_cast<int>(Button::Left);
+                io.MouseDown[index] = event.type == Type::ButtonPressed;
+            }
+            break;
+        case Type::MouseWheel:
+            io.MouseWheel += static_cast<float>(event.mouse.scrollOffset.yOffset);
+            break;
+        case Type::TouchScreenChange:
+            if (event.touchScreen.drag && io.DisplaySize.y > 0.0f) {
                 float draggedDistance = sqrtf(((event.touchScreen.coordinates[0].x()  - io.MousePosPrev.x ) * (event.touchScreen.coordinates[0].x()  - io.MousePosPrev.x))
                 + ((event.touchScreen.coordinates[0].y()  - io.MousePosPrev.y) * (event.touchScreen.coordinates[0].y()  - io.MousePosPrev.y)));
                 if ((static_cast<float>(io.MousePosPrev.y) - event.touchScreen.coordinates[0].y()) > 0) {
@@ -618,29 +619,20 @@ bool Gui::processEvent(const lug::Window::Event event) {
                     io.MouseWheel += draggedDistance / (io.DisplaySize.y - static_cast<float>(io.MousePosPrev.y));
                 }
             }
-            return true;
-        }
+            break;
+        case Type::FocusLost:
+            for (auto& down : io.KeysDown) {
+                down = false;
+            }
+            for (auto& down : io.MouseDown) {
+                down = false;
+            }
+            io.KeyCtrl = io.KeyShift = io.KeyAlt = io.KeySuper = false;
+            io.MouseWheel = 0.0f;
+            break;
+        default:
+            break;
     }
-
-    if (io.WantCaptureKeyboard) {
-        if (event.type == lug::Window::Event::Type::KeyPressed ||
-            event.type == lug::Window::Event::Type::KeyPressed) {
-            io.KeysDown[static_cast<int>(event.key.code)] = (event.type == lug::Window::Event::Type::KeyPressed) ? true : false;
-
-            io.KeyCtrl = static_cast<int>(event.key.ctrl);
-            io.KeyShift = static_cast<int>(event.key.shift);
-            io.KeyAlt = static_cast<int>(event.key.alt);
-            io.KeySuper = static_cast<int>(event.key.system);
-            return true;
-        } else if (event.type == lug::Window::Event::Type::CharEntered && isprint(event.character.val)) {
-            io.AddInputCharacter(static_cast<unsigned short>(event.character.val));
-            return true;
-        } else {
-            io.MouseWheel = 0;
-        }
-    }
-
-    return false;
 }
 
 const Vulkan::API::Semaphore& Gui::getSemaphore(uint32_t currentImageIndex) const {

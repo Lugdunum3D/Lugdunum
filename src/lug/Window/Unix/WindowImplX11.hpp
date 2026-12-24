@@ -45,6 +45,7 @@ private:
 
     Cursor _hiddenCursor{0};    ///< Invisible cursor used to hide the pointer
 
+    Keyboard::ScanCode _scanCodes[256]{};
     bool _keyRepeat{true};
 };
 

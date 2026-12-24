@@ -86,16 +86,41 @@ hello.exe
 popd
 ```
 
-Hello loads `shaders`, `models` and `textures` relative to the working directory. Running from the sample directory lets it find all three. Close the window to return to the repository root.
+Hello loads `config`, `shaders`, `models` and `textures` relative to the working directory. Run it from the sample directory. Close the window to return to the repository root.
 
 | Keys | Action |
 | --- | --- |
-| Z / S, Q / D | Move forward / backward, strafe left / right |
+| WASD (QWERTY), ZQSD (AZERTY) or arrow keys | Move forward, left, backward and right |
 | Space / Left Shift | Move up / down |
 | C / Left Alt | Capture / release the mouse for camera rotation |
 | F1 / F2 | Cycle through display modes |
 | B | Toggle bloom |
 | O / L | Raise / lower the bloom threshold |
+| F3 | Hide or show the interface |
+
+### Configure the controls
+
+The [default bindings](./resources/config/input.ini) are copied to the sample directory at build time. For personal overrides, create `build/samples/hello/config/input.local.ini` and restart Hello. Only include the actions you want to change. Each line replaces all bindings for one action. An empty value disables it.
+
+```ini
+[Camera]
+MoveForward = Key.E, Key.Up
+CaptureMouse = Mouse.Right
+```
+
+`Scan.W` uses the physical position of W on a US keyboard (Z on French AZERTY). `Key.W` follows the active keyboard layout. Scan codes cover the letter and number rows. Use logical keys for arrows, modifiers and function keys. A malformed override file leaves the defaults in place.
+
+Expand **Input** in the BRDF window to see which actions are down. Type in **Filter** to check that the camera and renderer shortcuts stay idle during text entry. Click outside the field to restore controls.
+
+### Test input without a GPU or Google Mock
+
+After configuring the engine in step 4, run these commands from the repository root.
+
+```bat
+cmake -S . -B build -DBUILD_INPUT_TESTS=ON
+cmake --build build --target lug-input-tests
+ctest --test-dir build -R core.input --output-on-failure
+```
 
 ### Troubleshooting
 

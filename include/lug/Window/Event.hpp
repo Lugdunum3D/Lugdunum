@@ -15,7 +15,9 @@ namespace Window {
  * @brief      Represents a keyboard event
  */
 struct LUG_WINDOW_API KeyEvent {
-    Keyboard::Key code; ///< The key that triggered the event
+    Keyboard::Key code;           ///< Logical key for the current layout
+    Keyboard::ScanCode scanCode;  ///< Physical position, or Unknown
+    bool repeat;                  ///< Auto-repeated key press
     bool alt;           ///< True if alt was pressed, False otherwise
     bool ctrl;          ///< True if ctrl was pressed, False otherwise
     bool shift;         ///< True if shift was pressed, False otherwise
@@ -104,7 +106,9 @@ struct LUG_WINDOW_API Event {
         MouseLeave,     ///< Mouse left window event
         MouseEnter,     ///< Mouse entered window event
         GamePadChange,
-        TouchScreenChange
+        TouchScreenChange,
+        FocusLost,
+        FocusGained
     };
 
     Type type;          ///< The type of the event

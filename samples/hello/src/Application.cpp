@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include <fstream>
 
 // TODO: Remove this when the ResourceManager is done
 #include <lug/Graphics/Builder/Camera.hpp>
@@ -44,6 +45,22 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
 
+    _cameraMover.setEventSource(*getWindow(), getInput());
+    auto& actions = getInput().getActionMap();
+    _previousDisplayMode = actions.registerAction("Renderer.PreviousDisplayMode");
+    _nextDisplayMode = actions.registerAction("Renderer.NextDisplayMode");
+    _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
+    _increaseBloomThreshold = actions.registerAction("Renderer.IncreaseBloomThreshold");
+    _decreaseBloomThreshold = actions.registerAction("Renderer.DecreaseBloomThreshold");
+    _toggleGui = actions.registerAction("Debug.ToggleGui");
+    if (!actions.loadFromFile("config/input.ini")) {
+        return false;
+    }
+    const char* local = "config/input.local.ini";
+    if (std::ifstream{local}) {
+        actions.loadOverridesFromFile(local); // Keep the defaults if a local edit is invalid.
+    }
+
     // Load scene
     lug::Graphics::Renderer* renderer = _graphics.getRenderer();
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Resource> sceneResource = renderer->getResourceManager()->loadFile("models/DamagedHelmet/DamagedHelmet.gltf");
@@ -85,7 +102,6 @@ bool Application::init(int argc, char* argv[]) {
 
         // Attach the camera node to the mover
         _cameraMover.setTargetNode(*node);
-        _cameraMover.setEventSource(*_graphics.getRenderer()->getWindow());
 
         // Attach camera to RenderView
         {
@@ -174,33 +190,46 @@ void Application::onEvent(const lug::Window::Event& event) {
     if (event.type == lug::Window::Event::Type::Close) {
         close();
     }
-
-    if (event.type == lug::Window::Event::Type::KeyPressed) {
-        const uint32_t currentDisplayMode = static_cast<uint32_t>(_graphics.getRenderer()->getDisplayMode());
-
-        if (event.key.code == lug::Window::Keyboard::Key::F1) {
-            _graphics.getRenderer()->setDisplayMode(static_cast<::lug::Graphics::Renderer::DisplayMode>(currentDisplayMode == 0 ? 7 : currentDisplayMode - 1));
-        } else if (event.key.code == lug::Window::Keyboard::Key::F2) {
-            _graphics.getRenderer()->setDisplayMode(static_cast<::lug::Graphics::Renderer::DisplayMode>((currentDisplayMode + 1) % 8));
-        } else if (event.key.code == lug::Window::Keyboard::Key::B) {
-            _graphics.getRenderer()->isBloomEnabled(!_graphics.getRenderer()->isBloomEnabled());
-        }
-
-        if (event.key.code == lug::Window::Keyboard::Key::O) {
-            _graphics.getRenderer()->setBlurThreshold(_graphics.getRenderer()->getBlurThreshold() + 0.05f);
-        }
-        else if (event.key.code == lug::Window::Keyboard::Key::L) {
-            _graphics.getRenderer()->setBlurThreshold(_graphics.getRenderer()->getBlurThreshold() - 0.05f);
-        }
-    }
 }
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
-    auto vkTexture = lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(lug::Graphics::Vulkan::Render::SkyBox::getBrdfLut());
+    const auto& input = getInput();
+    auto* renderer = _graphics.getRenderer();
+    if (input.wasPressed(_previousDisplayMode) || input.wasPressed(_nextDisplayMode)) {
+        const auto mode = static_cast<uint32_t>(renderer->getDisplayMode());
+        const auto step = input.wasPressed(_previousDisplayMode) ? 7u : 1u;
+        renderer->setDisplayMode(static_cast<lug::Graphics::Renderer::DisplayMode>((mode + step) % 8));
+    }
+    if (input.wasPressed(_toggleBloom)) {
+        renderer->isBloomEnabled(!renderer->isBloomEnabled());
+    }
+    if (input.wasPressed(_increaseBloomThreshold)) {
+        renderer->setBlurThreshold(renderer->getBlurThreshold() + 0.05f);
+    }
+    if (input.wasPressed(_decreaseBloomThreshold)) {
+        renderer->setBlurThreshold(renderer->getBlurThreshold() - 0.05f);
+    }
+    if (input.wasPressed(_toggleGui)) {
+        _showGui = !_showGui;
+    }
 
-    ImGui::Begin("BRDF Lut", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::Image(vkTexture.get(), ImVec2(200, 200), ImVec2(0, 0), ImVec2(1, 1), ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
-    ImGui::End();
+    if (_showGui) {
+        auto vkTexture = lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(lug::Graphics::Vulkan::Render::SkyBox::getBrdfLut());
+
+        ImGui::Begin("BRDF Lut", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::Image(vkTexture.get(), ImVec2(200, 200), ImVec2(0, 0), ImVec2(1, 1), ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
+        if (ImGui::CollapsingHeader("Input")) {
+            ImGui::InputText("Filter", _actionFilter, sizeof(_actionFilter));
+            const auto& actions = input.getActionMap();
+            for (auto id : actions.getActions()) {
+                const auto& name = actions.getActionName(id);
+                if (name.find(_actionFilter) != std::string::npos) {
+                    ImGui::Text("%s %s", input.isDown(id) ? "[x]" : "[ ]", name.c_str());
+                }
+            }
+        }
+        ImGui::End();
+    }
 
     _cameraMover.onFrame(elapsedTime);
 }

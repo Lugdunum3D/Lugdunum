@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include <lug/Core/Export.hpp>
+#include <lug/Core/Input/InputManager.hpp>
 #include <lug/Core/Version.hpp>
 #include <lug/Graphics/Graphics.hpp>
 #include <lug/Graphics/Render/Window.hpp>
@@ -49,6 +50,9 @@ public:
      */
     lug::Graphics::Graphics& getGraphics();
     const lug::Graphics::Graphics& getGraphics() const;
+
+    Input::InputManager& getInput() { return _input; }
+    const Input::InputManager& getInput() const { return _input; }
 
     /**
      * @brief      Gets the Window attached to the Application.
@@ -199,6 +203,7 @@ private:
         {}                              // renderViewsInitInfo
     };
 
+    Input::InputManager _input;
     lug::Graphics::Render::Window* _window{nullptr};
 
 protected:
