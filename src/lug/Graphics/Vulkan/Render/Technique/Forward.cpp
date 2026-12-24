@@ -534,10 +534,12 @@ bool Forward::render(
     // End of the render pass
     frameData.renderCmdBuffer.endRenderPass();
 
+    VkPipelineStageFlags imageReadyStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     // Resolve the image if antialiasing is enabled
     if (frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
         const auto& viewport = _renderView.getViewport();
 
+        imageReadyStages |= VK_PIPELINE_STAGE_TRANSFER_BIT;
         const VkImageResolve imageResolve = {
             {
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -564,38 +566,60 @@ bool Forward::render(
             {
                 static_cast<uint32_t>(viewport.extent.width),
                 static_cast<uint32_t>(viewport.extent.height),
-                0
+                1
             }
         };
 
-        // TODO: Add this to API::CommandBuffer
-        vkCmdResolveImage(
-            static_cast<VkCommandBuffer>(frameData.renderCmdBuffer),
-            static_cast<VkImage>(frameData.framebuffer.skyboxImage.image),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            static_cast<VkImage>(*frameData.framebuffer.swapchainImageView->getImage()),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            1,
-            &imageResolve
-        );
-        vkCmdResolveImage(
-            static_cast<VkCommandBuffer>(frameData.renderCmdBuffer),
-            static_cast<VkImage>(frameData.framebuffer.sceneImage.image),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            static_cast<VkImage>(frameData.framebuffer.sampledSceneImage.image),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            1,
-            &imageResolve
-        );
-        vkCmdResolveImage(
-            static_cast<VkCommandBuffer>(frameData.renderCmdBuffer),
-            static_cast<VkImage>(frameData.framebuffer.glowImage.image),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            static_cast<VkImage>(frameData.framebuffer.sampledGlowImage.image),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            1,
-            &imageResolve
-        );
+        const auto& fb = frameData.framebuffer;
+        struct ResolvePair {
+            const API::Image* src;
+            const API::Image* dst;
+        };
+        const ResolvePair resolves[] = {
+            {&fb.skyboxImage.image, fb.swapchainImageView->getImage()},
+            {&fb.sceneImage.image, &fb.sampledSceneImage.image},
+            {&fb.glowImage.image, &fb.sampledGlowImage.image}
+        };
+
+        // Resolve reads the multisampled attachments and writes the single-sample images.
+        API::CommandBuffer::CmdPipelineBarrier beforeResolve{};
+        API::CommandBuffer::CmdPipelineBarrier afterResolve{};
+        const auto transition = [&](const API::Image* image, VkImageLayout layout, VkAccessFlags access) {
+            API::CommandBuffer::CmdPipelineBarrier::ImageMemoryBarrier barrier{};
+            barrier.image = image;
+            barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            barrier.newLayout = layout;
+            barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.dstAccessMask = access;
+            beforeResolve.imageMemoryBarriers.push_back(barrier);
+
+            // Restore the layouts expected by the bloom, HDR and presentation passes.
+            barrier.oldLayout = layout;
+            barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            barrier.srcAccessMask = access;
+            barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            afterResolve.imageMemoryBarriers.push_back(barrier);
+        };
+
+        for (const auto& pair : resolves) {
+            transition(pair.src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT);
+            transition(pair.dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT);
+        }
+
+        const VkPipelineStageFlags attachmentAndTransfer =
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+        frameData.renderCmdBuffer.pipelineBarrier(beforeResolve, 0, attachmentAndTransfer, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+        for (const auto& pair : resolves) {
+            vkCmdResolveImage(
+                static_cast<VkCommandBuffer>(frameData.renderCmdBuffer),
+                static_cast<VkImage>(*pair.src), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                static_cast<VkImage>(*pair.dst), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                1, &imageResolve
+            );
+        }
+
+        frameData.renderCmdBuffer.pipelineBarrier(afterResolve, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
     }
 
     if (!frameData.renderCmdBuffer.end() || !frameData.transferCmdBuffer.end()) {
@@ -612,7 +636,7 @@ bool Forward::render(
         frameData.renderCmdBuffer,
         {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)},
         {static_cast<VkSemaphore>(frameData.transferSemaphore), static_cast<VkSemaphore>(imageReadySemaphore)},
-        {VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT},
+        {VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, imageReadyStages},
         static_cast<VkFence>(frameData.renderFence)
     )) {
         LUG_LOG.error("Forward::render: Failed draw pass");
