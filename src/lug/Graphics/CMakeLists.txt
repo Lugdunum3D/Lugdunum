@@ -385,7 +385,17 @@ lug_add_library(lug-graphics
 target_include_directories(lug-graphics
     PUBLIC
         "${GLTF2-LOADER_INCLUDE_DIR}"
-    PRIVATE
         "${IMGUI_DIR}"
+    PRIVATE
         "${IMGUI_FREETYPE_DIR}"
 )
+
+# Export ImGui symbols from lug-graphics on Windows
+if(WIN32 AND BUILD_SHARED_LIBS)
+    target_compile_definitions(lug-graphics
+        PRIVATE
+            "IMGUI_API=__declspec(dllexport)"
+        INTERFACE
+            "IMGUI_API=__declspec(dllimport)"
+    )
+endif()

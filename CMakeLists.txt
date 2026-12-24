@@ -60,6 +60,12 @@ include_directories(SYSTEM ext/)
 # add the subdirectories
 add_subdirectory(src/lug/)
 
+option(BUILD_SAMPLES "Build Lugdunum samples" OFF)
+
+if(BUILD_SAMPLES)
+    add_subdirectory(samples/hello)
+endif()
+
 # setup the install of headers
 install(DIRECTORY include
         DESTINATION .
