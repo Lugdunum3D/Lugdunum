@@ -1192,14 +1192,6 @@ bool BloomPass::initBlurPass() {
     API::Builder::DeviceMemory deviceMemoryBuilder(device);
     deviceMemoryBuilder.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
-    // Use the first command buffer and reset it after
-    auto& cmdBuffer = _framesData[0].transferCmdBuffers[0];
-
-    if (!cmdBuffer.begin()) {
-        LUG_LOG.error("BloomPass::initBlurPass: Can't begin command buffer");
-        return false;
-    }
-
     // Free all descriptor sets after next frameData.fence.wait()
     for (auto& frameData: _framesData) {
         frameData.freeDescriptorSets = true;
@@ -1289,52 +1281,60 @@ bool BloomPass::initBlurPass() {
                     }
                 }
             }
-
-            // Change images layout
-            {
-                API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
-                pipelineBarrier.imageMemoryBarriers.resize(1);
-                pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = 0;
-                pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-
-                // Blur images
-                {
-                    for (auto& blurPass: _framesData[i].blurPasses) {
-                        // blur[0]
-                        pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                        pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                        pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[0];
-                        cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
-
-                        // blur[1]
-                        pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-                        pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                        pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[1];
-                        cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
-                    }
-                }
-
-                // Blend
-                pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                pipelineBarrier.imageMemoryBarriers[0].image = &_framesData[i].blendPass.image;
-                cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
-            }
         }
-    }
-
-    if (!cmdBuffer.end()) {
-        LUG_LOG.error("BloomPass::initBlurPass: Can't end command buffer");
-        return false;
     }
 
     // Create offscreen image memory
     {
         VkResult result{VK_SUCCESS};
         if (!deviceMemoryBuilder.build(_offscreenImagesMemory, &result)) {
-            LUG_LOG.error("Vulkan::Texture::build: Can't create buffer device memory: {}", result);
+            LUG_LOG.error("BloomPass::initBlurPass: Can't allocate offscreen image memory: {}", result);
             return false;
         }
+    }
+
+    // Use the first command buffer and reset it after
+    auto& cmdBuffer = _framesData[0].transferCmdBuffers[0];
+
+    if (!cmdBuffer.begin()) {
+        LUG_LOG.error("BloomPass::initBlurPass: Can't begin command buffer");
+        return false;
+    }
+
+    // All images must be bound to memory before recording their layout transitions.
+    for (uint32_t i = 0; i < frameDataSize; ++i) {
+        API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
+        pipelineBarrier.imageMemoryBarriers.resize(1);
+        pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = 0;
+        pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+        // Blur images
+        {
+            for (auto& blurPass: _framesData[i].blurPasses) {
+                // blur[0]
+                pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[0];
+                cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+
+                // blur[1]
+                pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[1];
+                cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+            }
+        }
+
+        // Blend
+        pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        pipelineBarrier.imageMemoryBarriers[0].image = &_framesData[i].blendPass.image;
+        cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+    }
+
+    if (!cmdBuffer.end()) {
+        LUG_LOG.error("BloomPass::initBlurPass: Can't end command buffer");
+        return false;
     }
 
     // Create offscreen image views
