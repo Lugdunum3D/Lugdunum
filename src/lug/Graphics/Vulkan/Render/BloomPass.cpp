@@ -1,3 +1,4 @@
+#include <utility>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/DeviceMemory.hpp>
@@ -213,6 +214,24 @@ bool BloomPass::renderHdr(
     frameData.hdrCmdBuffer.reset();
     frameData.hdrCmdBuffer.begin();
 
+    // With bloom disabled, HDR samples the scene directly. The usual blend
+    // and cleanup passes that transition this image are both skipped.
+    const bool samplesScene = &image == &_forward.getSceneOffscreenImage(currentImageIndex);
+    const VkPipelineStageFlags sceneStages =
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+    API::CommandBuffer::CmdPipelineBarrier sceneBarrier{};
+    if (samplesScene) {
+        sceneBarrier.imageMemoryBarriers.resize(1);
+        auto& barrier = sceneBarrier.imageMemoryBarriers.front();
+        barrier.image = &image;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        // The last writer is the render pass or the MSAA resolve.
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, sceneStages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+
     // Temporary array of descriptor sets use to render this frame
     // they will replace frameData.texturesDescriptorSets atfer the rendering
     std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
@@ -298,6 +317,14 @@ bool BloomPass::renderHdr(
 
     frameData.hdrCmdBuffer.draw(cmdDraw);
     frameData.hdrCmdBuffer.endRenderPass();
+
+    // Restore the layout expected by the next frame, even if bloom is toggled back on.
+    if (samplesScene) {
+        auto& barrier = sceneBarrier.imageMemoryBarriers.front();
+        std::swap(barrier.oldLayout, barrier.newLayout);
+        std::swap(barrier.srcAccessMask, barrier.dstAccessMask);
+        frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, sceneStages);
+    }
 
     frameData.hdrCmdBuffer.end();
 
