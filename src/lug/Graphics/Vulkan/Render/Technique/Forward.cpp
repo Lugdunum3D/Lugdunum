@@ -453,14 +453,20 @@ bool Forward::render(
                 frameData.skyBoxDescriptorSet = skyBoxDescriptorSet;
             }
 
-            // Bind descriptor set of the skybox
+            // Rebind set 0 because the skybox and model layouts have different push constant ranges.
             {
                 const API::CommandBuffer::CmdBindDescriptors skyBoxBind{
                     /* skyBoxBind.pipelineLayout     */ *pipeline->getPipelineAPI().getLayout(),
                     /* skyBoxBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    /* skyBoxBind.firstSet           */ 1,
-                    /* skyBoxBind.descriptorSets     */ {&frameData.skyBoxDescriptorSet->getDescriptorSet()},
-                    /* skyBoxBind.dynamicOffsets     */ {},
+                    /* skyBoxBind.firstSet           */ 0,
+                    /* skyBoxBind.descriptorSets     */ {
+                        &frameData.cameraDescriptorSet->getDescriptorSet(),
+                        &frameData.skyBoxDescriptorSet->getDescriptorSet()
+                    },
+                    /* skyBoxBind.dynamicOffsets     */ {
+                        frameData.cameraBuffer->getOffset(),
+                        frameData.bloomBuffer->getOffset()
+                    },
                 };
 
                 frameData.renderCmdBuffer.bindDescriptorSets(skyBoxBind);
