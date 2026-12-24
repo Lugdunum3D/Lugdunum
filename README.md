@@ -39,15 +39,14 @@ Run the following build steps from the repository root. The model, textures, env
 
 ### 2. Fetch the ImGui sources
 
-The engine builds Dear ImGui and its FreeType integration directly into `lug-graphics`. Keep both checkouts at the revisions below because the renderer uses the original ImGui API.
+The engine builds [Dear ImGui v1.93.1](https://github.com/ocornut/imgui/releases/tag/v1.93.1) and its bundled FreeType integration into `lug-graphics`. Lugdunum supplies the platform events and Vulkan renderer.
 
 ```bat
 git clone https://github.com/ocornut/imgui.git thirdparty\imgui
-git -C thirdparty\imgui switch --detach 479e532f184061fee6af9a295a84bc6f5f263852
-
-git clone https://github.com/ocornut/imgui_club.git thirdparty\imgui_club
-git -C thirdparty\imgui_club switch --detach 45f25c407a4baf2fbe6018e94db213e3f3c97663
+git -C thirdparty\imgui switch --detach 1ddd7ee13d12cf2663ca175141e38398fab39711
 ```
+
+If you already have the clone, run only the second command. Run `git -C thirdparty\imgui fetch --tags` first if the revision is missing. You can leave an older `imgui_club` checkout in place.
 
 ### 3. Build the glTF loader
 
@@ -110,7 +109,9 @@ CaptureMouse = Mouse.Right
 
 `Scan.W` uses the physical position of W on a US keyboard (Z on French AZERTY). `Key.W` follows the active keyboard layout. Scan codes cover the letter and number rows. Use logical keys for arrows, modifiers and function keys. A malformed override file leaves the defaults in place.
 
-Expand **Input** in the BRDF window to see which actions are down. Type in **Filter** to check that the camera and renderer shortcuts stay idle during text entry. Click outside the field to restore controls.
+The **Performance** panel shows the mean FPS, frame time history and maximum frame time over the last 120 frames. The timings include presentation waits and do not measure GPU execution time. **BRDF LUT** displays a texture from the engine.
+
+Expand **Input** to see which actions are down. Type in **Filter actions** to check that the camera and renderer shortcuts stay idle during text entry. Click outside the field to restore controls.
 
 ### Test input without a GPU or Google Mock
 

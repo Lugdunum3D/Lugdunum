@@ -12,9 +12,9 @@ namespace DescriptorSetPool {
 
 GuiTexture::GuiTexture(Renderer& renderer) : DescriptorSetPool(renderer) {}
 
-const DescriptorSet* GuiTexture::allocate(const API::GraphicsPipeline& pipeline, const ::lug::Graphics::Vulkan::Render::Texture* texture) {
+const DescriptorSet* GuiTexture::allocate(const API::GraphicsPipeline& pipeline, const API::ImageView& view, const API::Sampler& sampler) {
     const auto& result = DescriptorSetPool::allocate(
-        reinterpret_cast<size_t>(static_cast<VkImage>(texture->getImage())),
+        reinterpret_cast<size_t>(static_cast<VkImageView>(view)),
         pipeline.getLayout()->getDescriptorSetLayouts()[0]
     );
 
@@ -25,8 +25,8 @@ const DescriptorSet* GuiTexture::allocate(const API::GraphicsPipeline& pipeline,
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
             {
                 {
-                    /* sampler       */ static_cast<VkSampler>(texture->getSampler()),
-                    /* imageView     */ static_cast<VkImageView>(texture->getImageView()),
+                    /* sampler       */ static_cast<VkSampler>(sampler),
+                    /* imageView     */ static_cast<VkImageView>(view),
                     /* imageLayout   */ VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
                 }
             }

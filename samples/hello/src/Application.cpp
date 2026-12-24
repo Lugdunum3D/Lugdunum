@@ -1,5 +1,7 @@
 #include "Application.hpp"
+#include <algorithm>
 #include <fstream>
+#include <numeric>
 
 // TODO: Remove this when the ResourceManager is done
 #include <lug/Graphics/Builder/Camera.hpp>
@@ -213,23 +215,67 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
         _showGui = !_showGui;
     }
 
+    // Record wall-clock frame intervals even while the overlay is hidden.
+    const float ms = elapsedTime.getMilliseconds<float>();
+    if (ms > 0.0f) {
+        const int capacity = static_cast<int>(_frameTimes.size());
+        _frameTimes[_frameCursor] = ms;
+        _frameCursor = (_frameCursor + 1) % capacity;
+        _frameCount = std::min(capacity, _frameCount + 1);
+    }
     if (_showGui) {
-        auto vkTexture = lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(lug::Graphics::Vulkan::Render::SkyBox::getBrdfLut());
+        drawOverlay();
+    }
+    _cameraMover.onFrame(elapsedTime);
+}
 
-        ImGui::Begin("BRDF Lut", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::Image(vkTexture.get(), ImVec2(200, 200), ImVec2(0, 0), ImVec2(1, 1), ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
+void Application::drawOverlay() {
+    const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.0f};
+    const auto& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos({12.0f, 12.0f}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints({254.0f, 0.0f}, {340.0f, std::max(80.0f, io.DisplaySize.y - 24.0f)});
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    if (ImGui::Begin("Lugdunum  /  Hello", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const auto* renderer = _graphics.getRenderer();
+        ImGui::TextDisabled("Vulkan   %.0f x %.0f   Bloom %s", io.DisplaySize.x, io.DisplaySize.y,
+                            renderer->isBloomEnabled() ? "on" : "off");
+        if (ImGui::CollapsingHeader("Performance", ImGuiTreeNodeFlags_DefaultOpen) && _frameCount > 0) {
+            const auto end = _frameTimes.begin() + _frameCount;
+            const float mean = std::accumulate(_frameTimes.begin(), end, 0.0f) / _frameCount;
+            const float peak = *std::max_element(_frameTimes.begin(), end);
+            ImGui::TextColored(accent, "%.1f FPS", 1000.0f / mean);
+            ImGui::SameLine(105.0f);
+            ImGui::Text("%.2f ms / frame", mean);
+            ImGui::PushStyleColor(ImGuiCol_PlotLines, accent);
+            ImGui::PlotLines("##FrameTimes", _frameTimes.data(), _frameCount, _frameCursor % _frameCount,
+                             nullptr, 0.0f, std::max(20.0f, peak * 1.1f), {230.0f, 52.0f});
+            ImGui::PopStyleColor();
+            ImGui::TextDisabled("Last %d frames   Max %.1f ms", _frameCount, peak);
+        }
         if (ImGui::CollapsingHeader("Input")) {
-            ImGui::InputText("Filter", _actionFilter, sizeof(_actionFilter));
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##Filter", "Filter actions", _actionFilter, sizeof(_actionFilter));
+            const auto& input = getInput();
             const auto& actions = input.getActionMap();
             for (auto id : actions.getActions()) {
                 const auto& name = actions.getActionName(id);
                 if (name.find(_actionFilter) != std::string::npos) {
-                    ImGui::Text("%s %s", input.isDown(id) ? "[x]" : "[ ]", name.c_str());
+                    if (input.isDown(id)) {
+                        ImGui::TextColored(accent, "[x] %s", name.c_str());
+                    } else {
+                        ImGui::TextDisabled("[ ] %s", name.c_str());
+                    }
                 }
             }
         }
-        ImGui::End();
+        if (ImGui::CollapsingHeader("BRDF LUT", ImGuiTreeNodeFlags_DefaultOpen)) {
+            auto texture = lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(
+                lug::Graphics::Vulkan::Render::SkyBox::getBrdfLut());
+            if (texture) {
+                ImGui::Image(reinterpret_cast<ImTextureID>(texture.get()), {200.0f, 200.0f});
+            }
+        }
+        ImGui::TextDisabled("Dear ImGui %s", ImGui::GetVersion());
     }
-
-    _cameraMover.onFrame(elapsedTime);
+    ImGui::End();
 }
