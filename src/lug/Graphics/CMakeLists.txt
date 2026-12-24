@@ -112,6 +112,8 @@ set(SRC
     ${SRCROOT}/Vulkan/Render/SkyBox.cpp
 
     ${SRCROOT}/Vulkan/Gui.cpp
+    ${SRCROOT}/Vulkan/GuiInput.cpp
+    ${SRCROOT}/Vulkan/GuiTextures.cpp
 
     ${SRCROOT}/Vulkan/Render/Mesh.cpp
     ${SRCROOT}/Vulkan/Render/Pipeline.cpp
@@ -349,12 +351,21 @@ find_package(Threads REQUIRED)
 
 # Dear ImGui
 set(IMGUI_DIR "${LUG_THIRDPARTY_DIR}/imgui")
-set(IMGUI_FREETYPE_DIR "${LUG_THIRDPARTY_DIR}/imgui_club/imgui_freetype")
+set(IMGUI_FREETYPE_DIR "${IMGUI_DIR}/misc/freetype")
+if(NOT EXISTS "${IMGUI_DIR}/imgui.h")
+    message(FATAL_ERROR "Missing Dear ImGui. See step 2 in README.md.")
+endif()
+file(STRINGS "${IMGUI_DIR}/imgui.h" IMGUI_VERSION_LINE REGEX "^#define IMGUI_VERSION_NUM +[0-9]+")
+if(NOT IMGUI_VERSION_LINE MATCHES " +19310$")
+    message(FATAL_ERROR "Expected Dear ImGui v1.93.1. Run git -C thirdparty/imgui switch --detach v1.93.1")
+endif()
 
 set(IMGUI_SOURCE_FILES
     "${IMGUI_DIR}/imgui.cpp"
     "${IMGUI_DIR}/imgui_demo.cpp"
     "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp"
+    "${IMGUI_DIR}/imgui_tables.cpp"
     "${IMGUI_FREETYPE_DIR}/imgui_freetype.cpp"
 )
 
@@ -389,6 +400,8 @@ target_include_directories(lug-graphics
     PRIVATE
         "${IMGUI_FREETYPE_DIR}"
 )
+
+target_compile_definitions(lug-graphics PUBLIC IMGUI_ENABLE_FREETYPE IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 
 # Export ImGui symbols from lug-graphics on Windows
 if(WIN32 AND BUILD_SHARED_LIBS)

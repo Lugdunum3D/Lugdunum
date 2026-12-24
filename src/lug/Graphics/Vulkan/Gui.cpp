@@ -1,5 +1,5 @@
-
-#include <math.h>
+#include <algorithm>
+#include <cstring>
 #include <lug/Graphics/Vulkan/Gui.hpp>
 
 #include <imgui.h>
@@ -13,7 +13,6 @@
 #include <lug/Graphics/Vulkan/API/Builder/PipelineLayout.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
-#include <lug/Graphics/Builder/Texture.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetPool/GuiTexture.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -31,52 +30,53 @@ Gui::~Gui() {
 }
 
 void Gui::destroy() {
-    _pipeline.destroy();
-
-    for (const auto& frameData: _framesData) {
-        if (frameData.vertexMemoryPtr) {
-            frameData.vertexMemory.unmap();
-        }
-
-        if (frameData.indexMemoryPtr) {
-            frameData.indexMemory.unmap();
-        }
-
-        for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptorSet);
+    for (auto& frame : _framesData) {
+        frame.vertices.unmap();
+        frame.indices.unmap();
+        frame.uploads.unmap();
+        for (const auto* descriptor : frame.texturesDescriptorSets) {
+            _texturesDescriptorSetPool->free(descriptor);
         }
     }
 
     _framesData.clear();
-
     _texturesDescriptorSetPool.reset();
-
-    if (_fontTexture) {
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(_fontTexture)->destroy();
-        _fontTexture = nullptr;
-    }
-
+    _textures.clear();
+    _atlasSampler.destroy();
+    _pipeline.destroy();
     _graphicQueueCommandPool.destroy();
-    _transferQueueCommandPool.destroy();
-
     _graphicQueue = nullptr;
-    _transferQueue = nullptr;
+    if (_context) {
+        ImGui::SetCurrentContext(_context);
+        for (auto* tex : ImGui::GetPlatformIO().Textures) {
+            tex->SetTexID(ImTextureID_Invalid);
+            tex->SetStatus(ImTextureStatus_Destroyed);
+        }
+        ImGui::DestroyContext(_context);
+        _context = nullptr;
+    }
 }
 
 bool Gui::init(const std::vector<API::ImageView>& imageViews) {
+    IMGUI_CHECKVERSION();
+    _context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(_context);
     ImGuiIO& io = ImGui::GetIO();
-
-    // Load default font if no font has been configured
-    if (!io.Fonts->Fonts.Size) {
-        io.Fonts->AddFontDefault();
-    }
-
-    initKeyMapping();
-
-    io.DisplaySize = ImVec2(_window.getWidth(), _window.getHeight());
-    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    io.BackendPlatformName = "lug_window";
+    io.BackendRendererName = "lug_vulkan";
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+    io.Fonts->FontLoaderFlags = ImGuiFreeTypeLoaderFlags_NoHinting;
+    io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
+    ImGui::GetPlatformIO().DrawCallback_ResetRenderState = [](const ImDrawList*, const ImDrawCmd*) {};
 
     API::Device& device = _renderer.getDevice();
+    API::Builder::Sampler sampler(device);
+    sampler.setAddressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+    sampler.setAddressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+    if (!sampler.build(_atlasSampler)) {
+        LUG_LOG.error("Gui::init: failed to create the font sampler");
+        return false;
+    }
 
     // Get graphic queue family and retrieve the first queue
     {
@@ -125,103 +125,7 @@ bool Gui::init(const std::vector<API::ImageView>& imageViews) {
         return false;
     }
 
-    return initFontsTexture() && initPipeline() && initFramebuffers(imageViews);
-}
-
-void Gui::initKeyMapping() {
-    ImGuiIO& io = ImGui::GetIO();
-
-    // Keyboard mapping for specific shortcuts used by ImGui
-    io.KeyMap[ImGuiKey_Tab] = static_cast<int>(lug::Window::Keyboard::Key::Tab);
-    io.KeyMap[ImGuiKey_LeftArrow] = static_cast<int>(lug::Window::Keyboard::Key::Left);
-    io.KeyMap[ImGuiKey_RightArrow] = static_cast<int>(lug::Window::Keyboard::Key::Right);
-    io.KeyMap[ImGuiKey_UpArrow] = static_cast<int>(lug::Window::Keyboard::Key::Up);
-    io.KeyMap[ImGuiKey_DownArrow] = static_cast<int>(lug::Window::Keyboard::Key::Down);
-    io.KeyMap[ImGuiKey_PageUp] = static_cast<int>(lug::Window::Keyboard::Key::PageUp);
-    io.KeyMap[ImGuiKey_PageDown] = static_cast<int>(lug::Window::Keyboard::Key::PageDown);
-    io.KeyMap[ImGuiKey_Home] = static_cast<int>(lug::Window::Keyboard::Key::Home);
-    io.KeyMap[ImGuiKey_End] = static_cast<int>(lug::Window::Keyboard::Key::End);
-    io.KeyMap[ImGuiKey_Delete] = static_cast<int>(lug::Window::Keyboard::Key::Delete);
-    io.KeyMap[ImGuiKey_Backspace] = static_cast<int>(lug::Window::Keyboard::Key::BackSpace);
-    io.KeyMap[ImGuiKey_Enter] = static_cast<int>(lug::Window::Keyboard::Key::Return);
-    io.KeyMap[ImGuiKey_Escape] = static_cast<int>(lug::Window::Keyboard::Key::Escape);
-    io.KeyMap[ImGuiKey_A] = static_cast<int>(lug::Window::Keyboard::Key::A);
-    io.KeyMap[ImGuiKey_C] = static_cast<int>(lug::Window::Keyboard::Key::C);
-    io.KeyMap[ImGuiKey_V] = static_cast<int>(lug::Window::Keyboard::Key::V);
-    io.KeyMap[ImGuiKey_X] = static_cast<int>(lug::Window::Keyboard::Key::X);
-    io.KeyMap[ImGuiKey_Y] = static_cast<int>(lug::Window::Keyboard::Key::Y);
-    io.KeyMap[ImGuiKey_Z] = static_cast<int>(lug::Window::Keyboard::Key::Z);
-}
-
-bool Gui::initFontsTexture() {
-    ImGuiIO& io = ImGui::GetIO();
-
-    // Create font texture
-    unsigned char* fontData = nullptr;
-    uint32_t texWidth = 0;
-    uint32_t texHeight = 0;
-
-    {
-        int tempWidth;
-        int tempHeight;
-        // See ImGuiFreeType::RasterizationFlags
-        unsigned int flags = ImGuiFreeType::NoHinting;
-        ImGuiFreeType::BuildFontAtlas(io.Fonts, flags);
-        io.Fonts->GetTexDataAsRGBA32(&fontData, &tempWidth, &tempHeight);
-        texWidth = static_cast<uint32_t>(tempWidth);
-        texHeight = static_cast<uint32_t>(tempHeight);
-    }
-
-    API::Device &device = _renderer.getDevice();
-
-    // Get transfer queue family and retrieve the first queue
-    {
-        _transferQueue = device.getQueue("queue_transfer");
-        if (!_transferQueue) {
-            LUG_LOG.error("Gui::initFontsTexture: Can't find transfer queue");
-            return false;
-        }
-    }
-
-    // Create command pool of transfer queue
-    {
-        VkResult result{ VK_SUCCESS };
-        API::Builder::CommandPool commandPoolBuilder(device, *_transferQueue->getQueueFamily());
-        if (!commandPoolBuilder.build(_transferQueueCommandPool, &result)) {
-            LUG_LOG.error("Gui::initFontsTexture: Can't create a command pool: {}", result);
-            return false;
-        }
-    }
-
-    // Create fonts texture
-    {
-        lug::Graphics::Builder::Texture textureBuilder(_renderer);
-
-        if (!textureBuilder.addLayer(texWidth, texHeight, Render::Texture::Format::R8G8B8A8_UNORM, fontData)) {
-            LUG_LOG.error("Gui::initFontsTexture: Can't load fonts texture");
-            return false;
-        }
-
-        textureBuilder.setMagFilter(lug::Graphics::Render::Texture::Filter::Linear);
-        textureBuilder.setMinFilter(lug::Graphics::Render::Texture::Filter::Linear);
-
-        _fontTexture = textureBuilder.build();
-        if (!_fontTexture) {
-            LUG_LOG.error("Gui::initFontsTexture Can't create fonts texture");
-            return false;
-        }
-
-        // Set font id to font texture
-        io.Fonts->TexID = lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(_fontTexture).get();
-    }
-
-    if (initFrameData() == false) {
-        LUG_LOG.error("Gui::initFontsTexture: Failed to init frame data");
-        return false;
-    }
-
-
-    return true;
+    return initFrameData() && initPipeline() && initFramebuffers(imageViews);
 }
 
 bool Gui::initPipeline() {
@@ -239,7 +143,7 @@ bool Gui::initPipeline() {
     // Set vertex input state
     auto vertexBinding = graphicsPipelineBuilder.addInputBinding(sizeof(ImDrawVert), VK_VERTEX_INPUT_RATE_VERTEX);
 
-    vertexBinding.addAttributes(VK_FORMAT_R32G32B32_SFLOAT, offsetof(ImDrawVert, pos)); // Position
+    vertexBinding.addAttributes(VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)); // Position
     vertexBinding.addAttributes(VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)); // UV
     vertexBinding.addAttributes(VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)); // Color
 
@@ -383,6 +287,10 @@ bool Gui::initPipeline() {
 }
 
 bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
+    if (imageViews.size() != _framesData.size()) {
+        LUG_LOG.error("Gui::initFramebuffers: unexpected swapchain image count");
+        return false;
+    }
     const API::RenderPass* renderPass = _pipeline.getRenderPass();
 
     for (size_t i = 0; i < imageViews.size(); ++i) {
@@ -405,353 +313,184 @@ bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
 }
 
 void Gui::beginFrame(const lug::System::Time& elapsedTime) {
-    ImGuiIO& io = ImGui::GetIO();
-
-    io.DeltaTime = elapsedTime.getSeconds();
-
-    io.DisplaySize = ImVec2(_window.getWidth(), _window.getHeight());
-#if defined(LUG_SYSTEM_ANDROID)
-io.MousePos = ImVec2(_window._touchScreenState.coordinates[0].x(), _window._touchScreenState.coordinates[0].y());
-io.MouseDown[0] = _window._touchScreenState.drag && _window._touchScreenState.state == lug::Window::TouchScreenEvent::GestureState::Start;
-#else
-    const auto mousePos = _window.getMousePos();
-    io.MousePos = ImVec2(static_cast<float>(mousePos.x()), static_cast<float>(mousePos.y()));
-
-    #endif
+    ImGui::SetCurrentContext(_context);
+    auto& io = ImGui::GetIO();
+    io.DeltaTime = std::max(elapsedTime.getSeconds<float>(), 0.000001f);
+    io.DisplaySize = ImVec2(static_cast<float>(_window.getWidth()), static_cast<float>(_window.getHeight()));
     ImGui::NewFrame();
 }
 
 bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex) {
+    ImGui::SetCurrentContext(_context);
     ImGui::Render();
-    FrameData& frameData = _framesData[currentImageIndex];
-
-    if (!frameData.fence.wait()) {
-        return false;
-    }
-    frameData.fence.reset();
-    if (updateBuffers(currentImageIndex) == false) {
-        LUG_LOG.error("Gui::endFrame: Failed to update buffers");
+    FrameData& frame = _framesData[currentImageIndex];
+    if (!frame.fence.wait() || !frame.commandBuffer.reset()) {
         return false;
     }
 
-    frameData.commandBuffer.reset();
-    frameData.commandBuffer.begin();
+    for (const auto* descriptor : frame.texturesDescriptorSets) {
+        _texturesDescriptorSetPool->free(descriptor);
+    }
+    frame.texturesDescriptorSets.clear();
+    frame.textures.clear();
 
-    ImGuiIO& io = ImGui::GetIO();
-
-    io.MouseWheel = 0.f;
-
-    // Init viewport
-    {
-        const VkViewport vkViewport{
-            /* vkViewport.x */ 0,
-            /* vkViewport.y */ 0,
-            /* vkViewport.width */ io.DisplaySize.x,
-            /* vkViewport.height */ io.DisplaySize.y,
-            /* vkViewport.minDepth */ 0.0f,
-            /* vkViewport.maxDepth */ 1.0f,
-        };
-
-        frameData.commandBuffer.setViewport({vkViewport});
+    auto& cmd = frame.commandBuffer;
+    if (!cmd.begin() || !updateTextures(frame) || !updateBuffers(frame)) {
+        LUG_LOG.error("Gui::endFrame: failed to prepare draw data");
+        return false;
     }
 
-    const API::RenderPass* renderPass = _pipeline.getRenderPass();
+    const auto& data = *ImGui::GetDrawData();
+    const auto& origin = data.DisplayPos;
+    const auto& scale = data.FramebufferScale;
+    const VkExtent2D extent{_window.getWidth(), _window.getHeight()};
+    const API::CommandBuffer::CmdBeginRenderPass pass{frame.framebuffer, {{0, 0}, extent}, {}};
+    cmd.beginRenderPass(*_pipeline.getRenderPass(), pass);
 
-    API::CommandBuffer::CmdBeginRenderPass beginRenderPass{
-        /* beginRenderPass.framebuffer */ frameData.framebuffer,
-        /* beginRenderPass.renderArea */{},
-        /* beginRenderPass.clearValues */{}
+    const auto bindState = [&]() {
+        cmd.bindPipeline(_pipeline);
+        cmd.setViewport({{0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f}});
+        if (data.TotalVtxCount && data.TotalIdxCount) {
+            cmd.bindVertexBuffers({&frame.vertices.buffer}, {0});
+            cmd.bindIndexBuffer(frame.indices.buffer, sizeof(ImDrawIdx) == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+        }
+
+        const float sx = 2.0f / data.DisplaySize.x;
+        const float sy = 2.0f / data.DisplaySize.y;
+        const PushConstBlock transform{{sx, sy}, {-1.0f - origin.x * sx, -1.0f - origin.y * sy}};
+        cmd.pushConstants({static_cast<VkPipelineLayout>(*_pipeline.getLayout()),
+                           VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(transform), &transform});
     };
 
-    beginRenderPass.renderArea.offset = { 0, 0 };
-    beginRenderPass.renderArea.extent = { _window.getWidth(), _window.getHeight() };
-
-    frameData.commandBuffer.beginRenderPass(*renderPass, beginRenderPass);
-
-    frameData.commandBuffer.bindPipeline(_pipeline);
-
-    if (static_cast<VkBuffer>(frameData.vertexBuffer) != VK_NULL_HANDLE) {
-        frameData.commandBuffer.bindVertexBuffers({&frameData.vertexBuffer}, {0});
+    if (!data.CmdLists.empty()) {
+        bindState();
     }
-
-    if (static_cast<VkBuffer>(frameData.indexBuffer) != VK_NULL_HANDLE) {
-        frameData.commandBuffer.bindIndexBuffer(frameData.indexBuffer, VK_INDEX_TYPE_UINT16);
-    }
-
-    // UI scale and translate via push constants
-    const PushConstBlock pushConstants{
-        /* pushConstants.scale */ {2.0f / io.DisplaySize.x, 2.0f / io.DisplaySize.y},
-        /* pushConstants.translate */ {-1.0f, -1.0f}
-    };
-    const API::CommandBuffer::CmdPushConstants cmdPushConstants{
-        /* cmdPushConstants.layout */ static_cast<VkPipelineLayout>(*_pipeline.getLayout()),
-        /* cmdPushConstants.stageFlags */ VK_SHADER_STAGE_VERTEX_BIT,
-        /* cmdPushConstants.offset */ 0,
-        /* cmdPushConstants.size */ sizeof(pushConstants),
-        /* cmdPushConstants.values */ &pushConstants
-    };
-    frameData.commandBuffer.pushConstants(cmdPushConstants);
-
-    // Temporary array of descriptor sets use to render this frame
-    // they will replace frameData.texturesDescriptorSets atfer the rendering
-    std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
-
-    // Render commands
-    ImDrawData* imDrawData = ImGui::GetDrawData();
-
-    uint32_t vertexCount = 0;
-    uint32_t indexCount = 0;
-
-    for (int32_t i = 0; i < imDrawData->CmdListsCount; i++) {
-        const ImDrawList* cmd_list = imDrawData->CmdLists[i];
-        for (int32_t j = 0; j < cmd_list->CmdBuffer.Size; j++) {
-            const ImDrawCmd* pcmd = &cmd_list->CmdBuffer[j];
-
-            const VkRect2D scissor{
-                /* scissor.offset */ {
-                    std::max(static_cast<int32_t>(pcmd->ClipRect.x), 0),
-                    std::max(static_cast<int32_t>(pcmd->ClipRect.y), 0)},
-                /* scissor.extent */ {
-                    static_cast<uint32_t>(pcmd->ClipRect.z - pcmd->ClipRect.x),
-                    static_cast<uint32_t>(pcmd->ClipRect.w - pcmd->ClipRect.y)
+    uint32_t vertexBase = 0;
+    uint32_t indexBase = 0;
+    for (const auto* list : data.CmdLists) {
+        for (const auto& draw : list->CmdBuffer) {
+            if (draw.UserCallback) {
+                if (draw.UserCallback == ImGui::GetPlatformIO().DrawCallback_ResetRenderState) {
+                    bindState();
+                } else {
+                    draw.UserCallback(list, &draw);
                 }
+                continue;
+            }
+
+            // Clip in framebuffer coordinates. A window may extend beyond the swapchain.
+            const auto& clip = draw.ClipRect;
+            const float left = std::max(0.0f, (clip.x - origin.x) * scale.x);
+            const float top = std::max(0.0f, (clip.y - origin.y) * scale.y);
+            const float right = std::min(static_cast<float>(extent.width), (clip.z - origin.x) * scale.x);
+            const float bottom = std::min(static_cast<float>(extent.height), (clip.w - origin.y) * scale.y);
+            if (right <= left || bottom <= top || !draw.ElemCount) {
+                continue;
+            }
+            const VkRect2D scissor{
+                {static_cast<int32_t>(left), static_cast<int32_t>(top)},
+                {static_cast<uint32_t>(right) - static_cast<uint32_t>(left),
+                 static_cast<uint32_t>(bottom) - static_cast<uint32_t>(top)}
             };
-            frameData.commandBuffer.setScissor({scissor});
+            cmd.setScissor({scissor});
 
-            // Get the new (or old) textures descriptor set
-            const Render::DescriptorSetPool::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetPool->allocate(
-                _pipeline,
-                (Vulkan::Render::Texture*)pcmd->TextureId
-            );
-
-            if (!texturesDescriptorSet) {
-                LUG_LOG.error("Gui::endFrame: Can't allocate textures descriptor set");
+            // Dear ImGui owns dynamic atlases. Application textures use the engine's texture pointer.
+            const auto id = draw.GetTexID();
+            if (id == ImTextureID_Invalid) {
+                LUG_LOG.error("Gui::endFrame: missing texture ID");
+                return false;
+            }
+            const auto atlas = _textures.find(id);
+            const auto* texture = reinterpret_cast<const Render::Texture*>(static_cast<uintptr_t>(id));
+            const auto* set = atlas != _textures.end()
+                ? _texturesDescriptorSetPool->allocate(_pipeline, atlas->second->view, _atlasSampler)
+                : _texturesDescriptorSetPool->allocate(_pipeline, texture->getImageView(), texture->getSampler());
+            if (!set) {
+                LUG_LOG.error("Gui::endFrame: failed to allocate texture descriptor");
                 return false;
             }
 
-            texturesDescriptorSets.push_back(texturesDescriptorSet);
-
-            // Bind descriptor set of the texture
-            {
-                const API::CommandBuffer::CmdBindDescriptors texturesBind{
-                    /* texturesBind.pipelineLayout     */ *_pipeline.getLayout(),
-                    /* texturesBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    /* texturesBind.firstSet           */ 0,
-                    /* texturesBind.descriptorSets     */ {&texturesDescriptorSet->getDescriptorSet()},
-                    /* texturesBind.dynamicOffsets     */ {}
-                };
-
-                frameData.commandBuffer.bindDescriptorSets(texturesBind);
-            }
-
-            const API::CommandBuffer::CmdDrawIndexed cmdDrawIndexed {
-                /* cmdDrawIndexed.indexCount */ pcmd->ElemCount,
-                /* cmdDrawIndexed.instanceCount */ 1,
-                /* cmdDrawIndexed.firstIndex */ indexCount,
-                /* cmdDrawIndexed.vertexOffset */ vertexCount,
-                /* cmdDrawIndexed.firstInstance */ 0
-            };
-            frameData.commandBuffer.drawIndexed(cmdDrawIndexed);
-
-            indexCount += pcmd->ElemCount;
+            frame.texturesDescriptorSets.push_back(set);
+            cmd.bindDescriptorSets({*_pipeline.getLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS, 0, {&set->getDescriptorSet()}, {}});
+            cmd.drawIndexed({draw.ElemCount, 1, indexBase + draw.IdxOffset, vertexBase + draw.VtxOffset, 0});
         }
-        vertexCount += cmd_list->VtxBuffer.Size;
+        vertexBase += list->VtxBuffer.Size;
+        indexBase += list->IdxBuffer.Size;
     }
 
-    // Free and replace previous texturesDescriptorSets
-    {
-        for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptorSet);
-        }
-
-        frameData.texturesDescriptorSets = texturesDescriptorSets;
-    }
-
-    frameData.commandBuffer.endRenderPass();
-    frameData.commandBuffer.end();
-
-    std::vector<VkPipelineStageFlags> waitDstStageMasks(waitSemaphores.size(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-    if (_graphicQueue->submit(frameData.commandBuffer, { static_cast<VkSemaphore>(frameData.semaphore) }, waitSemaphores, waitDstStageMasks, static_cast<VkFence>(frameData.fence)) == false) {
-        LUG_LOG.error("GUI: Can't submit commandBuffer");
+    cmd.endRenderPass();
+    if (!cmd.end() || !frame.fence.reset()) {
         return false;
     }
-
-    return true;
-}
-
-bool Gui::processEvent(const lug::Window::Event event) {
-    ImGuiIO& io = ImGui::GetIO();
-
-    if (io.WantCaptureMouse) {
-        if (event.type == lug::Window::Event::Type::ButtonPressed ||
-            event.type == lug::Window::Event::Type::ButtonReleased) {
-            switch (event.mouse.code) {
-                case lug::Window::Mouse::Button::Left:
-                    io.MouseDown[0] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::Right:
-                    io.MouseDown[1] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::Middle:
-                    io.MouseDown[2] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::XButton1:
-                    io.MouseDown[3] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                case lug::Window::Mouse::Button::XButton2:
-                    io.MouseDown[4] = (event.type == lug::Window::Event::Type::ButtonPressed) ? true : false;
-                    break;
-                default:
-                    break;
-            }
-            return true;
-        } else if (event.type == lug::Window::Event::Type::MouseWheel) {
-                io.MouseWheel += static_cast<float>(event.mouse.scrollOffset.xOffset);
-                return true;
-        } else if (event.type == lug::Window::Event::Type::TouchScreenChange) {
-            if (event.touchScreen.drag) {
-                float draggedDistance = sqrtf(((event.touchScreen.coordinates[0].x()  - io.MousePosPrev.x ) * (event.touchScreen.coordinates[0].x()  - io.MousePosPrev.x))
-                + ((event.touchScreen.coordinates[0].y()  - io.MousePosPrev.y) * (event.touchScreen.coordinates[0].y()  - io.MousePosPrev.y)));
-                if ((static_cast<float>(io.MousePosPrev.y) - event.touchScreen.coordinates[0].y()) > 0) {
-                    io.MouseWheel -= draggedDistance / (io.DisplaySize.y - static_cast<float>(io.MousePosPrev.y));
-                } else {
-                    io.MouseWheel += draggedDistance / (io.DisplaySize.y - static_cast<float>(io.MousePosPrev.y));
-                }
-            }
-            return true;
-        }
-    }
-
-    if (io.WantCaptureKeyboard) {
-        if (event.type == lug::Window::Event::Type::KeyPressed ||
-            event.type == lug::Window::Event::Type::KeyPressed) {
-            io.KeysDown[static_cast<int>(event.key.code)] = (event.type == lug::Window::Event::Type::KeyPressed) ? true : false;
-
-            io.KeyCtrl = static_cast<int>(event.key.ctrl);
-            io.KeyShift = static_cast<int>(event.key.shift);
-            io.KeyAlt = static_cast<int>(event.key.alt);
-            io.KeySuper = static_cast<int>(event.key.system);
-            return true;
-        } else if (event.type == lug::Window::Event::Type::CharEntered && isprint(event.character.val)) {
-            io.AddInputCharacter(static_cast<unsigned short>(event.character.val));
-            return true;
-        } else {
-            io.MouseWheel = 0;
-        }
-    }
-
-    return false;
+    std::vector<VkPipelineStageFlags> waitStages(waitSemaphores.size(), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    return _graphicQueue->submit(cmd, {static_cast<VkSemaphore>(frame.semaphore)}, waitSemaphores,
+                                 waitStages, static_cast<VkFence>(frame.fence));
 }
 
 const Vulkan::API::Semaphore& Gui::getSemaphore(uint32_t currentImageIndex) const {
     return _framesData[currentImageIndex].semaphore;
 }
 
-bool Gui::updateBuffers(uint32_t currentImageIndex) {
-    ImDrawData* imDrawData = ImGui::GetDrawData();
-    if (!imDrawData) {
-        LUG_LOG.error("Gui::updateBuffers: Failed to retrieve draw data from imgui");
-        return false;
+void Gui::HostBuffer::unmap() {
+    if (data) {
+        memory.unmap();
+        data = nullptr;
     }
+}
 
-    if (imDrawData->TotalVtxCount == 0 || imDrawData->TotalIdxCount == 0) {
+bool Gui::ensureBuffer(HostBuffer& storage, VkDeviceSize bytes, VkBufferUsageFlags usage) {
+    if (bytes <= storage.capacity) {
         return true;
     }
 
-    API::Device &device = _renderer.getDevice();
-    FrameData& frameData = _framesData[currentImageIndex];
+    storage.unmap();
+    storage.capacity = 0;
+    storage.buffer.destroy();
+    storage.memory.destroy();
 
-    // Note: Alignment is done inside buffer creation
-    const VkDeviceSize vertexBufferSize = imDrawData->TotalVtxCount * sizeof(ImDrawVert);
-    const VkDeviceSize indexBufferSize = imDrawData->TotalIdxCount * sizeof(ImDrawIdx);
+    // Allow some headroom for UI growth. The allocation size may include padding
+    // and is not the number of bytes addressable through the Vulkan buffer.
+    const VkDeviceSize capacity = bytes + bytes / 2;
+    auto& device = _renderer.getDevice();
+    API::Builder::Buffer buffer(device);
+    buffer.setQueueFamilyIndices({_graphicQueue->getQueueFamily()->getIdx()});
+    buffer.setSize(capacity);
+    buffer.setUsage(usage);
+    API::Builder::DeviceMemory memory(device);
+    memory.setMemoryFlags(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (!buffer.build(storage.buffer) || !memory.addBuffer(storage.buffer) || !memory.build(storage.memory)) {
+        return false;
+    }
+    storage.data = storage.memory.mapBuffer(storage.buffer);
+    if (!storage.data) {
+        return false;
+    }
+    storage.capacity = capacity;
+    return true;
+}
 
-    // Update buffers only if vertex or index count has been changed compared to current buffer size
-    {
-        // Vertex buffer
-        if ((static_cast<VkBuffer>(frameData.vertexBuffer) == VK_NULL_HANDLE) || (vertexBufferSize > frameData.vertexBuffer.getRequirements().size)) {
-            {
-                // Create Vertex buffer
-                {
-                    API::Builder::Buffer bufferBuilder(device);
-                    bufferBuilder.setQueueFamilyIndices({ _transferQueue->getQueueFamily()->getIdx() });
-                    bufferBuilder.setSize(vertexBufferSize);
-                    bufferBuilder.setUsage(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-
-                    VkResult result{VK_SUCCESS};
-                    if (!bufferBuilder.build(frameData.vertexBuffer, &result)) {
-                        LUG_LOG.error("Gui::updateBuffers: Can't create staging buffer: {}", result);
-                        return false;
-                    }
-                }
-
-                if (frameData.vertexMemoryPtr) {
-                    frameData.vertexMemory.unmap();
-                }
-
-                API::Builder::DeviceMemory deviceMemoryBuilder(device);
-                deviceMemoryBuilder.setMemoryFlags(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-                deviceMemoryBuilder.addBuffer(frameData.vertexBuffer);
-
-                VkResult result{VK_SUCCESS};
-                if (!deviceMemoryBuilder.build(frameData.vertexMemory, &result)) {
-                    LUG_LOG.error("Gui::updateBuffers: Can't create staging buffer device memory: {}", result);
-                    return false;
-                }
-
-                frameData.vertexMemoryPtr = frameData.vertexMemory.mapBuffer(frameData.vertexBuffer);
-            }
-        }
-
-        // IndexBuffer
-        if ((static_cast<VkBuffer>(frameData.indexBuffer) == VK_NULL_HANDLE) || (indexBufferSize > frameData.indexBuffer.getRequirements().size)) {
-            {
-                // Create Index buffer
-                {
-                    API::Builder::Buffer bufferBuilder(device);
-                    bufferBuilder.setQueueFamilyIndices({ _transferQueue->getQueueFamily()->getIdx() });
-                    bufferBuilder.setSize(indexBufferSize);
-                    bufferBuilder.setUsage(VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-                    VkResult result{VK_SUCCESS};
-                    if (!bufferBuilder.build(frameData.indexBuffer, &result)) {
-                        LUG_LOG.error("Gui::updateBuffers: Can't create staging buffer: {}", result);
-                        return false;
-                    }
-                }
-
-                if (frameData.indexMemoryPtr) {
-                    frameData.indexMemory.unmap();
-                }
-
-                API::Builder::DeviceMemory deviceMemoryBuilder(device);
-                deviceMemoryBuilder.setMemoryFlags(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-                deviceMemoryBuilder.addBuffer(frameData.indexBuffer);
-
-                VkResult result{VK_SUCCESS};
-                if (!deviceMemoryBuilder.build(frameData.indexMemory, &result)) {
-                    LUG_LOG.error("Gui::updateBuffers: Can't create staging buffer device memory: {}", result);
-                    return false;
-                }
-
-                frameData.indexMemoryPtr = frameData.indexMemory.mapBuffer(frameData.indexBuffer);
-            }
-        }
+bool Gui::updateBuffers(FrameData& frame) {
+    const auto& data = *ImGui::GetDrawData();
+    if (!data.TotalVtxCount || !data.TotalIdxCount) {
+        return true;
     }
 
-    // Upload data
-    {
-        ImDrawVert* vertexMemoryPtr = static_cast<ImDrawVert*>(frameData.vertexMemoryPtr);
-        ImDrawIdx* indexMemoryPtr = static_cast<ImDrawIdx*>(frameData.indexMemoryPtr);
-
-        for (int n = 0; n < imDrawData->CmdListsCount; n++) {
-            const ImDrawList* cmd_list = imDrawData->CmdLists[n];
-            memcpy(vertexMemoryPtr, cmd_list->VtxBuffer.Data, cmd_list->VtxBuffer.Size * sizeof(ImDrawVert));
-            memcpy(indexMemoryPtr, cmd_list->IdxBuffer.Data, cmd_list->IdxBuffer.Size * sizeof(ImDrawIdx));
-            vertexMemoryPtr += cmd_list->VtxBuffer.Size;
-            indexMemoryPtr += cmd_list->IdxBuffer.Size;
+    if (!ensureBuffer(frame.vertices, data.TotalVtxCount * sizeof(ImDrawVert), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
+        !ensureBuffer(frame.indices, data.TotalIdxCount * sizeof(ImDrawIdx), VK_BUFFER_USAGE_INDEX_BUFFER_BIT)) {
+        return false;
+    }
+    auto* vertices = static_cast<ImDrawVert*>(frame.vertices.data);
+    auto* indices = static_cast<ImDrawIdx*>(frame.indices.data);
+    for (const auto* list : data.CmdLists) {
+        if (list->VtxBuffer.Size > 0) {
+            std::memcpy(vertices, list->VtxBuffer.Data, list->VtxBuffer.Size * sizeof(ImDrawVert));
+            vertices += list->VtxBuffer.Size;
+        }
+        if (list->IdxBuffer.Size > 0) {
+            std::memcpy(indices, list->IdxBuffer.Data, list->IdxBuffer.Size * sizeof(ImDrawIdx));
+            indices += list->IdxBuffer.Size;
         }
     }
-
     return true;
 }
 
@@ -766,7 +505,7 @@ bool Gui::initFrameData()
 
             VkResult result{ VK_SUCCESS };
             if (!semaphoreBuilder.build(frameData.semaphore, &result)) {
-                LUG_LOG.error("Gui::initFontsTexture: Can't create semaphore: {}", result);
+                LUG_LOG.error("Gui::initFrameData: Can't create semaphore: {}", result);
                 return false;
             }
         }
@@ -778,7 +517,7 @@ bool Gui::initFrameData()
 
             VkResult result{ VK_SUCCESS };
             if (!fenceBuilder.build(frameData.fence, &result)) {
-                LUG_LOG.error("Gui::initFontsTexture: Can't create fence: {}", result);
+                LUG_LOG.error("Gui::initFrameData: Can't create fence: {}", result);
                 return false;
             }
         }

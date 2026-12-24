@@ -49,3 +49,6 @@ build/
 
 # Third Party Libraries
 /thirdparty/
+
+# Per-user input bindings
+input.local.ini

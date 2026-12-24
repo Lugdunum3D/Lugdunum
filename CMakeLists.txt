@@ -83,6 +83,17 @@ install(DIRECTORY resources
         DESTINATION ${INSTALL_MISC_DIR}
 )
 
+# Standalone input tests require no Google Mock or window.
+option(BUILD_INPUT_TESTS "Build the input polling and binding tests" OFF)
+if(BUILD_INPUT_TESTS)
+    enable_testing()
+    add_executable(lug-input-tests test/Core/Input.cpp)
+    target_include_directories(lug-input-tests PRIVATE src)
+    target_link_libraries(lug-input-tests PRIVATE lug-core lug-window lug-math lug-system)
+    set_target_properties(lug-input-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-core>")
+    add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
+endif()
+
 # unit test
 if(BUILD_TESTS)
     # Note: enable_testing() MUST be on the top level CMakeLists.txt

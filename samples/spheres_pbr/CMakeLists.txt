@@ -41,6 +41,7 @@ set(SHADERS
 )
 
 set(LUG_RESOURCES
+    config/camera.ini
     shaders/forward/shader.frag
     shaders/forward/shader.vert
 )

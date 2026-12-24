@@ -1,4 +1,5 @@
 #include <cstring>
+#include <imgui.h>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
@@ -33,6 +34,14 @@ Window::~Window() {
     destroyRender();
 }
 
+bool Window::isKeyboardCaptured() const {
+    return _isGuiInitialized && ImGui::GetIO().WantCaptureKeyboard;
+}
+
+bool Window::isMouseCaptured() const {
+    return _isGuiInitialized && ImGui::GetIO().WantCaptureMouse;
+}
+
 bool Window::pollEvent(lug::Window::Event& event) {
     if (lug::Window::Window::pollEvent(event)) {
         if (event.type == lug::Window::Event::Type::Resize) {
@@ -44,12 +53,8 @@ bool Window::pollEvent(lug::Window::Event& event) {
             }
         }
 
-        if (_isGuiInitialized == true) {
-            while (_guiInstance.processEvent(event)) {
-                if (!lug::Window::Window::pollEvent(event)) {
-                    return false;
-                }
-            }
+        if (_isGuiInitialized) {
+            _guiInstance.processEvent(event);
         }
 
         return true;
@@ -155,6 +160,10 @@ bool Window::endFrame() {
 
     if (_isGuiInitialized) {
         uiResult = _guiInstance.endFrame(waitSemaphores, _currentImageIndex);
+        if (!uiResult) {
+            // The UI semaphore will not be signaled after a failed submission.
+            return false;
+        }
         presentQueueResult = _presentQueue->submit(cmdBuffer,
                                                    { static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore) },
                                                    { static_cast<VkSemaphore>(_guiInstance.getSemaphore(_currentImageIndex)) },
@@ -667,6 +676,11 @@ void Window::destroyRender() {
 
     _renderViews.clear();
 
+    if (_isGuiInitialized) {
+        _guiInstance.destroy();
+        _isGuiInitialized = false;
+    }
+
     _swapchain.destroy();
     _surface.destroy();
 
@@ -675,10 +689,6 @@ void Window::destroyRender() {
     _acquireImageDatas.clear();
 
     _commandPool.destroy();
-
-    if (_isGuiInitialized == true) {
-        _guiInstance.destroy();
-    }
 }
 
 } // Render

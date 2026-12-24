@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+#include <unordered_map>
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/GraphicsPipeline.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/DescriptorPool.hpp>
@@ -21,6 +23,8 @@
 #include <lug/Graphics/Render/Window.hpp>
 #include <lug/System/Time.hpp>
 #include <lug/Math/Vector.hpp>
+
+struct ImGuiContext;
 
 namespace lug {
 namespace Graphics {
@@ -44,6 +48,21 @@ private:
         lug::Math::Vec2f translate;
     };
 
+    struct HostBuffer {
+        API::DeviceMemory memory;
+        API::Buffer buffer;
+        VkDeviceSize capacity{0};
+        void* data{nullptr};
+
+        void unmap();
+    };
+
+    struct AtlasTexture {
+        API::DeviceMemory memory;
+        API::Image image;
+        API::ImageView view;
+    };
+
     struct FrameData {
         API::Framebuffer framebuffer;
         Vulkan::API::Semaphore semaphore;
@@ -52,14 +71,11 @@ private:
 
         std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
 
-        Vulkan::API::DeviceMemory vertexMemory;
-        Vulkan::API::DeviceMemory indexMemory;
-
-        Vulkan::API::Buffer vertexBuffer;
-        Vulkan::API::Buffer indexBuffer;
-
-        void* vertexMemoryPtr{nullptr};
-        void* indexMemoryPtr{nullptr};
+        HostBuffer vertices;
+        HostBuffer indices;
+        HostBuffer uploads;
+        // Hold references until the fence for this frame signals.
+        std::vector<std::shared_ptr<AtlasTexture>> textures;
     };
 
 public:
@@ -76,20 +92,21 @@ public:
     void destroy();
 
     bool init(const std::vector<API::ImageView>& imageViews);
-    void initKeyMapping();
-    bool initFontsTexture();
     bool initPipeline();
     bool initFramebuffers(const std::vector<API::ImageView>&);
 
     void beginFrame(const lug::System::Time& elapsedTime);
     bool endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex);
 
-    bool processEvent(const lug::Window::Event event);
+    void processEvent(const lug::Window::Event& event);
 
     const Vulkan::API::Semaphore& getSemaphore(uint32_t currentImageIndex) const;
 
 private:
-    bool updateBuffers(uint32_t currentImageIndex);
+    bool ensureBuffer(HostBuffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage);
+    bool updateBuffers(FrameData& frame);
+    bool updateTextures(FrameData& frame);
+    bool createTexture(AtlasTexture& texture, uint32_t width, uint32_t height);
     bool initFrameData();
 
 private:
@@ -97,14 +114,13 @@ private:
     lug::Graphics::Vulkan::Render::Window& _window;
 
     const API::Queue* _graphicQueue{nullptr};
-    const API::Queue* _transferQueue{nullptr};
+    ImGuiContext* _context{nullptr};
 
     std::unique_ptr<Render::DescriptorSetPool::GuiTexture> _texturesDescriptorSetPool;
 
     API::CommandPool _graphicQueueCommandPool{};
-    API::CommandPool _transferQueueCommandPool{};
-
-    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Texture> _fontTexture;
+    API::Sampler _atlasSampler;
+    std::unordered_map<uint64_t, std::shared_ptr<AtlasTexture>> _textures;
 
     API::PipelineLayout _pipelineLayout;
     API::GraphicsPipeline _pipeline;

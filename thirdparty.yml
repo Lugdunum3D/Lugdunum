@@ -20,11 +20,7 @@ gltf2-loader:
 
 imgui:
     repository:
-        tag: 479e532f184061fee6af9a295a84bc6f5f263852
-
-imgui_club:
-    repository:
-        tag: 45f25c407a4baf2fbe6018e94db213e3f3c97663
+        tag: 1ddd7ee13d12cf2663ca175141e38398fab39711
 
 freetype:
     repository:

@@ -5,36 +5,42 @@
 namespace lug {
 namespace Core {
 
+void FreeMovement::setEventSource(lug::Window::Window& eventSource, Input::InputManager& input) {
+    _eventSource = &eventSource;
+    _input = &input;
+    auto& actions = input.getActionMap();
+    _moveForward = actions.registerAction("Camera.MoveForward");
+    _moveBackward = actions.registerAction("Camera.MoveBackward");
+    _moveLeft = actions.registerAction("Camera.MoveLeft");
+    _moveRight = actions.registerAction("Camera.MoveRight");
+    _moveUp = actions.registerAction("Camera.MoveUp");
+    _moveDown = actions.registerAction("Camera.MoveDown");
+    _captureMouse = actions.registerAction("Camera.CaptureMouse");
+    _releaseMouse = actions.registerAction("Camera.ReleaseMouse");
+}
+
 void FreeMovement::onFrame(const System::Time& elapsedTime) {
     if (_eventSource == nullptr) {
         LUG_LOG.warn("FreeMovement::onFrame: No event source, call setEventSource()");
         return;
     }
 
-    // Move Forward
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::S)) {
-        _target->translate({0.0f, 0.0f, _speed * elapsedTime.getMilliseconds<float>()});
+    if (!_input->hasFocus() || _input->isMouseCaptured() || _input->wasPressed(_releaseMouse)) {
+        if (_hasFocus) {
+            _eventSource->setMouseCursorVisible(true);
+            _hasFocus = false;
+        }
     }
-    // Move Backward
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::Z)) {
-        _target->translate({0.0f, 0.0f, -_speed * elapsedTime.getMilliseconds<float>()});
-    }
-    // Strafe Left
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::Q)) {
-        _target->translate({-_speed * elapsedTime.getMilliseconds<float>(), 0.0f, 0.0f});
-    }
-    // Strafe Right
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::D)) {
-        _target->translate({_speed * elapsedTime.getMilliseconds<float>(), 0.0f, 0.0f});
+    if (!_input->hasFocus()) {
+        return;
     }
 
-    // Move Upward
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::Space)) {
-        _target->translate({0.0f, _speed * elapsedTime.getMilliseconds<float>(), 0.0f});
-    }
-    // Move Downward
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::LShift)) {
-        _target->translate({0.0f, -_speed * elapsedTime.getMilliseconds<float>(), 0.0f});
+    const float distance = _speed * elapsedTime.getMilliseconds<float>();
+    const int x = _input->isDown(_moveRight) - _input->isDown(_moveLeft);
+    const int y = _input->isDown(_moveUp) - _input->isDown(_moveDown);
+    const int z = _input->isDown(_moveBackward) - _input->isDown(_moveForward);
+    if (x || y || z) {
+        _target->translate({distance * x, distance * y, distance * z});
     }
 
     // GamePad Movement
@@ -67,19 +73,14 @@ void FreeMovement::onFrame(const System::Time& elapsedTime) {
         }
     }
 
-    // Capture / Release the mouse cursor
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::C) && !_hasFocus) {
-        _lastMousePos = _eventSource->getMousePos();
+    if (_input->wasPressed(_captureMouse) && !_input->isMouseCaptured() && !_hasFocus) {
+        _lastMousePos = _input->getMousePosition();
         _hasFocus = true;
         _eventSource->setMouseCursorVisible(false);
     }
-    if (_eventSource->isKeyPressed(lug::Window::Keyboard::Key::LAlt) && _hasFocus) {
-        _hasFocus = false;
-        _eventSource->setMouseCursorVisible(true);
-    }
 
     if (_hasFocus) {
-        auto mousePos = _eventSource->getMousePos();
+        auto mousePos = _input->getMousePosition();
 
         // Only if the mouse moved since the last time
         if (_lastMousePos != mousePos) {

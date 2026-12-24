@@ -1,4 +1,5 @@
 #include <cstdlib>
+#include <lug/Window/ScanCode.hpp>
 #include <lug/Window/Win32/WindowImplWin32.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
@@ -410,6 +411,17 @@ void WindowImpl::processWindowEvents(UINT message, WPARAM wParam, LPARAM lParam)
             }
             break;
 
+        case WM_SETFOCUS:
+            e.type = Event::Type::FocusGained;
+            break;
+
+        case WM_KILLFOCUS:
+            if (GetCapture() == _handle) {
+                ReleaseCapture();
+            }
+            e.type = Event::Type::FocusLost;
+            break;
+
         case WM_CLOSE:
             e.type = Event::Type::Close;
             break;
@@ -453,6 +465,10 @@ void WindowImpl::processWindowEvents(UINT message, WPARAM wParam, LPARAM lParam)
         case WM_LBUTTONDOWN:
         case WM_MBUTTONDOWN:
         case WM_XBUTTONDOWN:
+            // Keep receiving the matching release when a drag leaves the client area.
+            if (!GetCapture()) {
+                SetCapture(_handle);
+            }
             e.type = Event::Type::ButtonPressed;
             configMouseEvent(e.mouse, wParam, lParam);
             configMouseButtonEvent(e.mouse, message, wParam, lParam);
@@ -462,6 +478,10 @@ void WindowImpl::processWindowEvents(UINT message, WPARAM wParam, LPARAM lParam)
         case WM_LBUTTONUP:
         case WM_MBUTTONUP:
         case WM_XBUTTONUP:
+            if (GetCapture() == _handle &&
+                !(GET_KEYSTATE_WPARAM(wParam) & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2))) {
+                ReleaseCapture();
+            }
             e.type = Event::Type::ButtonReleased;
             configMouseEvent(e.mouse, wParam, lParam);
             configMouseButtonEvent(e.mouse, message, wParam, lParam);
@@ -584,6 +604,8 @@ Keyboard::Key WindowImpl::getKeyCode(WPARAM wParam, LPARAM lParam) {
 
 void WindowImpl::configKeyEvent(KeyEvent& key, WPARAM wParam, LPARAM lParam) {
     key.code = getKeyCode(wParam, lParam);
+    key.repeat = (HIWORD(lParam) & (KF_REPEAT | KF_UP)) == KF_REPEAT;
+    key.scanCode = scanCodeFromSet1(LOBYTE(HIWORD(lParam)), (HIWORD(lParam) & KF_EXTENDED) != 0);
     key.alt = HIWORD(GetAsyncKeyState(VK_MENU)) != 0;
     key.ctrl = HIWORD(GetAsyncKeyState(VK_CONTROL)) != 0;
     key.shift = HIWORD(GetAsyncKeyState(VK_SHIFT)) != 0;
@@ -613,8 +635,8 @@ void WindowImpl::configMouseButtonEvent(MouseEvent& key, UINT message, WPARAM wP
             break;
     }
 
-    key.coord.x = static_cast<int32_t>(LOWORD(lParam));
-    key.coord.y = static_cast<int32_t>(HIWORD(lParam));
+    key.coord.x = static_cast<short>(LOWORD(lParam));
+    key.coord.y = static_cast<short>(HIWORD(lParam));
 }
 
 void WindowImpl::configMouseEvent(MouseEvent & mouse, WPARAM wParam, LPARAM lParam) {
@@ -663,8 +685,8 @@ void WindowImpl::getMouseEventModifier(MouseEvent & mouse, WPARAM wParam) {
 }
 
 void WindowImpl::getMouseCoord(MouseEvent & mouse, LPARAM lParam) {
-    mouse.coord.x = static_cast<int32_t>(LOWORD(lParam));
-    mouse.coord.y = static_cast<int32_t>(HIWORD(lParam));
+    mouse.coord.x = static_cast<short>(LOWORD(lParam));
+    mouse.coord.y = static_cast<short>(HIWORD(lParam));
 }
 
 void WindowImpl::configMouseWheelEvent(MouseEvent & mouse, UINT message, WPARAM wParam)
@@ -673,9 +695,9 @@ void WindowImpl::configMouseWheelEvent(MouseEvent & mouse, UINT message, WPARAM 
     double yOffset = 0.0;
 
     if (message == WM_MOUSEWHEEL) {
-        xOffset = GET_WHEEL_DELTA_WPARAM(wParam);
+        yOffset = static_cast<double>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
     } else if (message == WM_MOUSEHWHEEL) {
-        yOffset = GET_WHEEL_DELTA_WPARAM(wParam);
+        xOffset = static_cast<double>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
     }
     mouse.scrollOffset.xOffset = xOffset;
     mouse.scrollOffset.yOffset = yOffset;

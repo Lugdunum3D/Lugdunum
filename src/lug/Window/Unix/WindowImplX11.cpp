@@ -5,6 +5,8 @@
 #include <lug/System/Logger/Logger.hpp>
 #include <lug/Window/Unix/WmHints.hpp>
 #include <X11/Xlib.h>
+#include <X11/XKBlib.h>
+#include <lug/Window/ScanCode.hpp>
 #include <lug/Window/Event.hpp>
 
 namespace lug {
@@ -18,6 +20,21 @@ bool WindowImpl::init(const Window::InitInfo& initInfo) {
 
     if (_display == nullptr) {
         return false;
+    }
+
+    // XKB names such as AD02 identify positions independently of the layout.
+    if (auto* keyboard = XkbGetKeyboard(_display, XkbAllComponentsMask, XkbUseCoreKbd)) {
+        if (keyboard->names && keyboard->names->keys) {
+            for (unsigned i = keyboard->min_key_code; i <= keyboard->max_key_code; ++i) {
+                const auto* name = keyboard->names->keys[i].name;
+                if (name[0] == 'A' && name[1] >= 'B' && name[1] <= 'E' &&
+                    name[2] >= '0' && name[2] <= '1' && name[3] >= '0' && name[3] <= '9') {
+                    const unsigned column = 10 * (name[2] - '0') + name[3] - '0';
+                    _scanCodes[i] = scanCodeAt('E' - name[1], column - 1);
+                }
+            }
+        }
+        XkbFreeKeyboard(keyboard, XkbAllComponentsMask, True);
     }
 
     int screen = DefaultScreen(_display);
@@ -36,6 +53,7 @@ bool WindowImpl::init(const Window::InitInfo& initInfo) {
 
     XSelectInput(_display, _window, ExposureMask |
                                     StructureNotifyMask |
+                                    FocusChangeMask |
                                     KeyPressMask |
                                     KeyReleaseMask |
                                     ButtonPressMask |
@@ -343,6 +361,7 @@ static Keyboard::Key keysymToLugKey(KeySym key) {
 static Bool selectEvents(Display*, XEvent* event, XPointer) {
     return (event->type == ClientMessage ||
             event->type == DestroyNotify ||
+            event->type == FocusIn || event->type == FocusOut ||
             event->type == KeyPress ||
             event->type == KeyRelease ||
             event->type == ButtonPress ||
@@ -423,18 +442,17 @@ bool WindowImpl::pollEvent(Event& event) {
             event.type = Event::Type::Close;
             break;
 
-        case KeyPress:
-            event.type          = Event::Type::KeyPressed;
-            event.key.code      = keysymToLugKey(XLookupKeysym((&xEvent.xkey), 0)); // TODO: indexes?
-            event.key.ctrl      = (xEvent.xkey.state & ControlMask) != 0;
-            event.key.alt       = (xEvent.xkey.state & Mod1Mask) != 0;
-            event.key.shift     = (xEvent.xkey.state & ShiftMask) != 0;
-            event.key.system    = (xEvent.xkey.state & Mod4Mask) != 0;
+        case FocusIn:
+        case FocusOut:
+            event.type = xEvent.type == FocusIn ? Event::Type::FocusGained : Event::Type::FocusLost;
             break;
 
+        case KeyPress:
         case KeyRelease:
-            event.type          = Event::Type::KeyReleased;
+            event.type = xEvent.type == KeyPress ? Event::Type::KeyPressed : Event::Type::KeyReleased;
+            event.key.scanCode = _scanCodes[xEvent.xkey.keycode & 0xff];
             event.key.code      = keysymToLugKey(XLookupKeysym((&xEvent.xkey), 0)); // TODO: indexes?
+            event.key.repeat = xEvent.type == KeyPress && _parent->isKeyPressed(event.key.code);
             event.key.ctrl      = (xEvent.xkey.state & ControlMask) != 0;
             event.key.alt       = (xEvent.xkey.state & Mod1Mask) != 0;
             event.key.shift     = (xEvent.xkey.state & ShiftMask) != 0;

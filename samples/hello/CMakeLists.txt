@@ -77,6 +77,7 @@ add_dependencies(hello hello-shaders)
 
 # Runtime resources
 set(RESOURCES
+    config/input.ini
     models/DamagedHelmet/DamagedHelmet.bin
     models/DamagedHelmet/DamagedHelmet.gltf
     models/DamagedHelmet/textures/Default_AO.jpg

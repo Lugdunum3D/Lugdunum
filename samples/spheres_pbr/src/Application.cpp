@@ -89,7 +89,10 @@ bool Application::init(int argc, char* argv[]) {
         _scene->getRoot().attachChild(*node);
 
         _mover.setTargetNode(*node);
-        _mover.setEventSource(*_graphics.getRenderer()->getWindow());
+        _mover.setEventSource(*getWindow(), getInput());
+        if (!getInput().getActionMap().loadFromFile("config/camera.ini")) {
+            return false;
+        }
 
         node->attachCamera(camera);
 

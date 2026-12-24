@@ -22,7 +22,7 @@ public:
 
     ~GuiTexture() = default;
 
-    const DescriptorSet* allocate(const API::GraphicsPipeline& pipeline, const ::lug::Graphics::Vulkan::Render::Texture* texture);
+    const DescriptorSet* allocate(const API::GraphicsPipeline& pipeline, const API::ImageView& view, const API::Sampler& sampler);
 };
 
 } // DescriptorSetPool

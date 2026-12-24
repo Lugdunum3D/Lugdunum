@@ -4,6 +4,7 @@ set(SRCROOT ${PROJECT_SOURCE_DIR}/src/lug/Window)
 # all source files
 set(SRC
     ${SRCROOT}/Window.cpp
+    ${SRCROOT}/ScanCode.hpp
 )
 source_group("src" FILES ${SRC})
 

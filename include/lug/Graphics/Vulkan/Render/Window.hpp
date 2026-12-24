@@ -55,6 +55,8 @@ public:
     ~Window();
 
     bool pollEvent(lug::Window::Event&) override;
+    bool isKeyboardCaptured() const override;
+    bool isMouseCaptured() const override;
 
     bool beginFrame(const lug::System::Time& elapsedTime) override final;
     bool endFrame() override final;
