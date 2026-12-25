@@ -115,6 +115,18 @@ bool DescriptorSetAllocator::free(Allocation& allocation) {
     return true;
 }
 
+RenderStats::Resources DescriptorSetAllocator::getStats() const {
+    RenderStats::Resources stats{};
+    for (const auto& group : _pools) {
+        for (const auto& pool : group.second) {
+            ++stats.descriptorPools;
+            stats.descriptorSets += pool->used;
+            stats.descriptorSetCapacity += _setsPerPool;
+        }
+    }
+    return stats;
+}
+
 void DescriptorSetAllocator::destroy() {
     _pools.clear();
 }

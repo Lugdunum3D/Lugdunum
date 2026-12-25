@@ -35,6 +35,24 @@ namespace Vulkan {
 namespace Render {
 namespace Technique {
 
+static void recordSceneDraw(RenderStats::Frame& stats, Render::Mesh::PrimitiveSet::Mode mode, uint32_t elements, uint32_t instances) {
+    using Mode = Render::Mesh::PrimitiveSet::Mode;
+    ++stats.sceneDrawCalls;
+    switch (mode) {
+        case Mode::Triangles:
+            stats.triangles += static_cast<uint64_t>(elements / 3) * instances;
+            break;
+        case Mode::TriangleStrip:
+        case Mode::TriangleFan:
+            if (elements >= 3) {
+                stats.triangles += static_cast<uint64_t>(elements - 2) * instances;
+            }
+            break;
+        default:
+            break; // Points and lines still count as draws.
+    }
+}
+
 ForwardPools::ForwardPools(Renderer& renderer) :
     cameraBuffers(renderer), bloomBuffers(renderer), lightBuffers(renderer), materialBuffers(renderer),
     cameraSets(renderer), lightSets(renderer), materialSets(renderer), materialTextureSets(renderer), skyBoxSets(renderer) {}
@@ -53,6 +71,7 @@ bool Forward::render(
     uint32_t currentImageIndex
 ) {
     FrameData& frameData = _framesData[currentImageIndex];
+    auto& stats = _renderer.getCurrentFrameStats();
 
     frameData.transferFence.wait();
     frameData.transferFence.reset();
@@ -399,6 +418,7 @@ bool Forward::render(
                         };
 
                         frameData.renderCmdBuffer.drawIndexed(cmdDrawIndexed);
+                        recordSceneDraw(stats, primitiveSet.mode, cmdDrawIndexed.indexCount, cmdDrawIndexed.instanceCount);
                     } else {
                         const API::CommandBuffer::CmdDraw cmdDraw {
                             /* cmdDrawIndexed.vertexCount   */ primitiveSet.position->buffer.elementsCount,
@@ -406,6 +426,7 @@ bool Forward::render(
                         };
 
                         frameData.renderCmdBuffer.draw(cmdDraw);
+                        recordSceneDraw(stats, primitiveSet.mode, cmdDraw.vertexCount, cmdDraw.instanceCount);
                     }
                 }
             }
@@ -478,6 +499,7 @@ bool Forward::render(
             };
 
             frameData.renderCmdBuffer.drawIndexed(cmdDrawIndexed);
+            ++stats.skyBoxDrawCalls;
         }
     }
 
