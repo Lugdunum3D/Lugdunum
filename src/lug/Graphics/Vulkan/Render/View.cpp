@@ -59,7 +59,7 @@ bool View::render(const API::Semaphore& imageReadySemaphore, uint32_t currentIma
 }
 
 void View::destroy() {
-    _renderTechnique->destroy();
+    _renderTechnique.reset();
 }
 
 bool View::endFrame() {

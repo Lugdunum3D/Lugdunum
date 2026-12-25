@@ -121,66 +121,31 @@ bool Window::beginFrame(const lug::System::Time &elapsedTime) {
     FrameData& frameData = _framesData[_currentImageIndex];
     API::CommandBuffer& cmdBuffer = frameData.cmdBuffers[0];
 
-    std::vector<VkSemaphore> imageReadyVkSemaphores(frameData.imageReadySemaphores.size());
-
-    for (unsigned i = 0; i < frameData.imageReadySemaphores.size(); ++i) {
-        imageReadyVkSemaphores[i] = static_cast<VkSemaphore>(frameData.imageReadySemaphores[i]);
-    }
-
     return _presentQueue->submit(
         cmdBuffer,
-        imageReadyVkSemaphores,
+        {static_cast<VkSemaphore>(frameData.imageReadySemaphore)},
         {static_cast<VkSemaphore>(acquireImageData->completeSemaphore)},
         {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT}
     );
 }
 
 bool Window::endFrame() {
-    bool uiResult = false;
-    bool presentQueueResult = false;
-
     FrameData& frameData = _framesData[_currentImageIndex];
-
-    API::CommandBuffer& cmdBuffer = frameData.cmdBuffers[1];
-    std::vector<VkSemaphore> waitSemaphores(_renderViews.size());
-
-    uint32_t i = 0;
-    for (auto& renderView: _renderViews) {
-        View* renderView_ = static_cast<View*>(renderView.get());
-
-        // Render views with no camera don't signal the semaphore as they don't draw
-        if (renderView_->getCamera()) {
-            waitSemaphores[i] = static_cast<VkSemaphore>(renderView_->getDrawCompleteSemaphore(_currentImageIndex));
-        } else {
-            waitSemaphores[i] = static_cast<VkSemaphore>(frameData.imageReadySemaphores[i]);
-        }
-
-        ++i;
-    }
+    VkSemaphore waitSemaphore = frameData.viewsFinished;
 
     if (_isGuiInitialized) {
-        uiResult = _guiInstance.endFrame(waitSemaphores, _currentImageIndex);
-        if (!uiResult) {
-            // The UI semaphore will not be signaled after a failed submission.
+        if (!_guiInstance.endFrame({waitSemaphore}, _currentImageIndex)) {
             return false;
         }
-        presentQueueResult = _presentQueue->submit(cmdBuffer,
-                                                   { static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore) },
-                                                   { static_cast<VkSemaphore>(_guiInstance.getSemaphore(_currentImageIndex)) },
-                                                   { VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT });
-    } else {
-        uiResult = true;
-        std::vector<VkPipelineStageFlags> waitDstStageMasks(waitSemaphores.size(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-
-        presentQueueResult = _presentQueue->submit(cmdBuffer,
-                                                   { static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore) },
-                                                   waitSemaphores,
-                                                   waitDstStageMasks);
+        waitSemaphore = static_cast<VkSemaphore>(_guiInstance.getSemaphore(_currentImageIndex));
     }
 
-    return uiResult
-        && presentQueueResult
-        && _swapchain.present(_presentQueue, _currentImageIndex, static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore));
+    return _presentQueue->submit(
+        frameData.cmdBuffers[1],
+        {static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore)},
+        {waitSemaphore},
+        {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT}
+    ) && _swapchain.present(_presentQueue, _currentImageIndex, static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore));
 }
 
 lug::Graphics::Render::View* Window::createView(lug::Graphics::Render::View::InitInfo& initInfo) {
@@ -197,28 +162,22 @@ lug::Graphics::Render::View* Window::createView(lug::Graphics::Render::View::Ini
 
 bool Window::render() {
     FrameData& frameData = _framesData[_currentImageIndex];
-    uint32_t i = 0;
-    // Contains all async results of Render::View::render
-    std::vector<std::future<bool>> results(_renderViews.size());
+    const API::Semaphore* ready = &frameData.imageReadySemaphore;
 
-    // Run renderView->render for all render views asynchronously
-    for (auto& renderView: _renderViews) {
-        auto view = static_cast<View*>(renderView.get());
-        // Bind this contex + params with render function
-        // Use std::ref for semaphore or it will try to copy it
-        auto renderFunc = std::bind(&lug::Graphics::Vulkan::Render::View::render, view, std::ref(frameData.imageReadySemaphores[i++]), _currentImageIndex);
-        // Send function to workers and save async result
-        results[i - 1] = _threadPool->enqueue(renderFunc);
+    // Each active view consumes the previous signal and passes its own to the next view.
+    for (const auto& renderView : _renderViews) {
+        auto& view = static_cast<View&>(*renderView);
+        if (!view.getCamera()) {
+            continue;
+        }
+        if (!view.render(*ready, _currentImageIndex)) {
+            return false;
+        }
+        ready = &view.getDrawCompleteSemaphore(_currentImageIndex);
     }
 
-    // Wait for jobs finish and check result
-    bool success = true;
-    for (auto&& result: results) {
-        result.wait();
-        success &= result.get();
-    }
-
-    return success;
+    frameData.viewsFinished = static_cast<VkSemaphore>(*ready);
+    return true;
 }
 
 std::unique_ptr<Window>
@@ -457,25 +416,12 @@ bool Window::initFramesData() {
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
 
     for (uint32_t i = 0; i < frameDataSize; ++i) {
-        // All draws finished semaphore
         {
             VkResult result{VK_SUCCESS};
-            if (!semaphoreBuilder.build(_framesData[i].allDrawsFinishedSemaphore, &result)) {
+            if (!semaphoreBuilder.build(_framesData[i].imageReadySemaphore, &result) ||
+                !semaphoreBuilder.build(_framesData[i].allDrawsFinishedSemaphore, &result)) {
                 LUG_LOG.error("Window::initFramesData: Can't create semaphore: {}", result);
                 return false;
-            }
-        }
-
-        // Image ready semaphores
-        {
-            _framesData[i].imageReadySemaphores.resize(_initInfo.renderViewsInitInfo.size());
-
-            for (uint32_t j = 0; j < _initInfo.renderViewsInitInfo.size(); ++j) {
-                VkResult result{VK_SUCCESS};
-                if (!semaphoreBuilder.build(_framesData[i].imageReadySemaphores[j], &result)) {
-                    LUG_LOG.error("Window::initFramesData: Can't create semaphore: {}", result);
-                    return false;
-                }
             }
         }
 
@@ -646,8 +592,6 @@ bool Window::init(Window::InitInfo& initInfo) {
         });
     }
 
-    _threadPool = std::make_unique<lug::System::ThreadPool>(static_cast<uint8_t>(_renderViews.size()));
-
     return true;
 }
 
@@ -668,6 +612,8 @@ bool Window::initRender() {
 void Window::destroyRender() {
     if (_presentQueue) {
         _presentQueue->waitIdle();
+        _presentQueue = nullptr;
+        _presentQueueFamily = nullptr;
     }
 
     for (auto& renderView : _renderViews) {

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <unordered_map>
+#include <memory>
+#include <vector>
 
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Vulkan/API/CommandBuffer.hpp>
@@ -33,6 +34,23 @@ namespace Render {
 class BloomPass;
 
 namespace Technique {
+
+// Views render sequentially and share one set of pools per Vulkan renderer.
+struct ForwardPools {
+    explicit ForwardPools(Renderer& renderer);
+
+    BufferPool::Camera cameraBuffers;
+    BufferPool::Bloom bloomBuffers;
+    BufferPool::Light lightBuffers;
+    BufferPool::Material materialBuffers;
+
+    // Destroy the descriptor sets before the buffers they reference.
+    DescriptorSetPool::Camera cameraSets;
+    DescriptorSetPool::Light lightSets;
+    DescriptorSetPool::Material materialSets;
+    DescriptorSetPool::MaterialTextures materialTextureSets;
+    DescriptorSetPool::SkyBox skyBoxSets;
+};
 
 class LUG_GRAPHICS_API Forward final : public Technique {
 private:
@@ -77,7 +95,6 @@ private:
         std::vector<const BufferPool::SubBuffer*> materialBuffers;
 
         const DescriptorSetPool::DescriptorSet* cameraDescriptorSet{nullptr};
-        const DescriptorSetPool::DescriptorSet* bloomOptionsDescriptorSet{nullptr};
         const DescriptorSetPool::DescriptorSet* skyBoxDescriptorSet{nullptr};
         std::vector<const DescriptorSetPool::DescriptorSet*> lightDescriptorSets;
         std::vector<const DescriptorSetPool::DescriptorSet*> materialDescriptorSets;
@@ -125,21 +142,7 @@ private:
     const API::Queue* _transferQueue{nullptr};
     API::CommandPool _transferCommandPool;
 
-private:
-    // TODO: Use shared_ptr in the instance and static weak_ptr to avoid problem when we delete one forward renderer and not the others
-    static std::unique_ptr<BufferPool::Camera> _cameraBufferPool;
-    static std::unique_ptr<BufferPool::Bloom> _bloomBufferPool;
-    static std::unique_ptr<BufferPool::Light> _lightBufferPool;
-    static std::unique_ptr<BufferPool::Material> _materialBufferPool;
-
-    static std::unique_ptr<DescriptorSetPool::Camera> _cameraDescriptorSetPool;
-    static std::unique_ptr<DescriptorSetPool::Light> _lightDescriptorSetPool;
-    static std::unique_ptr<DescriptorSetPool::Material> _materialDescriptorSetPool;
-    static std::unique_ptr<DescriptorSetPool::MaterialTextures> _materialTexturesDescriptorSetPool;
-    static std::unique_ptr<DescriptorSetPool::SkyBox> _skyBoxDescriptorSetPool;
-
-    static uint32_t _forwardCount;
-
+    ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
 };
 

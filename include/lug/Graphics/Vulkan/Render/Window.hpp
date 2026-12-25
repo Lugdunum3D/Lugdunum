@@ -13,7 +13,6 @@
 #include <lug/Graphics/Vulkan/API/Swapchain.hpp>
 #include <lug/Graphics/Vulkan/Vulkan.hpp>
 #include <lug/Graphics/Vulkan/Gui.hpp>
-#include <lug/System/ThreadPool.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -37,7 +36,8 @@ private:
 
     struct FrameData {
         API::Semaphore allDrawsFinishedSemaphore{};
-        std::vector<API::Semaphore> imageReadySemaphores{};
+        API::Semaphore imageReadySemaphore{};
+        VkSemaphore viewsFinished{VK_NULL_HANDLE};
         std::vector<API::CommandBuffer> cmdBuffers;
     };
 
@@ -95,8 +95,6 @@ private:
     lug::Graphics::Vulkan::Renderer& _renderer;
     API::Surface _surface{};
     API::Swapchain _swapchain{};
-
-    std::unique_ptr<lug::System::ThreadPool> _threadPool{nullptr};
 
     const API::Queue* _presentQueue{nullptr};
     const API::QueueFamily* _presentQueueFamily{nullptr};

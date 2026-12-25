@@ -20,6 +20,12 @@ namespace lug {
 namespace Graphics {
 namespace Vulkan {
 
+namespace Render {
+namespace Technique {
+struct ForwardPools;
+} // Technique
+} // Render
+
 class LUG_GRAPHICS_API Renderer final : public ::lug::Graphics::Renderer {
 public:
     struct Requirements {
@@ -74,6 +80,7 @@ public:
     API::Device& getDevice();
     const API::Device& getDevice() const;
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
+    Render::Technique::ForwardPools& getForwardPools();
 
     InstanceInfo& getInstanceInfo();
     const InstanceInfo& getInstanceInfo() const;
@@ -117,6 +124,7 @@ private:
     API::Instance _instance{};
     API::Device _device{};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
+    std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;
 
     InstanceInfo _instanceInfo{};
     PhysicalDeviceInfo* _physicalDeviceInfo{nullptr};
