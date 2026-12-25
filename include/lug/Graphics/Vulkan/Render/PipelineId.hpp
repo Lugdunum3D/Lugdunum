@@ -23,6 +23,7 @@
     normalInfo              ///< 0b00 texture with UV0, 0b01 texture with UV1, 0b10 texture with UV2, 0b11 no texture.
     occlusionInfo           ///< 0b00 texture with UV0, 0b01 texture with UV1, 0b10 texture with UV2, 0b11 no texture.
     emissiveInfo            ///< 0b00 texture with UV0, 0b01 texture with UV1, 0b10 texture with UV2, 0b11 no texture.
+    doubleSided             ///< Render both sides and reverse the shading normal on back faces.
 */
 
 #define LUG_PIPELINE_ID_MODEL_MATERIAL_PART(macro)  \
@@ -30,7 +31,8 @@
     macro(metallicRoughnessInfo, 2)                 \
     macro(normalInfo, 2)                            \
     macro(occlusionInfo, 2)                         \
-    macro(emissiveInfo, 2)
+    macro(emissiveInfo, 2)                         \
+    macro(doubleSided, 1)
 
 /*
     displayMode         ///< Corresponding to the value in Renderer::DisplayMode.
@@ -41,7 +43,7 @@
 
 #define LUG_PIPELINE_ID_MODEL_EXTRA_PART(macro) \
     macro(displayMode, 3)                       \
-    macro(antialiasing, 4)                      \
+    macro(antialiasing, 3)                      \
     macro(irradianceMapInfo, 1)                 \
     macro(prefilteredMapInfo, 1)
 

@@ -17,6 +17,7 @@ inline Pipeline::Id Pipeline::getModelBaseId() {
     materialPart.normalInfo = 0b11; // No texture
     materialPart.occlusionInfo = 0b11; // No texture
     materialPart.emissiveInfo = 0b11; // No texture
+    materialPart.doubleSided = 0;
 
     Pipeline::Id::Model::ExtraPart extraPart;
     extraPart.displayMode = 0;

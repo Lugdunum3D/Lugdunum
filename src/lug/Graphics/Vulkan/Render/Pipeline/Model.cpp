@@ -138,6 +138,10 @@ bool Pipeline::initModel() {
     viewportState.addViewport(viewport);
     viewportState.addScissor(scissor);
 
+    // Set rasterization state
+    auto rasterizationState = graphicsPipelineBuilder.getRasterizationState();
+    rasterizationState.setCullMode(materialPart.doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+
     // Set depth stencil state
     auto depthStencilState = graphicsPipelineBuilder.getDepthStencilState();
     depthStencilState.enableDepthTest(VK_COMPARE_OP_LESS_OR_EQUAL);

@@ -50,5 +50,8 @@ build/
 # Third Party Libraries
 /thirdparty/
 
+# Optional Khronos Sponza assets
+/resources/models/Sponza/
+
 # Per-user input bindings
 input.local.ini

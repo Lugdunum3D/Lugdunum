@@ -67,6 +67,7 @@ if(BUILD_SAMPLES)
     lug_compile_sample_shaders()
     add_subdirectory(samples/hello)
     add_subdirectory(samples/stress)
+    add_subdirectory(samples/sponza)
 endif()
 
 # setup the install of headers
@@ -84,6 +85,7 @@ install(FILES cmake/modules/FindLUG.cmake DESTINATION ${INSTALL_MISC_DIR}/cmake/
 # setup the install of resources (only shaders for the moment)
 install(DIRECTORY resources
         DESTINATION ${INSTALL_MISC_DIR}
+        PATTERN "Sponza" EXCLUDE
 )
 
 # Standalone input tests require no Google Mock or window.
