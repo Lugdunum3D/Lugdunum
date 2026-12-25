@@ -1,6 +1,7 @@
 set(SRC_ROOT ${PROJECT_SOURCE_DIR}/Graphics)
 
 set(SRC
+    ${SRC_ROOT}/BoundsProjection.cpp
     ${SRC_ROOT}/PrimitiveBounds.cpp
     ${SRC_ROOT}/WorldBounds.cpp
     ${SRC_ROOT}/Vulkan/Shaders.cpp
@@ -17,3 +18,4 @@ lug_add_test(Graphics
              SHADERS ${SHADERS}
              DEPENDS lug-system lug-graphics lug-core
 )
+target_include_directories(runGraphicsUnitTests PRIVATE "${CMAKE_SOURCE_DIR}/samples/common")

@@ -4,6 +4,7 @@ target_sources(stress PRIVATE
     src/HelmetMaterials.cpp include/HelmetMaterials.hpp
     src/HelmetTextures.cpp include/HelmetTextures.hpp
     ../common/RenderStatsOverlay.cpp ../common/RenderStatsOverlay.hpp
+    ../common/BoundsOverlay.cpp ../common/BoundsOverlay.hpp ../common/BoundsProjection.hpp
 )
 target_include_directories(stress PRIVATE ../common "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(stress PRIVATE STRESS_BUILD_TYPE="$<CONFIG>")

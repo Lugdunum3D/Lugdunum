@@ -89,6 +89,7 @@ bool Application::init(int argc, char* argv[]) {
     _resetCamera = actions.registerAction("Stress.ResetCamera");
     _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
+    _toggleBounds = actions.registerAction("Debug.ToggleBounds");
     if (!actions.loadFromFile("config/stress.ini")) {
         return false;
     }
@@ -253,6 +254,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     _overlay.record(renderer->getRenderStats());
 
     const auto& input = getInput();
+    if (input.wasPressed(_toggleBounds)) {
+        _bounds.toggle();
+    }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;
     }
@@ -272,6 +276,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
         drawOverlay();
     }
     _cameraMover.onFrame(elapsedTime);
+    _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
 
 void Application::drawOverlay() {
@@ -334,12 +339,14 @@ void Application::drawOverlay() {
                 resetCamera();
             }
         }
+        _bounds.drawControls();
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextDisabled("Default bindings");
             ImGui::TextUnformatted("Page Up / Down    Grid size\n"
                                    "Home              Reset camera\n"
                                    "B                 Bloom\n"
                                    "F3                Toggle overlay\n"
+                                   "F4                Toggle bounds\n"
                                    "Arrows            Move camera\n"
                                    "Space / LShift    Up / down\n"
                                    "C / LAlt          Capture / release");

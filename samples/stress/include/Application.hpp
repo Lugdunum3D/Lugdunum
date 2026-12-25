@@ -2,6 +2,7 @@
 
 #include "Benchmark.hpp"
 #include "HelmetMaterials.hpp"
+#include "BoundsOverlay.hpp"
 #include "RenderStatsOverlay.hpp"
 #include <cstddef>
 #include <memory>
@@ -26,6 +27,7 @@ private:
     void resetCamera();
     void drawOverlay();
 
+    BoundsOverlay _bounds;
     RenderStatsOverlay _overlay;
     bool _showGui{true};
 
@@ -46,4 +48,5 @@ private:
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleBloom;
     lug::Core::Input::ActionId _toggleGui;
+    lug::Core::Input::ActionId _toggleBounds;
 };
