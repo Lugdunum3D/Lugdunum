@@ -32,8 +32,8 @@ private:
     std::vector<lug::Graphics::Scene::Node*> _helmets;
     std::size_t _preset{3}; // Start with a 10 x 10 grid.
 
-    enum class MaterialMode { Shared, Unique };
-    MaterialMode _materialMode{MaterialMode::Unique};
+    enum class MaterialMode { Shared, UniqueMaterials, UniqueTextures };
+    MaterialMode _materialMode{MaterialMode::UniqueTextures};
     HelmetMaterials _materials;
 
     lug::Core::FreeMovement _cameraMover;

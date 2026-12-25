@@ -167,8 +167,10 @@ void Application::applyMaterials() {
 
     // Always use the imported material as the source, even when the first node has an override.
     const HelmetMaterials::Grid* variants = nullptr;
-    if (_materialMode == MaterialMode::Unique) {
-        variants = _materials.getUnique(*_graphics.getRenderer(), *mesh->getPrimitiveSets().front().material, side);
+    if (_materialMode != MaterialMode::Shared) {
+        const auto& source = *mesh->getPrimitiveSets().front().material;
+        variants = _materials.getUnique(*_graphics.getRenderer(), source, side,
+                                        _materialMode == MaterialMode::UniqueTextures);
         if (!variants) {
             LUG_LOG.error("Stress: could not build unique materials, reverting to the shared material");
             _materialMode = MaterialMode::Shared;
@@ -178,8 +180,8 @@ void Application::applyMaterials() {
         _helmets[i]->attachMeshInstance(mesh, variants ? (*variants)[i] : nullptr);
     }
     _overlay.reset();
-    LUG_LOG.info("Stress: {} x {} grid, helmets={}, materials={}, one shared mesh",
-                 side, side, count, variants ? variants->size() : 1);
+    LUG_LOG.info("Stress: {} x {} grid, helmets={}, materials={}, base textures={}",
+                 side, side, count, variants ? variants->size() : 1, _materialMode == MaterialMode::UniqueTextures ? count : 1);
 }
 
 void Application::resetCamera() {
@@ -256,16 +258,16 @@ void Application::drawOverlay() {
             const auto count = gridSizes[_preset] * gridSizes[_preset];
             ImGui::Text("%zu helmet%s", count, count == 1 ? "" : "s");
 
-            const char* modes[] = {"Shared Material", "Unique Materials"};
+            const char* modes[] = {"Shared Material", "Unique Materials", "Unique Textures"};
             int mode = static_cast<int>(_materialMode);
             ImGui::SetNextItemWidth(178.0f);
             if (ImGui::Combo("Mode", &mode, modes, IM_ARRAYSIZE(modes))) {
                 _materialMode = static_cast<MaterialMode>(mode);
                 applyMaterials();
             }
-            const auto& material = _helmets.front()->getMeshInstance()->materials.front();
-            ImGui::TextDisabled("Materials %zu    Base textures %u", _materialMode == MaterialMode::Unique ? count : 1,
-                                material->getBaseColorTexture().texture ? 1u : 0u);
+            ImGui::TextDisabled("Materials %zu    Base textures %zu",
+                                _materialMode == MaterialMode::Shared ? 1 : count,
+                                _materialMode == MaterialMode::UniqueTextures ? count : 1);
 
             bool bloom = renderer->isBloomEnabled();
             if (ImGui::Checkbox("Bloom", &bloom)) {

@@ -4,10 +4,14 @@
 
 const HelmetMaterials::Grid* HelmetMaterials::getUnique(lug::Graphics::Renderer& renderer,
                                                         const lug::Graphics::Render::Material& source,
-                                                        std::size_t side) {
-    auto& grid = _grids[side];
+                                                        std::size_t side, bool uniqueTextures) {
+    auto& grid = (uniqueTextures ? _texturedGrids : _grids)[side];
     if (grid.size() == side * side) {
         return &grid;
+    }
+
+    if (uniqueTextures && !_textures.prepare(renderer, side * side)) {
+        return nullptr;
     }
 
     const auto& constants = source.getConstants();
@@ -18,7 +22,6 @@ const HelmetMaterials::Grid* HelmetMaterials::getUnique(lug::Graphics::Renderer&
     const auto& emissive = source.getEmissiveTexture();
 
     lug::Graphics::Builder::Material builder(renderer);
-    builder.setBaseColorTexture(base.texture, base.texCoord);
     builder.setMetallicRoughnessTexture(metal.texture, metal.texCoord);
     builder.setNormalTexture(normal.texture, normal.texCoord, constants.normalTextureScale);
     builder.setOcclusionTexture(occlusion.texture, occlusion.texCoord, constants.occlusionTextureStrength);
@@ -33,8 +36,11 @@ const HelmetMaterials::Grid* HelmetMaterials::getUnique(lug::Graphics::Renderer&
         const float x = axis(i % side);
         const float y = axis(i / side);
 
-        // Blue to copper across columns, polished to rough down the rows.
-        builder.setBaseColorFactor({0.04f + 0.96f * x, 0.32f - 0.12f * x, 1.0f - 0.96f * x, 1.0f});
+        // Keep the same PBR sweep in both modes. The generated paint supplies its own color.
+        builder.setBaseColorTexture(uniqueTextures ? _textures[i] : base.texture, base.texCoord);
+        if (!uniqueTextures) {
+            builder.setBaseColorFactor({0.04f + 0.96f * x, 0.32f - 0.12f * x, 1.0f - 0.96f * x, 1.0f});
+        }
         builder.setMetallicFactor(x);
         builder.setRoughnessFactor(0.1f + 0.9f * y);
         auto material = builder.build();
