@@ -1,5 +1,6 @@
 #include "Application.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -8,6 +9,8 @@
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Builder/SkyBox.hpp>
 #include <lug/Graphics/Renderer.hpp>
+#include <lug/Graphics/Vulkan/Render/Window.hpp>
+#include <imgui.h>
 #include <lug/Math/Geometry/Trigonometry.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
@@ -38,6 +41,7 @@ bool Application::init(int argc, char* argv[]) {
     _largerGrid = actions.registerAction("Stress.LargerGrid");
     _resetCamera = actions.registerAction("Stress.ResetCamera");
     _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
+    _toggleGui = actions.registerAction("Debug.ToggleGui");
     if (!actions.loadFromFile("config/stress.ini")) {
         return false;
     }
@@ -51,7 +55,7 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
     updateGrid();
-    return true;
+    return static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow())->initGui();
 }
 
 bool Application::initScene() {
@@ -157,6 +161,7 @@ void Application::updateGrid() {
     }
 
     resetCamera();
+    _overlay.reset();
     LUG_LOG.info("Stress: {} x {} grid, {} helmets, shared mesh and material", side, side, count);
 }
 
@@ -175,9 +180,14 @@ void Application::onEvent(const lug::Window::Event& event) {
 }
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
+    auto* renderer = _graphics.getRenderer();
+    _overlay.record(renderer->getRenderStats());
+
     const auto& input = getInput();
+    if (input.wasPressed(_toggleGui)) {
+        _showGui = !_showGui;
+    }
     if (input.wasPressed(_toggleBloom)) {
-        auto* renderer = _graphics.getRenderer();
         renderer->isBloomEnabled(!renderer->isBloomEnabled());
     }
     if (input.wasPressed(_largerGrid) && _preset + 1 < gridSizes.size()) {
@@ -189,5 +199,72 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     } else if (input.wasPressed(_resetCamera)) {
         resetCamera();
     }
+    if (_showGui) {
+        drawOverlay();
+    }
     _cameraMover.onFrame(elapsedTime);
+}
+
+void Application::drawOverlay() {
+    auto* renderer = _graphics.getRenderer();
+    const auto size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({12.0f, 12.0f}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints({280.0f, 0.0f}, {280.0f, std::max(80.0f, size.y - 24.0f)});
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    if (ImGui::Begin("Lugdunum  /  Stress", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const auto samples = 1u << static_cast<unsigned>(renderer->getAntialiasing());
+        ImGui::TextDisabled("Vulkan   %.0f x %.0f   MSAA %ux", size.x, size.y, samples);
+        _overlay.draw();
+
+        if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
+            const auto side = gridSizes[_preset];
+            const auto label = [](std::size_t n) {
+                return std::to_string(n) + " x " + std::to_string(n);
+            };
+            ImGui::SetNextItemWidth(108.0f);
+            if (ImGui::BeginCombo("##Grid", label(side).c_str())) {
+                for (std::size_t i = 0; i < gridSizes.size(); ++i) {
+                    const bool selected = i == _preset;
+                    if (ImGui::Selectable(label(gridSizes[i]).c_str(), selected) && !selected) {
+                        _preset = i;
+                        updateGrid();
+                    }
+                    if (selected) {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            const auto count = gridSizes[_preset] * gridSizes[_preset];
+            ImGui::Text("%zu helmet%s", count, count == 1 ? "" : "s");
+
+            bool bloom = renderer->isBloomEnabled();
+            if (ImGui::Checkbox("Bloom", &bloom)) {
+                renderer->isBloomEnabled(bloom);
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!bloom);
+            float threshold = renderer->getBlurThreshold();
+            ImGui::SetNextItemWidth(104.0f);
+            if (ImGui::SliderFloat("Threshold", &threshold, 0.0f, 1.0f, "%.2f")) {
+                renderer->setBlurThreshold(threshold);
+            }
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset camera", {-1.0f, 0.0f})) {
+                resetCamera();
+            }
+        }
+        if (ImGui::CollapsingHeader("Controls")) {
+            ImGui::TextDisabled("Default bindings");
+            ImGui::TextUnformatted("Page Up / Down    Grid size\n"
+                                   "Home              Reset camera\n"
+                                   "B                 Bloom\n"
+                                   "F3                Toggle overlay\n"
+                                   "Arrows            Move camera\n"
+                                   "Space / LShift    Up / down\n"
+                                   "C / LAlt          Capture / release");
+        }
+    }
+    ImGui::End();
 }

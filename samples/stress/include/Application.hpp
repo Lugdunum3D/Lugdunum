@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RenderStatsOverlay.hpp"
 #include <cstddef>
 #include <vector>
 #include <lug/Core/Application.hpp>
@@ -18,6 +19,10 @@ private:
     bool initScene();
     void updateGrid();
     void resetCamera();
+    void drawOverlay();
+
+    RenderStatsOverlay _overlay;
+    bool _showGui{true};
 
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
     lug::Graphics::Scene::Node* _grid{nullptr};
@@ -30,4 +35,5 @@ private:
     lug::Core::Input::ActionId _largerGrid;
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleBloom;
+    lug::Core::Input::ActionId _toggleGui;
 };
