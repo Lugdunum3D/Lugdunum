@@ -25,7 +25,7 @@ class Renderer;
 
 namespace Render {
 
-namespace DescriptorSetPool {
+namespace DescriptorSetCache {
     class BloomSampler;
     class DescriptorSet;
 };
@@ -52,7 +52,7 @@ private:
 
     struct HdrPass {
         API::Semaphore hdrFinishedSemaphore;
-        std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
+        std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
         API::Fence fence;
     };
 
@@ -74,7 +74,7 @@ private:
 
         bool freeDescriptorSets{false};
 
-        std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
+        std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
     };
 
 public:
@@ -134,7 +134,7 @@ private:
     API::GraphicsPipeline _blendPipeline;
     API::GraphicsPipeline _hdrPipeline;
 
-    std::unique_ptr<Render::DescriptorSetPool::BloomSampler> _texturesDescriptorSetPool;
+    std::unique_ptr<Render::DescriptorSetCache::BloomSampler> _texturesDescriptorSetCache;
 };
 
 } // Render

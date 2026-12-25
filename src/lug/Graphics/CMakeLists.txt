@@ -101,14 +101,14 @@ set(SRC
     ${SRCROOT}/Vulkan/Render/BufferPool/Light.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Material.cpp
     ${SRCROOT}/Vulkan/Render/DescriptorSetAllocator.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/BloomSampler.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/Camera.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/GuiTexture.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/Light.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/Material.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/MaterialTextures.cpp
-    ${SRCROOT}/Vulkan/Render/DescriptorSetPool/SkyBox.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/BloomSampler.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/Camera.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/DescriptorSetCache.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/GuiTexture.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/Light.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/Material.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/MaterialTextures.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetCache/SkyBox.cpp
     ${SRCROOT}/Vulkan/Render/Material.cpp
     ${SRCROOT}/Vulkan/Render/SkyBox.cpp
 
@@ -305,16 +305,16 @@ set(INC
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.inl
     ${INCROOT}/Vulkan/Render/DescriptorSetAllocator.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/BloomSampler.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/Camera.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSet.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSet.inl
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/GuiTexture.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/Light.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/Material.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/MaterialTextures.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/SkyBox.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/BloomSampler.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/Camera.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/DescriptorSet.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/DescriptorSet.inl
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/DescriptorSetCache.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/GuiTexture.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/Light.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/Material.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/MaterialTextures.hpp
+    ${INCROOT}/Vulkan/Render/DescriptorSetCache/SkyBox.hpp
     ${INCROOT}/Vulkan/Render/Material.hpp
     ${INCROOT}/Vulkan/Render/SkyBox.hpp
     ${INCROOT}/Vulkan/Render/SkyBox.inl

@@ -1,8 +1,6 @@
 #pragma once
 
-#include <lug/Graphics/Vulkan/Render/BufferPool/SubBuffer.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.hpp>
-#include <lug/Graphics/Vulkan/API/Image.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/DescriptorSetCache.hpp>
 #include <lug/Graphics/Vulkan/API/ImageView.hpp>
 #include <lug/Graphics/Vulkan/API/Sampler.hpp>
 
@@ -10,9 +8,9 @@ namespace lug {
 namespace Graphics {
 namespace Vulkan {
 namespace Render {
-namespace DescriptorSetPool {
+namespace DescriptorSetCache {
 
-class LUG_GRAPHICS_API BloomSampler : public DescriptorSetPool {
+class LUG_GRAPHICS_API BloomSampler : public DescriptorSetCache {
 public:
     BloomSampler(Renderer& renderer);
 
@@ -26,13 +24,12 @@ public:
 
     const DescriptorSet* allocate(
         const API::GraphicsPipeline& pipeline,
-        const ::lug::Graphics::Vulkan::API::Image& image,
         const ::lug::Graphics::Vulkan::API::ImageView& imageView,
         const ::lug::Graphics::Vulkan::API::Sampler& sampler
     );
 };
 
-} // DescriptorSetPool
+} // DescriptorSetCache
 } // Render
 } // Vulkan
 } // Graphics

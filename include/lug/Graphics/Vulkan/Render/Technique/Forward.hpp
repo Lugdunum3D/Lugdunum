@@ -14,11 +14,11 @@
 #include <lug/Graphics/Vulkan/Render/BufferPool/Camera.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/Light.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/Material.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/Camera.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/Light.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/Material.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/MaterialTextures.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/SkyBox.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/Camera.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/Light.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/Material.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/MaterialTextures.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -45,11 +45,11 @@ struct ForwardPools {
     BufferPool::Material materialBuffers;
 
     // Destroy the descriptor sets before the buffers they reference.
-    DescriptorSetPool::Camera cameraSets;
-    DescriptorSetPool::Light lightSets;
-    DescriptorSetPool::Material materialSets;
-    DescriptorSetPool::MaterialTextures materialTextureSets;
-    DescriptorSetPool::SkyBox skyBoxSets;
+    DescriptorSetCache::Camera cameraSets;
+    DescriptorSetCache::Light lightSets;
+    DescriptorSetCache::Material materialSets;
+    DescriptorSetCache::MaterialTextures materialTextureSets;
+    DescriptorSetCache::SkyBox skyBoxSets;
 };
 
 class LUG_GRAPHICS_API Forward final : public Technique {
@@ -94,11 +94,11 @@ private:
         std::vector<const BufferPool::SubBuffer*> lightBuffers;
         std::vector<const BufferPool::SubBuffer*> materialBuffers;
 
-        const DescriptorSetPool::DescriptorSet* cameraDescriptorSet{nullptr};
-        const DescriptorSetPool::DescriptorSet* skyBoxDescriptorSet{nullptr};
-        std::vector<const DescriptorSetPool::DescriptorSet*> lightDescriptorSets;
-        std::vector<const DescriptorSetPool::DescriptorSet*> materialDescriptorSets;
-        std::vector<const DescriptorSetPool::DescriptorSet*> materialTexturesDescriptorSets;
+        const DescriptorSetCache::DescriptorSet* cameraDescriptorSet{nullptr};
+        const DescriptorSetCache::DescriptorSet* skyBoxDescriptorSet{nullptr};
+        std::vector<const DescriptorSetCache::DescriptorSet*> lightDescriptorSets;
+        std::vector<const DescriptorSetCache::DescriptorSet*> materialDescriptorSets;
+        std::vector<const DescriptorSetCache::DescriptorSet*> materialTexturesDescriptorSets;
     };
 
 public:

@@ -162,7 +162,7 @@ bool Forward::render(
 
     // Get the new (or old) camera descriptor set
     {
-        const DescriptorSetPool::DescriptorSet* cameraDescriptorSet = _pools.cameraSets.allocate(*frameData.cameraBuffer, *frameData.bloomBuffer);
+        const DescriptorSetCache::DescriptorSet* cameraDescriptorSet = _pools.cameraSets.allocate(*frameData.cameraBuffer, *frameData.bloomBuffer);
 
         if (!cameraDescriptorSet) {
             LUG_LOG.error("Forward::render: Can't allocate camera descriptor set");
@@ -193,9 +193,9 @@ bool Forward::render(
 
     // Temporary array of light and material descriptor sets use to render this frame
     // they will replace frameData.lightDescriptorSets and frameData.materialDescriptorSets atfer the rendering
-    std::vector<const DescriptorSetPool::DescriptorSet*> lightDescriptorSets;
-    std::vector<const DescriptorSetPool::DescriptorSet*> materialDescriptorSets;
-    std::vector<const DescriptorSetPool::DescriptorSet*> materialTexturesDescriptorSets;
+    std::vector<const DescriptorSetCache::DescriptorSet*> lightDescriptorSets;
+    std::vector<const DescriptorSetCache::DescriptorSet*> materialDescriptorSets;
+    std::vector<const DescriptorSetCache::DescriptorSet*> materialTexturesDescriptorSets;
 
     // Bind a default pipeline for the rendering
     frameData.renderCmdBuffer.bindPipeline(_renderer.getPipeline(basePipelineId)->getPipelineAPI());
@@ -225,7 +225,7 @@ bool Forward::render(
             }
 
             // Get the new (or old) light descriptor set
-            const DescriptorSetPool::DescriptorSet* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer);
+            const DescriptorSetCache::DescriptorSet* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer);
             lightDescriptorSets.push_back(lightDescriptorSet);
 
             if (!lightDescriptorSet) {
@@ -286,7 +286,7 @@ bool Forward::render(
                     }
 
                     // Get the new (or old) material descriptor set
-                    const DescriptorSetPool::DescriptorSet* materialDescriptorSet = _pools.materialSets.allocate(*materialBuffer);
+                    const DescriptorSetCache::DescriptorSet* materialDescriptorSet = _pools.materialSets.allocate(*materialBuffer);
                     materialDescriptorSets.push_back(materialDescriptorSet);
 
                     if (!materialDescriptorSet) {
@@ -298,7 +298,7 @@ bool Forward::render(
 
                     if (pipeline->getPipelineAPI().getLayout()->getDescriptorSetLayouts().size() > 3) {
                         // Get the new (or old) material descriptor set
-                        const DescriptorSetPool::DescriptorSet* materialTexturesDescriptorSet = _pools.materialTextureSets.allocate(
+                        const DescriptorSetCache::DescriptorSet* materialTexturesDescriptorSet = _pools.materialTextureSets.allocate(
                             pipeline->getPipelineAPI(),
                             [&material]() {
                                 std::vector<const ::lug::Graphics::Vulkan::Render::Texture*> textures;
@@ -431,7 +431,7 @@ bool Forward::render(
             Resource::SharedPtr<Render::Texture> skyBoxTexture =  Resource::SharedPtr<Render::Texture>::cast(skyBox->getBackgroundTexture());
             // Get the new (or old) skyBox descriptor set
             {
-                const DescriptorSetPool::DescriptorSet* skyBoxDescriptorSet = _pools.skyBoxSets.allocate(skyBoxTexture.get());
+                const DescriptorSetCache::DescriptorSet* skyBoxDescriptorSet = _pools.skyBoxSets.allocate(skyBoxTexture.get());
 
                 if (!skyBoxDescriptorSet) {
                     LUG_LOG.error("Forward::render: Can't allocate skyBox descriptor set");

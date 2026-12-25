@@ -1,16 +1,15 @@
 #pragma once
 
-#include <lug/Graphics/Vulkan/Render/BufferPool/SubBuffer.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/DescriptorSetCache.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
 
 namespace lug {
 namespace Graphics {
 namespace Vulkan {
 namespace Render {
-namespace DescriptorSetPool {
+namespace DescriptorSetCache {
 
-class LUG_GRAPHICS_API MaterialTextures : public DescriptorSetPool {
+class LUG_GRAPHICS_API MaterialTextures : public DescriptorSetCache {
 public:
     MaterialTextures(Renderer& renderer);
 
@@ -25,7 +24,7 @@ public:
     const DescriptorSet* allocate(const API::GraphicsPipeline& pipeline, const std::vector<const ::lug::Graphics::Vulkan::Render::Texture*>& textures);
 };
 
-} // DescriptorSetPool
+} // DescriptorSetCache
 } // Render
 } // Vulkan
 } // Graphics

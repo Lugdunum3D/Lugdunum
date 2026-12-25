@@ -1,15 +1,15 @@
 #pragma once
 
 #include <lug/Graphics/Vulkan/Render/BufferPool/SubBuffer.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/DescriptorSetCache.hpp>
 
 namespace lug {
 namespace Graphics {
 namespace Vulkan {
 namespace Render {
-namespace DescriptorSetPool {
+namespace DescriptorSetCache {
 
-class LUG_GRAPHICS_API Camera : public DescriptorSetPool {
+class LUG_GRAPHICS_API Camera : public DescriptorSetCache {
 public:
     Camera(Renderer& renderer);
 
@@ -24,7 +24,7 @@ public:
     const DescriptorSet* allocate(const BufferPool::SubBuffer& cameraSubBuffer, const BufferPool::SubBuffer& bloomSubBuffer);
 };
 
-} // DescriptorSetPool
+} // DescriptorSetCache
 } // Render
 } // Vulkan
 } // Graphics

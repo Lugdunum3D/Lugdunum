@@ -14,7 +14,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
 #include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/BloomSampler.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/BloomSampler.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
@@ -141,7 +141,7 @@ bool BloomPass::init() {
         }
     }
 
-    _texturesDescriptorSetPool = std::make_unique<Render::DescriptorSetPool::BloomSampler>(_renderer);
+    _texturesDescriptorSetCache = std::make_unique<Render::DescriptorSetCache::BloomSampler>(_renderer);
 
     return initPipelines();
 }
@@ -152,13 +152,13 @@ void BloomPass::destroy() {
 
     for (const auto& frameData: _framesData) {
         for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptorSet);
+            _texturesDescriptorSetCache->free(descriptorSet);
         }
     }
 
     _framesData.clear();
 
-    _texturesDescriptorSetPool.reset();
+    _texturesDescriptorSetCache.reset();
 
     _transferQueueCommandPool.destroy();
     _graphicsCommandPool.destroy();
@@ -231,7 +231,7 @@ bool BloomPass::renderHdr(
 
     // Temporary array of descriptor sets use to render this frame
     // they will replace frameData.texturesDescriptorSets atfer the rendering
-    std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
+    std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
     // Set viewport/scissor
     {
@@ -278,9 +278,8 @@ bool BloomPass::renderHdr(
     frameData.hdrCmdBuffer.bindPipeline(_hdrPipeline);
 
     // Get the new (or old) textures descriptor set
-    const Render::DescriptorSetPool::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetPool->allocate(
+    const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
         _hdrPipeline,
-        image,
         imageView,
         frameData.blendPass.sampler
     );
@@ -328,7 +327,7 @@ bool BloomPass::renderHdr(
     // Free and replace previous texturesDescriptorSets
     {
         for (const auto& descriptorSet : frameData.hdrPass.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptorSet);
+            _texturesDescriptorSetCache->free(descriptorSet);
         }
 
         frameData.hdrPass.texturesDescriptorSets = texturesDescriptorSets;
@@ -361,7 +360,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
 
     if (frameData.freeDescriptorSets) {
         for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptorSet);
+            _texturesDescriptorSetCache->free(descriptorSet);
         }
         frameData.freeDescriptorSets = false;
         frameData.texturesDescriptorSets.clear();
@@ -372,7 +371,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
 
     // Temporary array of descriptor sets use to render this frame
     // they will replace frameData.texturesDescriptorSets atfer the rendering
-    std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
+    std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
     // Blur passes
     {
@@ -426,9 +425,8 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
 
 
                 // Get the new (or old) textures descriptor set
-                const Render::DescriptorSetPool::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetPool->allocate(
+                const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
                     _horizontalPipeline,
-                    blurPass.images[0],
                     blurPass.imagesViews[0],
                     blurPass.samplers[0]
                 );
@@ -515,9 +513,8 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
 
 
                 // Get the new (or old) textures descriptor set
-                const Render::DescriptorSetPool::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetPool->allocate(
+                const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
                     _verticalPipeline,
-                    blurPass.images[1],
                     blurPass.imagesViews[1],
                     blurPass.samplers[1]
                 );
@@ -630,9 +627,8 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
         // Draw window image
          {
             // Get the new (or old) textures descriptor set
-            const Render::DescriptorSetPool::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetPool->allocate(
+            const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
                 _blendPipeline,
-                _forward.getSceneOffscreenImage(currentImageIndex),
                 _forward.getSceneOffscreenImageView(currentImageIndex),
                 frameData.blendPass.sampler
             );
@@ -671,9 +667,8 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
          {
             for (auto& blurPass: frameData.blurPasses) {
                 // Get the new (or old) textures descriptor set
-                const Render::DescriptorSetPool::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetPool->allocate(
+                const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
                     _blendPipeline,
-                    blurPass.images[0],
                     blurPass.imagesViews[0],
                     blurPass.samplers[0]
                 );
@@ -733,7 +728,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
     // Free and replace previous texturesDescriptorSets
     {
         for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptorSet);
+            _texturesDescriptorSetCache->free(descriptorSet);
         }
 
         frameData.texturesDescriptorSets = texturesDescriptorSets;

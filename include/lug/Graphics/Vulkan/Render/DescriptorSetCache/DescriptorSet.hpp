@@ -8,13 +8,15 @@ namespace lug {
 namespace Graphics {
 namespace Vulkan {
 namespace Render {
-namespace DescriptorSetPool {
+namespace DescriptorSetCache {
+
+struct DescriptorSetKey;
 
 class LUG_GRAPHICS_API DescriptorSet {
-    friend class DescriptorSetPool;
+    friend class DescriptorSetCache;
 
 public:
-    DescriptorSet(size_t hash, DescriptorSetAllocator::Allocation&& allocation);
+    explicit DescriptorSet(DescriptorSetAllocator::Allocation&& allocation);
 
     DescriptorSet(const DescriptorSet&) = delete;
     DescriptorSet(DescriptorSet&&) = delete;
@@ -26,17 +28,15 @@ public:
 
     const API::DescriptorSet& getDescriptorSet() const;
 
-    size_t getHash() const;
-
 private:
     DescriptorSetAllocator::Allocation _allocation;
-    const size_t _hash;
+    const DescriptorSetKey* _key{nullptr}; // Owned by the same map node as this set.
     uint32_t _referenceCount{1};
 };
 
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/DescriptorSet.inl>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/DescriptorSet.inl>
 
-} // DescriptorSetPool
+} // DescriptorSetCache
 } // Render
 } // Vulkan
 } // Graphics

@@ -14,7 +14,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/GuiTexture.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/GuiTexture.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 
@@ -35,12 +35,12 @@ void Gui::destroy() {
         frame.indices.unmap();
         frame.uploads.unmap();
         for (const auto* descriptor : frame.texturesDescriptorSets) {
-            _texturesDescriptorSetPool->free(descriptor);
+            _texturesDescriptorSetCache->free(descriptor);
         }
     }
 
     _framesData.clear();
-    _texturesDescriptorSetPool.reset();
+    _texturesDescriptorSetCache.reset();
     _textures.clear();
     _atlasSampler.destroy();
     _pipeline.destroy();
@@ -120,7 +120,7 @@ bool Gui::init(const std::vector<API::ImageView>& imageViews) {
     }
     commandBuffers.clear(); // clear the array
 
-    _texturesDescriptorSetPool = std::make_unique<Render::DescriptorSetPool::GuiTexture>(_renderer);
+    _texturesDescriptorSetCache = std::make_unique<Render::DescriptorSetCache::GuiTexture>(_renderer);
 
     return initFrameData() && initPipeline() && initFramebuffers(imageViews);
 }
@@ -326,7 +326,7 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
     }
 
     for (const auto* descriptor : frame.texturesDescriptorSets) {
-        _texturesDescriptorSetPool->free(descriptor);
+        _texturesDescriptorSetCache->free(descriptor);
     }
     frame.texturesDescriptorSets.clear();
     frame.textures.clear();
@@ -400,8 +400,8 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
             const auto atlas = _textures.find(id);
             const auto* texture = reinterpret_cast<const Render::Texture*>(static_cast<uintptr_t>(id));
             const auto* set = atlas != _textures.end()
-                ? _texturesDescriptorSetPool->allocate(_pipeline, atlas->second->view, _atlasSampler)
-                : _texturesDescriptorSetPool->allocate(_pipeline, texture->getImageView(), texture->getSampler());
+                ? _texturesDescriptorSetCache->allocate(_pipeline, atlas->second->view, _atlasSampler)
+                : _texturesDescriptorSetCache->allocate(_pipeline, texture->getImageView(), texture->getSampler());
             if (!set) {
                 LUG_LOG.error("Gui::endFrame: failed to allocate texture descriptor");
                 return false;
