@@ -35,6 +35,8 @@ public:
     void setName(const std::string& name);
 
     void setBaseColorFactor(const Math::Vec4f& factor);
+    void setAlphaCutoff(float cutoff);
+    void setDoubleSided(bool doubleSided);
     void setEmissiveFactor(const Math::Vec3f& factor);
     void setMetallicFactor(float factor);
     void setRoughnessFactor(float factor);
@@ -57,6 +59,7 @@ protected:
     Render::Material::TextureInfo _normalTexture;
     Render::Material::TextureInfo _occlusionTexture;
     Render::Material::TextureInfo _emissiveTexture;
+    bool _doubleSided{false};
 };
 
 #include <lug/Graphics/Builder/Material.inl>

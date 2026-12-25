@@ -220,6 +220,10 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
     Builder::Material materialBuilder(renderer);
 
     materialBuilder.setName(gltfMaterial.name);
+    materialBuilder.setDoubleSided(gltfMaterial.doubleSided);
+    if (gltfMaterial.alphaMode == gltf2::Material::AlphaMode::Mask) {
+        materialBuilder.setAlphaCutoff(gltfMaterial.alphaCutoff);
+    }
 
     materialBuilder.setBaseColorFactor({
         gltfMaterial.pbr.baseColorFactor[0],

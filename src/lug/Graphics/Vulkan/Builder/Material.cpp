@@ -23,12 +23,14 @@ Resource::SharedPtr<::lug::Graphics::Render::Material> build(const ::lug::Graphi
     material->_normalTexture = builder._normalTexture;
     material->_occlusionTexture = builder._occlusionTexture;
     material->_emissiveTexture = builder._emissiveTexture;
+    material->_doubleSided = builder._doubleSided;
 
     material->_pipelineIdMaterialPart.baseColorInfo = material->_baseColorTexture.texture ? material->_baseColorTexture.texCoord : 0b11;
     material->_pipelineIdMaterialPart.metallicRoughnessInfo = material->_metallicRoughnessTexture.texture ? material->_metallicRoughnessTexture.texCoord : 0b11;
     material->_pipelineIdMaterialPart.normalInfo = material->_normalTexture.texture ? material->_normalTexture.texCoord : 0b11;
     material->_pipelineIdMaterialPart.occlusionInfo = material->_occlusionTexture.texture ? material->_occlusionTexture.texCoord : 0b11;
     material->_pipelineIdMaterialPart.emissiveInfo = material->_emissiveTexture.texture ? material->_emissiveTexture.texCoord : 0b11;
+    material->_pipelineIdMaterialPart.doubleSided = material->isDoubleSided();
 
     return builder._renderer.getResourceManager()->add<::lug::Graphics::Render::Material>(std::move(resource));
 }
