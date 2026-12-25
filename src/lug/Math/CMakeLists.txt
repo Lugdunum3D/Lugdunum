@@ -14,6 +14,8 @@ set(INC
     ${INCROOT}/Constant.hpp
     ${INCROOT}/Constant.inl
     ${INCROOT}/Export.hpp
+    ${INCROOT}/Geometry/BoundingBox.hpp
+    ${INCROOT}/Geometry/BoundingBox.inl
     ${INCROOT}/Geometry/Transform.hpp
     ${INCROOT}/Geometry/Transform.inl
     ${INCROOT}/Geometry/Trigonometry.hpp
