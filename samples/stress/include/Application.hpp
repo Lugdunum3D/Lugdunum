@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Benchmark.hpp"
 #include "HelmetMaterials.hpp"
 #include "RenderStatsOverlay.hpp"
 #include <cstddef>
+#include <memory>
 #include <vector>
 #include <lug/Core/Application.hpp>
 #include <lug/Core/FreeMovement.hpp>
@@ -12,6 +14,7 @@ class Application final : public lug::Core::Application {
 public:
     Application();
     bool init(int argc, char* argv[]);
+    bool benchmarkComplete() const { return !_benchmark || _benchmark->complete(); }
 
     void onEvent(const lug::Window::Event& event) override;
     void onFrame(const lug::System::Time& elapsedTime) override;
@@ -32,7 +35,8 @@ private:
     std::vector<lug::Graphics::Scene::Node*> _helmets;
     std::size_t _preset{3}; // Start with a 10 x 10 grid.
 
-    enum class MaterialMode { Shared, UniqueMaterials, UniqueTextures };
+    using MaterialMode = stress::MaterialMode;
+    std::unique_ptr<stress::Benchmark> _benchmark;
     MaterialMode _materialMode{MaterialMode::UniqueTextures};
     HelmetMaterials _materials;
 

@@ -1,7 +1,6 @@
 #include "Application.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <fstream>
 #include <string>
@@ -9,13 +8,13 @@
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Builder/SkyBox.hpp>
 #include <lug/Graphics/Renderer.hpp>
-#include <lug/Graphics/Vulkan/Render/Window.hpp>
+#include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <imgui.h>
 #include <lug/Math/Geometry/Trigonometry.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
 namespace {
-constexpr std::array<std::size_t, 6> gridSizes{{1, 4, 8, 10, 20, 32}};
+using stress::gridSizes;
 constexpr float spacing = 2.25f;
 constexpr float fovY = 45.0f;
 using Space = lug::Graphics::Node::TransformSpace;
@@ -31,8 +30,33 @@ Application::Application() : lug::Core::Application{{"stress", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
+    if (argc > 1) {
+        const std::string option = argv[1];
+        if (argc != 2 || (option != "--benchmark" && option != "--benchmark-quick")) {
+            LUG_LOG.error("Usage: stress [--benchmark | --benchmark-quick]");
+            return false;
+        }
+        _benchmark = std::make_unique<stress::Benchmark>(option == "--benchmark-quick");
+    }
+
     if (!lug::Core::Application::init(argc, argv)) {
         return false;
+    }
+    if (!initScene()) {
+        LUG_LOG.error("Stress: failed to initialize the scene");
+        return false;
+    }
+
+    if (_benchmark) {
+        auto& renderer = static_cast<lug::Graphics::Vulkan::Renderer&>(*_graphics.getRenderer());
+        return _benchmark->start(renderer, [this](const stress::Scenario& scenario) {
+            _preset = scenario.preset;
+            _materialMode = scenario.mode;
+            _graphics.getRenderer()->isBloomEnabled(scenario.bloom);
+            updateGrid();
+            // The interactive fallback to shared materials would invalidate this measurement.
+            return _materialMode == scenario.mode;
+        });
     }
 
     _cameraMover.setEventSource(*getWindow(), getInput());
@@ -50,10 +74,6 @@ bool Application::init(int argc, char* argv[]) {
         actions.loadOverridesFromFile(local);
     }
 
-    if (!initScene()) {
-        LUG_LOG.error("Stress: failed to initialize the scene");
-        return false;
-    }
     updateGrid();
     return static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow())->initGui();
 }
@@ -200,6 +220,13 @@ void Application::onEvent(const lug::Window::Event& event) {
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
     auto* renderer = _graphics.getRenderer();
+    if (_benchmark) {
+        // This interval covers the last presented frame, whose counters are now available.
+        if (!_benchmark->tick(renderer->getRenderStats(), elapsedTime.getMilliseconds<double>())) {
+            close();
+        }
+        return;
+    }
     _overlay.record(renderer->getRenderStats());
 
     const auto& input = getInput();
@@ -258,10 +285,9 @@ void Application::drawOverlay() {
             const auto count = gridSizes[_preset] * gridSizes[_preset];
             ImGui::Text("%zu helmet%s", count, count == 1 ? "" : "s");
 
-            const char* modes[] = {"Shared Material", "Unique Materials", "Unique Textures"};
             int mode = static_cast<int>(_materialMode);
             ImGui::SetNextItemWidth(178.0f);
-            if (ImGui::Combo("Mode", &mode, modes, IM_ARRAYSIZE(modes))) {
+            if (ImGui::Combo("Mode", &mode, stress::modeNames, IM_ARRAYSIZE(stress::modeNames))) {
                 _materialMode = static_cast<MaterialMode>(mode);
                 applyMaterials();
             }
