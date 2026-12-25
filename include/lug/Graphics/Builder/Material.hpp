@@ -35,6 +35,7 @@ public:
     void setName(const std::string& name);
 
     void setBaseColorFactor(const Math::Vec4f& factor);
+    void setAlphaCutoff(float cutoff);
     void setEmissiveFactor(const Math::Vec3f& factor);
     void setMetallicFactor(float factor);
     void setRoughnessFactor(float factor);

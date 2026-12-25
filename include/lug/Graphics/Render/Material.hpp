@@ -38,6 +38,7 @@ public:
         float roughness{1.0f};                          ///< How rough the material is. 0 is smooth and 1 is rough (matte).
         float normalTextureScale{1.0f};                 ///< Scale of the normal texture
         float occlusionTextureStrength{1.0f};           ///< Strength of the occlusion texture
+        float alphaCutoff{0.0f};                        ///< Discard fragments below this alpha. Zero disables masking.
     };
 
 public:

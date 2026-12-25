@@ -6,6 +6,10 @@ inline void Material::setBaseColorFactor(const Math::Vec4f& factor) {
     _constants.baseColor = factor;
 }
 
+inline void Material::setAlphaCutoff(float cutoff) {
+    _constants.alphaCutoff = cutoff;
+}
+
 inline void Material::setEmissiveFactor(const Math::Vec3f& factor) {
     _constants.emissive = factor;
 }

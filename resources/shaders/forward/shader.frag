@@ -52,6 +52,7 @@ struct Material {
     float roughness;
     float normalTextureScale;
     float occlusionTextureStrength;
+    float alphaCutoff;
 };
 
 layout(std140, set = 1, binding = 0) uniform lightDataBlock {
@@ -190,7 +191,9 @@ void main() {
     vec4 albedo = material.color;
 
     #if TEXTURE_COLOR
-    albedo = albedo * pow(texture(textureColor, TEXTURE_COLOR_UV).rgba, vec4(2.2));
+    vec4 baseColor = texture(textureColor, TEXTURE_COLOR_UV);
+    albedo.rgb *= pow(baseColor.rgb, vec3(2.2));
+    albedo.a *= baseColor.a;
     #endif
 
     #if IN_COLOR >= 1
@@ -204,6 +207,10 @@ void main() {
     #if IN_COLOR >= 3
     albedo = albedo * inColor2;
     #endif
+
+    if (material.alphaCutoff > 0.0 && albedo.a < material.alphaCutoff) {
+        discard;
+    }
 
     #if DISPLAY_MODE == 1
     outSceneColor = vec4(albedo.rgb, 1.0);
