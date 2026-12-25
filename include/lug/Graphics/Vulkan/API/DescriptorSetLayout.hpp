@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 
 #include <lug/Graphics/Export.hpp>
@@ -20,13 +21,15 @@ class LUG_GRAPHICS_API DescriptorSetLayout {
     friend class Builder::DescriptorSetLayout;
 
 public:
+    using DescriptorCounts = std::map<VkDescriptorType, uint32_t>;
+
     DescriptorSetLayout() = default;
 
     DescriptorSetLayout(const DescriptorSetLayout&) = delete;
-    DescriptorSetLayout(DescriptorSetLayout&& device);
+    DescriptorSetLayout(DescriptorSetLayout&& descriptorSetLayout);
 
     DescriptorSetLayout& operator=(const DescriptorSetLayout&) = delete;
-    DescriptorSetLayout& operator=(DescriptorSetLayout&& device);
+    DescriptorSetLayout& operator=(DescriptorSetLayout&& descriptorSetLayout);
 
     ~DescriptorSetLayout();
 
@@ -41,14 +44,18 @@ public:
      */
     const Device* getDevice() const;
 
+    /// Number of descriptors of each type required to allocate one set.
+    const DescriptorCounts& getDescriptorCounts() const;
+
     void destroy();
 
 private:
-    explicit DescriptorSetLayout(VkDescriptorSetLayout DescriptorSetLayout, const Device* device);
+    explicit DescriptorSetLayout(VkDescriptorSetLayout descriptorSetLayout, const Device* device, DescriptorCounts descriptorCounts);
 
 private:
     VkDescriptorSetLayout _descriptorSetLayout{VK_NULL_HANDLE};
     const Device* _device{nullptr};
+    DescriptorCounts _descriptorCounts;
 };
 
 #include <lug/Graphics/Vulkan/API/DescriptorSetLayout.inl>

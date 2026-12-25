@@ -1,5 +1,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/DescriptorSetLayout.hpp>
 
+#include <utility>
+
 #include <lug/Graphics/Vulkan/API/Device.hpp>
 
 namespace lug {
@@ -11,6 +13,13 @@ namespace Builder {
 DescriptorSetLayout::DescriptorSetLayout(const API::Device& device) : _device{device} {}
 
 bool DescriptorSetLayout::build(API::DescriptorSetLayout& descriptorSetLayout, VkResult* returnResult) {
+    API::DescriptorSetLayout::DescriptorCounts descriptorCounts;
+    for (const auto& binding : _bindings) {
+        if (binding.descriptorCount > 0) {
+            descriptorCounts[binding.descriptorType] += binding.descriptorCount;
+        }
+    }
+
     // Create the descriptorSetLayout creation information for vkCreateDescriptorSetLayout
     const VkDescriptorSetLayoutCreateInfo createInfo{
         /* createInfo.sType */ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -32,7 +41,7 @@ bool DescriptorSetLayout::build(API::DescriptorSetLayout& descriptorSetLayout, V
         return false;
     }
 
-    descriptorSetLayout = API::DescriptorSetLayout(vkDescriptorSetLayout, &_device);
+    descriptorSetLayout = API::DescriptorSetLayout(vkDescriptorSetLayout, &_device, std::move(descriptorCounts));
 
     return true;
 }
