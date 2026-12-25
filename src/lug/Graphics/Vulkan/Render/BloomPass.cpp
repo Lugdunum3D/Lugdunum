@@ -1594,7 +1594,7 @@ bool BloomPass::buildEndCommandBuffer() {
                 cmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
             }
 
-            // Clear blur[0] and blend images to black
+            // Only the blend image needs clearing. The blits below overwrite each blur image in full.
             {
                 VkClearColorValue clearColor;
                 std::memset(&clearColor, 0, sizeof(clearColor));
@@ -1606,17 +1606,6 @@ bool BloomPass::buildEndCommandBuffer() {
                     /* range.baseArrayLayer*/ 0,
                     /* range.layerCount */ 1
                 };
-
-                for (auto& blurPass: _framesData[i].blurPasses) {
-                    vkCmdClearColorImage(
-                        static_cast<VkCommandBuffer>(cmdBuffer),
-                        static_cast<VkImage>(blurPass.images[0]),
-                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                        &clearColor,
-                        1,
-                        &range
-                    );
-                }
 
                 vkCmdClearColorImage(
                     static_cast<VkCommandBuffer>(cmdBuffer),
