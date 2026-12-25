@@ -43,7 +43,7 @@ std::string outputPath() {
     return path.str();
 }
 
-std::string metadata(lug::Graphics::Vulkan::Renderer& renderer) {
+std::string metadata(lug::Graphics::Vulkan::Renderer& renderer, bool vsyncRequested) {
     const auto& device = *renderer.getPhysicalDeviceInfo();
     const auto& supported = device.swapchain.presentModes;
     // The swapchain builder selects the first supported preference.
@@ -51,6 +51,9 @@ std::string metadata(lug::Graphics::Vulkan::Renderer& renderer) {
     for (const auto mode : renderer.getPreferences().swapchain.presentModes) {
         if (std::find(supported.begin(), supported.end(), mode) != supported.end()) {
             presentMode = lug::Graphics::Vulkan::API::RTTI::toStr(mode);
+            if (!vsyncRequested && mode == VK_PRESENT_MODE_FIFO_KHR) {
+                LUG_LOG.warn("Benchmark: IMMEDIATE unavailable on this surface, falling back to FIFO (VSync on)");
+            }
             break;
         }
     }
@@ -61,14 +64,14 @@ std::string metadata(lug::Graphics::Vulkan::Renderer& renderer) {
     row.imbue(std::locale::classic());
     row << STRESS_REVISION << ',' << STRESS_BUILD_TYPE << ','
         << std::quoted(device.properties.deviceName, '"', '"') << ',' << device.properties.driverVersion << ','
-        << presentMode << ',' << extent.width << ',' << extent.height << ','
+        << (vsyncRequested ? 1 : 0) << ',' << presentMode << ',' << extent.width << ',' << extent.height << ','
         << (1u << static_cast<unsigned>(renderer.getAntialiasing()));
     return row.str();
 }
 
 } // namespace
 
-Benchmark::Benchmark(bool quick) : _quick{quick} {
+Benchmark::Benchmark(Options options) : _options{options} {
     for (std::size_t preset = 0; preset < gridSizes.size(); ++preset) {
         for (auto mode : {MaterialMode::Shared, MaterialMode::UniqueMaterials, MaterialMode::UniqueTextures}) {
             _scenarios.push_back({preset, mode, false});
@@ -77,9 +80,18 @@ Benchmark::Benchmark(bool quick) : _quick{quick} {
     }
 }
 
+void Benchmark::configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const {
+    auto& modes = renderer.getPreferences().swapchain.presentModes;
+    modes.clear();
+    if (!_options.vsync) {
+        modes.push_back(VK_PRESENT_MODE_IMMEDIATE_KHR);
+    }
+    modes.push_back(VK_PRESENT_MODE_FIFO_KHR);
+}
+
 bool Benchmark::start(lug::Graphics::Vulkan::Renderer& renderer, Configure configure) {
     _configure = std::move(configure);
-    _metadata = metadata(renderer);
+    _metadata = metadata(renderer, _options.vsync);
     const auto path = outputPath();
     if (path.empty()) {
         LUG_LOG.error("Benchmark: cannot create benchmarks directory");
@@ -87,7 +99,7 @@ bool Benchmark::start(lug::Graphics::Vulkan::Renderer& renderer, Configure confi
     }
     _csv.imbue(std::locale::classic());
     _csv.open(path);
-    _csv << "profile,revision,build_type,gpu,driver_version_raw,present_mode,width,height,msaa,"
+    _csv << "profile,revision,build_type,gpu,driver_version_raw,vsync_requested,present_mode,width,height,msaa,"
             "scenario,grid_side,helmets,mode,bloom,setup_ms,warmup_frames,warmup_ms,frames,measured_ms,"
             "fps,mean_ms,median_ms,p95_ms,p99_ms,max_ms,draw_calls,scene_draw_calls,skybox_draw_calls,"
             "post_process_draw_calls,gui_draw_calls,triangles,descriptor_sets,descriptor_pools,"
@@ -133,7 +145,7 @@ bool Benchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) 
         _discardFirst = false;
         return true;
     }
-    if (_warmupFrames < 5 || _warmupMs < (_quick ? 250.0 : 3000.0)) {
+    if (_warmupFrames < 5 || _warmupMs < (_options.quick ? 250.0 : 3000.0)) {
         ++_warmupFrames;
         _warmupMs += elapsedMs;
         return true;
@@ -143,7 +155,7 @@ bool Benchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) 
     _measuredMs += elapsedMs;
     _hits += stats.frame.descriptorCacheHits;
     _misses += stats.frame.descriptorCacheMisses;
-    if (_times.size() < 10 || _measuredMs < (_quick ? 1000.0 : 10000.0)) {
+    if (_times.size() < 10 || _measuredMs < (_options.quick ? 1000.0 : 10000.0)) {
         return true;
     }
     if (!writeResult(stats)) {
@@ -174,7 +186,7 @@ bool Benchmark::writeResult(const lug::Graphics::RenderStats& stats) {
     const auto percentile = [&](std::size_t p) { return _times[(p * n - 1) / 100]; };
 
     // Geometry and resource counts describe the last measured frame. Cache totals span the run.
-    _csv << (_quick ? "quick" : "full") << ',' << _metadata << ',' << _index + 1 << ',' << side << ','
+    _csv << (_options.quick ? "quick" : "full") << ',' << _metadata << ',' << _index + 1 << ',' << side << ','
          << side * side << ',' << modeNames[static_cast<int>(scenario.mode)] << ',' << (scenario.bloom ? 1 : 0)
          << ',' << _setupMs << ',' << _warmupFrames << ',' << _warmupMs << ',' << n << ',' << _measuredMs
          << ',' << 1000.0 / mean << ',' << mean << ',' << median << ',' << percentile(95) << ',' << percentile(99)

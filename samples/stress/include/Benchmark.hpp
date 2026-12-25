@@ -33,7 +33,13 @@ class Benchmark {
 public:
     using Configure = std::function<bool(const Scenario&)>;
 
-    explicit Benchmark(bool quick);
+    struct Options {
+        bool quick{false};
+        bool vsync{false};
+    };
+
+    explicit Benchmark(Options options);
+    void configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const;
     bool start(lug::Graphics::Vulkan::Renderer& renderer, Configure configure);
     // Returns false when the application should stop, including on an export error.
     bool tick(const lug::Graphics::RenderStats& stats, double elapsedMs);
@@ -43,7 +49,7 @@ private:
     bool prepare();
     bool writeResult(const lug::Graphics::RenderStats& stats);
 
-    const bool _quick;
+    const Options _options;
     std::vector<Scenario> _scenarios;
     std::size_t _index{0};
     Configure _configure;

@@ -18,6 +18,22 @@ using stress::gridSizes;
 constexpr float spacing = 2.25f;
 constexpr float fovY = 45.0f;
 using Space = lug::Graphics::Node::TransformSpace;
+
+bool parseBenchmarkOptions(int argc, char* argv[], stress::Benchmark::Options& options) {
+    bool hasProfile = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (!hasProfile && (arg == "--benchmark" || arg == "--benchmark-quick")) {
+            hasProfile = true;
+            options.quick = arg == "--benchmark-quick";
+        } else if (arg == "--vsync" && !options.vsync) {
+            options.vsync = true;
+        } else {
+            return false;
+        }
+    }
+    return hasProfile;
+}
 } // namespace
 
 Application::Application() : lug::Core::Application{{"stress", {0, 1, 0}}} {
@@ -31,15 +47,23 @@ Application::Application() : lug::Core::Application{{"stress", {0, 1, 0}}} {
 
 bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
-        const std::string option = argv[1];
-        if (argc != 2 || (option != "--benchmark" && option != "--benchmark-quick")) {
-            LUG_LOG.error("Usage: stress [--benchmark | --benchmark-quick]");
+        stress::Benchmark::Options options;
+        if (!parseBenchmarkOptions(argc, argv, options)) {
+            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick) [--vsync]]");
             return false;
         }
-        _benchmark = std::make_unique<stress::Benchmark>(option == "--benchmark-quick");
+        _benchmark = std::make_unique<stress::Benchmark>(options);
     }
 
-    if (!lug::Core::Application::init(argc, argv)) {
+    if (!beginInit(argc, argv)) {
+        return false;
+    }
+    auto& renderer = static_cast<lug::Graphics::Vulkan::Renderer&>(*_graphics.getRenderer());
+    if (_benchmark) {
+        // finishInit creates the window and its swapchain.
+        _benchmark->configurePresentation(renderer);
+    }
+    if (!finishInit()) {
         return false;
     }
     if (!initScene()) {
@@ -48,7 +72,6 @@ bool Application::init(int argc, char* argv[]) {
     }
 
     if (_benchmark) {
-        auto& renderer = static_cast<lug::Graphics::Vulkan::Renderer&>(*_graphics.getRenderer());
         return _benchmark->start(renderer, [this](const stress::Scenario& scenario) {
             _preset = scenario.preset;
             _materialMode = scenario.mode;
