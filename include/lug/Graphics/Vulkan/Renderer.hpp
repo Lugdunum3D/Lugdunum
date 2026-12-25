@@ -82,6 +82,9 @@ public:
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
     Render::Technique::ForwardPools& getForwardPools();
 
+    // Recording counters for the Vulkan passes. Applications read getRenderStats().
+    RenderStats::Frame& getCurrentFrameStats();
+
     InstanceInfo& getInstanceInfo();
     const InstanceInfo& getInstanceInfo() const;
 
@@ -119,6 +122,8 @@ private:
     std::vector<const char*> checkRequirementsExtensions(const Info& info, const std::vector<const char*>& extensions, std::vector<const char*>& extensionsFound);
 
 private:
+    RenderStats::Frame _currentFrameStats{};
+
     API::Loader _loader;
 
     API::Instance _instance{};

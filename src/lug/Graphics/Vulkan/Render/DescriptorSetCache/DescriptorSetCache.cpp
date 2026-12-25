@@ -66,10 +66,12 @@ const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLay
     _lookup.layout = static_cast<VkDescriptorSetLayout>(layout);
     auto it = _descriptorSetsInUse.find(_lookup);
     if (it != _descriptorSetsInUse.end()) {
+        ++_renderer.getCurrentFrameStats().descriptorCacheHits;
         ++it->second._referenceCount;
         return &it->second;
     }
 
+    ++_renderer.getCurrentFrameStats().descriptorCacheMisses;
     auto allocation = _renderer.getDescriptorSetAllocator().allocate(layout);
     if (!allocation) {
         return nullptr;

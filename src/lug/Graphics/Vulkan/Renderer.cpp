@@ -592,6 +592,8 @@ inline std::vector<const char*> Renderer::checkRequirementsExtensions(const Info
 }
 
 bool Renderer::beginFrame(const lug::System::Time& elapsedTime) {
+    _currentFrameStats = {};
+    _currentFrameStats.frameTimeMs = elapsedTime.getMilliseconds<float>();
     return _window->beginFrame(elapsedTime);
 }
 
@@ -606,7 +608,17 @@ bool Renderer::endFrame() {
         }
     }
 
-    return _window->endFrame();
+    // Window::endFrame records the GUI and presents the image.
+    if (!_window->endFrame()) {
+        return false;
+    }
+
+    _currentFrameStats.frameNumber = _renderStats.frame.frameNumber + 1;
+    _currentFrameStats.drawCalls = _currentFrameStats.sceneDrawCalls + _currentFrameStats.skyBoxDrawCalls
+        + _currentFrameStats.postProcessDrawCalls + _currentFrameStats.guiDrawCalls;
+    _renderStats.frame = _currentFrameStats;
+    _renderStats.resources = _descriptorSetAllocator.getStats();
+    return true;
 }
 
 } // Vulkan

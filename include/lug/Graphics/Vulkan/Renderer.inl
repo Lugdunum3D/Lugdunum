@@ -34,6 +34,10 @@ inline const API::Device& Renderer::getDevice() const {
     return _device;
 }
 
+inline RenderStats::Frame& Renderer::getCurrentFrameStats() {
+    return _currentFrameStats;
+}
+
 inline Render::DescriptorSetAllocator& Renderer::getDescriptorSetAllocator() {
     return _descriptorSetAllocator;
 }

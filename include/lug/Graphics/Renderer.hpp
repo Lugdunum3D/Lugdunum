@@ -8,6 +8,7 @@
 #include <lug/Graphics/Module.hpp>
 #include <lug/Graphics/Render/Window.hpp>
 #include <lug/Graphics/Render/Technique/Type.hpp>
+#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Graphics/ResourceManager.hpp>
 
 namespace lug {
@@ -80,6 +81,9 @@ public:
     const InitInfo& getInfo() const;
     Type getType() const;
 
+    /// Remains unchanged while the next frame is being recorded.
+    const RenderStats& getRenderStats() const;
+
     const DisplayMode& getDisplayMode() const;
     void setDisplayMode(DisplayMode displayMode);
 
@@ -108,6 +112,8 @@ protected:
     bool _bloomEnabled;
     bool _bloomDirty{true}; // Bloom options has been updated
     BloomOtions _bloomOptions;
+
+    RenderStats _renderStats{};
 };
 
 #include <lug/Graphics/Renderer.inl>

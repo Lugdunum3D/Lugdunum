@@ -173,3 +173,80 @@ macro(lug_add_sample target)
         add_resources(${target} "sample-resources-${target}" "${CMAKE_SOURCE_DIR}/resources" ${THIS_OTHER_RESOURCES})
     endif()
 endmacro()
+
+# In-tree desktop samples share the compiled shaders, but each runs from its own directory.
+function(lug_compile_sample_shaders)
+    find_program(GLSLC_EXECUTABLE
+        NAMES glslc
+        HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/shaderc"
+        REQUIRED
+    )
+
+    set(shader_dir "${PROJECT_BINARY_DIR}/samples/compiled-shaders")
+    set(outputs)
+    foreach(shader IN ITEMS
+        gui.frag gui.vert skybox.vert skybox.frag filtercube.vert
+        irradiance.frag prefiltered.frag genbrdflut.vert genbrdflut.frag
+        fullscreen-quad.vert hdr.frag blur.frag blur-blend.frag
+    )
+        set(input "${PROJECT_SOURCE_DIR}/resources/shaders/${shader}")
+        set(output "${shader_dir}/${shader}.spv")
+        add_custom_command(
+            OUTPUT "${output}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${shader_dir}"
+            COMMAND "${GLSLC_EXECUTABLE}" "${input}" -o "${output}"
+            DEPENDS "${input}"
+            COMMENT "Compiling shader ${shader}"
+            VERBATIM
+        )
+        list(APPEND outputs "${output}")
+    endforeach()
+    add_custom_target(lug-sample-shaders DEPENDS ${outputs})
+    set(LUG_COMPILED_SAMPLE_SHADERS "${outputs}" PARENT_SCOPE)
+endfunction()
+
+set(LUG_HELMET_RESOURCES
+    models/DamagedHelmet/DamagedHelmet.bin
+    models/DamagedHelmet/DamagedHelmet.gltf
+    models/DamagedHelmet/textures/Default_AO.jpg
+    models/DamagedHelmet/textures/Default_albedo.jpg
+    models/DamagedHelmet/textures/Default_metallic_roughness.jpg
+    models/DamagedHelmet/textures/Default_emissive.jpg
+    models/DamagedHelmet/textures/Default_normal.jpg
+    textures/Road_to_MonumentValley/Background.jpg
+    textures/Road_to_MonumentValley/Environnement.hdr
+)
+
+function(lug_add_desktop_sample target)
+    add_executable(${target} src/main.cpp src/Application.cpp include/Application.hpp)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    set(libraries lug-core lug-graphics lug-system lug-window lug-math)
+    target_link_libraries(${target} PRIVATE ${libraries})
+
+    foreach(resource IN ITEMS shaders/forward/shader.frag shaders/forward/shader.vert ${ARGN})
+        configure_file("${PROJECT_SOURCE_DIR}/resources/${resource}"
+                       "${CMAKE_CURRENT_BINARY_DIR}/${resource}" COPYONLY)
+    endforeach()
+
+    add_custom_target(${target}-shaders
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LUG_COMPILED_SAMPLE_SHADERS}
+                "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        VERBATIM
+    )
+    add_dependencies(${target}-shaders lug-sample-shaders)
+    add_dependencies(${target} ${target}-shaders)
+
+    # A DLL may change without relinking the sample executable.
+    if(WIN32 AND BUILD_SHARED_LIBS)
+        add_custom_target(${target}-runtime
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:${target}> "$<TARGET_FILE_DIR:${target}>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM
+        )
+        add_dependencies(${target}-runtime ${libraries})
+        add_dependencies(${target} ${target}-runtime)
+    endif()
+endfunction()

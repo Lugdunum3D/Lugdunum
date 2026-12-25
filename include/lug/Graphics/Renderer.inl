@@ -6,6 +6,10 @@ inline Renderer::Type Renderer::getType() const {
     return _type;
 }
 
+inline const RenderStats& Renderer::getRenderStats() const {
+    return _renderStats;
+}
+
 inline ResourceManager* Renderer::getResourceManager() const {
     return _resourceManager.get();
 }

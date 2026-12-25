@@ -312,6 +312,7 @@ bool BloomPass::renderHdr(
     };
 
     frameData.hdrCmdBuffer.draw(cmdDraw);
+    ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
     frameData.hdrCmdBuffer.endRenderPass();
 
     // Restore the layout expected by the next frame, even if bloom is toggled back on.
@@ -459,6 +460,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
                 };
 
                 frameData.graphicsCmdBuffer.draw(cmdDraw);
+                ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
                 frameData.graphicsCmdBuffer.endRenderPass();
             }
 
@@ -547,6 +549,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
                 };
 
                 frameData.graphicsCmdBuffer.draw(cmdDraw);
+                ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
                 frameData.graphicsCmdBuffer.endRenderPass();
             }
 
@@ -661,6 +664,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
             };
 
             frameData.graphicsCmdBuffer.draw(cmdDraw);
+            ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
         }
 
         // Draw blur images
@@ -701,6 +705,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
                 };
 
                 frameData.graphicsCmdBuffer.draw(cmdDraw);
+                ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
             }
         }
 

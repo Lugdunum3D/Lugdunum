@@ -199,6 +199,7 @@ set(INC
 
     ${INCROOT}/Renderer.hpp
     ${INCROOT}/Renderer.inl
+    ${INCROOT}/RenderStats.hpp
 
     ${INCROOT}/Scene/Node.hpp
     ${INCROOT}/Scene/Node.inl

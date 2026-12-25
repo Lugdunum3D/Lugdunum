@@ -1,0 +1,49 @@
+#pragma once
+
+#include "Benchmark.hpp"
+#include "HelmetMaterials.hpp"
+#include "RenderStatsOverlay.hpp"
+#include <cstddef>
+#include <memory>
+#include <vector>
+#include <lug/Core/Application.hpp>
+#include <lug/Core/FreeMovement.hpp>
+#include <lug/Graphics/Scene/Scene.hpp>
+
+class Application final : public lug::Core::Application {
+public:
+    Application();
+    bool init(int argc, char* argv[]);
+    bool benchmarkComplete() const { return !_benchmark || _benchmark->complete(); }
+
+    void onEvent(const lug::Window::Event& event) override;
+    void onFrame(const lug::System::Time& elapsedTime) override;
+
+private:
+    bool initScene();
+    void updateGrid();
+    void applyMaterials();
+    void resetCamera();
+    void drawOverlay();
+
+    RenderStatsOverlay _overlay;
+    bool _showGui{true};
+
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
+    lug::Graphics::Scene::Node* _grid{nullptr};
+    lug::Graphics::Scene::Node* _camera{nullptr};
+    std::vector<lug::Graphics::Scene::Node*> _helmets;
+    std::size_t _preset{3}; // Start with a 10 x 10 grid.
+
+    using MaterialMode = stress::MaterialMode;
+    std::unique_ptr<stress::Benchmark> _benchmark;
+    MaterialMode _materialMode{MaterialMode::UniqueTextures};
+    HelmetMaterials _materials;
+
+    lug::Core::FreeMovement _cameraMover;
+    lug::Core::Input::ActionId _smallerGrid;
+    lug::Core::Input::ActionId _largerGrid;
+    lug::Core::Input::ActionId _resetCamera;
+    lug::Core::Input::ActionId _toggleBloom;
+    lug::Core::Input::ActionId _toggleGui;
+};

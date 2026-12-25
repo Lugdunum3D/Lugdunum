@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Graphics/Vulkan/API/DescriptorPool.hpp>
 #include <lug/Graphics/Vulkan/API/DescriptorSet.hpp>
 #include <lug/Graphics/Vulkan/API/DescriptorSetLayout.hpp>
@@ -43,6 +44,7 @@ public:
 
     Allocation allocate(const API::DescriptorSetLayout& layout);
     bool free(Allocation& allocation);
+    RenderStats::Resources getStats() const;
 
     // Invalidate all allocations before destroying or replacing the device.
     void destroy();

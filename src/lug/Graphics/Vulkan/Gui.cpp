@@ -410,6 +410,7 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
             frame.texturesDescriptorSets.push_back(set);
             cmd.bindDescriptorSets({*_pipeline.getLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS, 0, {&set->getDescriptorSet()}, {}});
             cmd.drawIndexed({draw.ElemCount, 1, indexBase + draw.IdxOffset, vertexBase + draw.VtxOffset, 0});
+            ++_renderer.getCurrentFrameStats().guiDrawCalls;
         }
         vertexBase += list->VtxBuffer.Size;
         indexBase += list->IdxBuffer.Size;

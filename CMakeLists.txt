@@ -63,7 +63,10 @@ add_subdirectory(src/lug/)
 option(BUILD_SAMPLES "Build Lugdunum samples" OFF)
 
 if(BUILD_SAMPLES)
+    include(samples/Macros.cmake)
+    lug_compile_sample_shaders()
     add_subdirectory(samples/hello)
+    add_subdirectory(samples/stress)
 endif()
 
 # setup the install of headers

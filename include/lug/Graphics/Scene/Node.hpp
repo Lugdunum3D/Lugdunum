@@ -53,6 +53,7 @@ public:
 
     void attachLight(Resource::SharedPtr<Render::Light> light);
     void attachMeshInstance(Resource::SharedPtr<Render::Mesh> mesh, Resource::SharedPtr<Render::Material> material = nullptr);
+    void detachMeshInstance();
     void attachCamera(Resource::SharedPtr<Render::Camera::Camera> camera);
 
     Render::Light* getLight();
