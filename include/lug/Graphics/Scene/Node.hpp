@@ -9,6 +9,7 @@
 #include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Render/Material.hpp>
 #include <lug/Graphics/Render/Mesh.hpp>
+#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
@@ -68,7 +69,8 @@ public:
     const Render::Camera::Camera* getCamera() const;
 
     void fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
-                             const Render::Camera::Camera& camera, Render::Queue& renderQueue) const;
+                             const Render::Camera::Camera& camera, Render::Queue& renderQueue,
+                             RenderStats::Culling& stats) const;
 
     virtual void needUpdate() override;
 

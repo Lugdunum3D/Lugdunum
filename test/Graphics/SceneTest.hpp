@@ -37,6 +37,13 @@ public:
         _primitiveSets[index].material = &material;
     }
 
+    void setVertexCount(size_t index, uint32_t count) {
+        auto& part = _primitiveSets[index];
+        part.attributes.resize(1);
+        part.position = &part.attributes.front();
+        part.position->buffer.elementsCount = count;
+    }
+
     void replaceFirstBox(const Box& box) {
         _primitiveSets.front().localBounds = box;
     }

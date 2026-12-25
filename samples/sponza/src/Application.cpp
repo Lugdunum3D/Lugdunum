@@ -140,8 +140,9 @@ void Application::drawOverlay() {
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (ImGui::Begin("Lugdunum  /  Sponza", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextDisabled("Vulkan   %.0f x %.0f", size.x, size.y);
-        _overlay.draw();
-        _bounds.drawControls();
+        auto& view = *getWindow()->getRenderViews().front();
+        _overlay.draw(view);
+        _bounds.drawControls(view);
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextDisabled("Default bindings");
             ImGui::TextUnformatted("Arrows          Move camera\n"

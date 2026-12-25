@@ -288,7 +288,8 @@ void Application::drawOverlay() {
     if (ImGui::Begin("Lugdunum  /  Stress", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const auto samples = 1u << static_cast<unsigned>(renderer->getAntialiasing());
         ImGui::TextDisabled("Vulkan   %.0f x %.0f   MSAA %ux", size.x, size.y, samples);
-        _overlay.draw();
+        auto& view = *getWindow()->getRenderViews().front();
+        _overlay.draw(view);
 
         if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
             const auto side = gridSizes[_preset];
@@ -339,7 +340,7 @@ void Application::drawOverlay() {
                 resetCamera();
             }
         }
-        _bounds.drawControls();
+        _bounds.drawControls(view);
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextDisabled("Default bindings");
             ImGui::TextUnformatted("Page Up / Down    Grid size\n"

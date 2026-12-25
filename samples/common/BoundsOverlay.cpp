@@ -2,11 +2,22 @@
 #include "BoundsProjection.hpp"
 #include <imgui.h>
 
-void BoundsOverlay::drawControls() {
+namespace {
+constexpr ImU32 keptColor = IM_COL32(66, 227, 139, 180);
+constexpr ImU32 culledColor = IM_COL32(255, 85, 82, 205);
+constexpr ImU32 frustumColor = IM_COL32(255, 211, 59, 255);
+}
+
+void BoundsOverlay::drawControls(const lug::Graphics::Render::View& view) {
     if (!ImGui::CollapsingHeader("Debug", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     ImGui::Checkbox("Show bounding boxes", &_enabled);
+    if (view.isFrustumFrozen()) {
+        ImGui::Checkbox("Show frozen frustum", &_showFrustum);
+        ImGui::SameLine();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(frustumColor), "Frozen");
+    }
     if (!_enabled) {
         return;
     }
@@ -18,7 +29,20 @@ void BoundsOverlay::drawControls() {
     if (_mode == 1 && _total > 0) {
         ImGui::SliderInt("Primitive", &_selected, 0, _total - 1, "%d", ImGuiSliderFlags_AlwaysClamp);
     }
-    ImGui::ColorEdit4("Color", _color, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar);
+    const char* coloring[] = {"Visibility", "Custom"};
+    ImGui::Combo("Coloring", &_coloring, coloring, IM_ARRAYSIZE(coloring));
+    if (_coloring == 0) {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(keptColor), "Kept");
+        ImGui::SameLine();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(culledColor), "Culled");
+    } else {
+        ImGui::ColorEdit4("Color", _color, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar);
+    }
+    if (view.isFrustumFrozen()) {
+        ImGui::Checkbox("Show culled only", &_culledOnly);
+    } else {
+        ImGui::TextDisabled("Freeze and move to see culled boxes");
+    }
     ImGui::SliderFloat("Line width", &_width, 1.f, 4.f, "%.1f px", ImGuiSliderFlags_AlwaysClamp);
     ImGui::PopItemWidth();
     ImGui::Text("Boxes %d    Invalid %d", _total, _invalid);
@@ -29,15 +53,21 @@ void BoundsOverlay::drawControls() {
 void BoundsOverlay::draw(const lug::Graphics::Scene::Node& root, const lug::Graphics::Render::View& view) {
     const auto camera = view.getCamera();
     const auto& viewport = view.getViewport();
-    if (!_enabled || !camera || viewport.extent.width <= 0 || viewport.extent.height <= 0) {
+    const bool drawFrustum = view.isFrustumFrozen() && _showFrustum;
+    if ((!_enabled && !drawFrustum) || !camera || !camera->getParent() ||
+        viewport.extent.width <= 0 || viewport.extent.height <= 0) {
         return;
     }
 
     const auto viewProjection = camera->getProjectionMatrix() * camera->getViewMatrix();
     auto* list = ImGui::GetBackgroundDrawList();
-    const ImU32 color = ImGui::ColorConvertFloat4ToU32({_color[0], _color[1], _color[2], _color[3]});
-    const auto line = [&](const lug::Math::Vec2f& a, const lug::Math::Vec2f& b) {
-        list->AddLine({a.x(), a.y()}, {b.x(), b.y()}, color, _width);
+    const auto frustum = view.getCullingFrustum();
+    const bool culledOnly = _culledOnly && view.isFrustumFrozen();
+    const ImU32 customColor = ImGui::ColorConvertFloat4ToU32({_color[0], _color[1], _color[2], _color[3]});
+    const auto line = [list](ImU32 color, float width) {
+        return [=](const lug::Math::Vec2f& a, const lug::Math::Vec2f& b) {
+            list->AddLine({a.x(), a.y()}, {b.x(), b.y()}, color, width);
+        };
     };
 
     _total = _invalid = _segments = 0;
@@ -48,7 +78,12 @@ void BoundsOverlay::draw(const lug::Graphics::Scene::Node& root, const lug::Grap
                 if (!box.isValid()) {
                     ++_invalid;
                 } else if (_mode == 0 || index == _selected) {
-                    _segments += bounds::projectBox(box, viewProjection, viewport, line);
+                    const bool kept = frustum.intersects(box);
+                    if (culledOnly && kept) {
+                        continue;
+                    }
+                    const ImU32 color = _coloring == 0 ? (kept ? keptColor : culledColor) : customColor;
+                    _segments += bounds::projectBox(box, viewProjection, viewport, line(color, _width));
                 }
             }
         }
@@ -60,7 +95,13 @@ void BoundsOverlay::draw(const lug::Graphics::Scene::Node& root, const lug::Grap
     const auto& scissor = view.getScissor();
     list->PushClipRect({scissor.offset.x, scissor.offset.y},
                        {scissor.offset.x + scissor.extent.width, scissor.offset.y + scissor.extent.height}, true);
-    visit(visit, root);
+    if (_enabled) {
+        visit(visit, root);
+    }
+    if (drawFrustum) {
+        bounds::projectFrustum(view.getFrozenInverseViewProjection(), viewProjection, viewport,
+                               line(frustumColor, 2.5f));
+    }
     list->PopClipRect();
     if (_selected >= _total) {
         _selected = 0;

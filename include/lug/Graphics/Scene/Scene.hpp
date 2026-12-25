@@ -8,6 +8,7 @@
 #include <lug/Graphics/Render/SkyBox.hpp>
 #include <lug/Graphics/Resource.hpp>
 #include <lug/Graphics/Scene/Node.hpp>
+#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
@@ -53,7 +54,8 @@ public:
     const Resource::SharedPtr<Render::SkyBox> getSkyBox() const;
 
     void fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
-                             const Render::Camera::Camera& camera, Render::Queue& renderQueue) const;
+                             const Render::Camera::Camera& camera, Render::Queue& renderQueue,
+                             RenderStats::Culling& stats) const;
 
 private:
     Scene(const std::string& name);

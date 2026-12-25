@@ -66,17 +66,27 @@ void Node::attachCamera(Resource::SharedPtr<Render::Camera::Camera> camera) {
 }
 
 void Node::fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
-                               const Render::Camera::Camera& camera, Render::Queue& renderQueue) const {
+                               const Render::Camera::Camera& camera, Render::Queue& renderQueue,
+                               RenderStats::Culling& stats) const {
     for (const auto& child : _children) {
-        static_cast<const Node*>(child)->fetchVisibleObjects(renderer, frustum, camera, renderQueue);
+        static_cast<const Node*>(child)->fetchVisibleObjects(renderer, frustum, camera, renderQueue, stats);
     }
 
     if (const auto* instance = getMeshInstance()) {
         const auto& primitives = instance->mesh->getPrimitiveSets();
         // Keep the original index for both bounds and material overrides.
         for (size_t i = 0; i < primitives.size(); ++i) {
-            if (!frustum.intersects(instance->worldBounds[i])) {
+            const auto& bounds = instance->worldBounds[i];
+            const auto triangles = primitives[i].getTriangleCount();
+            ++stats.candidatePrimitiveSets;
+            stats.candidateTriangles += triangles;
+            if (!frustum.intersects(bounds)) {
+                ++stats.culledPrimitiveSets;
+                stats.culledTriangles += triangles;
                 continue;
+            }
+            if (!bounds.isValid()) {
+                ++stats.invalidBounds;
             }
 
             const auto& material = instance->materials[i] ? instance->materials[i] : primitives[i].material;

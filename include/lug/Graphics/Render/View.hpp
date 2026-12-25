@@ -5,6 +5,7 @@
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
 #include <lug/Graphics/Render/DirtyObject.hpp>
+#include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -130,6 +131,13 @@ public:
     /// Toggle per-primitive frustum culling for this view only.
     void setFrustumCullingEnabled(bool enabled);
     bool isFrustumCullingEnabled() const;
+    Math::Geometry::Frustumf getCullingFrustum() const;
+
+    /// Freeze only visibility tests. The camera still moves and renders normally.
+    void setFrustumFrozen(bool frozen);
+    bool isFrustumFrozen() const;
+    /// Maps the frozen clip volume back to world space when isFrustumFrozen().
+    const Math::Mat4x4f& getFrozenInverseViewProjection() const;
 
     /**
      * @brief      Update the render queue
@@ -148,6 +156,8 @@ protected:
     Math::Vec3f _clearColor{0.0f, 0.0f, 0.0f};
     Resource::SharedPtr<Camera::Camera> _camera{nullptr};
     bool _frustumCullingEnabled{true};
+    Math::Geometry::Frustumf _frozenFrustum;
+    Math::Mat4x4f _frozenInverseViewProjection{Math::Mat4x4f::identity()};
 };
 
 #include <lug/Graphics/Render/View.inl>

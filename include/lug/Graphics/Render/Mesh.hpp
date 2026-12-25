@@ -75,6 +75,9 @@ public:
         std::vector<Attribute*> colors{};
         Attribute* tangent{nullptr};
 
+        /// Triangle count for one instance, indexed or non-indexed.
+        uint32_t getTriangleCount() const;
+
         /// Mesh-space bounds shared by all instances. Invalid means bounds are unknown.
         Math::Geometry::BoundingBoxf localBounds;
 

@@ -85,4 +85,13 @@ int projectBox(const lug::Math::Geometry::BoundingBoxf& box, const lug::Math::Ma
     return count;
 }
 
+// The frozen clip volume is a box with depth in [0, 1]. Transform its
+// homogeneous corners into the live camera before clipping the twelve edges.
+template <typename DrawLine>
+int projectFrustum(const lug::Math::Mat4x4f& frozenInverseViewProjection,
+                   const lug::Math::Mat4x4f& viewProjection, const Viewport& viewport, DrawLine drawLine) {
+    const lug::Math::Geometry::BoundingBoxf clipVolume{{-1, -1, 0}, {1, 1, 1}};
+    return projectBox(clipVolume, viewProjection * frozenInverseViewProjection, viewport, drawLine);
+}
+
 } // bounds

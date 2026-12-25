@@ -9,15 +9,72 @@
 namespace {
 const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.0f};
 
-void counter(const char* label, uint64_t value) {
+void numberRight(uint64_t value) {
     auto number = std::to_string(value);
     for (auto i = number.size(); i > 3; i -= 3) {
         number.insert(i - 3, " ");
     }
     const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-    ImGui::TextUnformatted(label);
-    ImGui::SameLine(right - ImGui::CalcTextSize(number.c_str()).x);
+    ImGui::SetCursorPosX(right - ImGui::CalcTextSize(number.c_str()).x);
     ImGui::TextUnformatted(number.c_str());
+}
+
+void counter(const char* label, uint64_t value) {
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine();
+    numberRight(value);
+}
+
+void reduction(const char* label, uint64_t culled, uint64_t total) {
+    const float ratio = total ? static_cast<float>(culled) / static_cast<float>(total) : 0.0f;
+    char text[64];
+    std::snprintf(text, sizeof(text), "%.1f%% %s culled", 100.0f * ratio, label);
+    ImGui::ProgressBar(ratio, {-1.f, 0.f}, text);
+}
+
+void drawCulling(lug::Graphics::Render::View& view, const lug::Graphics::RenderStats::Culling& stats) {
+    if (!ImGui::CollapsingHeader("Frustum culling", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    bool enabled = view.isFrustumCullingEnabled();
+    if (ImGui::Checkbox("Enabled", &enabled)) {
+        view.setFrustumCullingEnabled(enabled);
+    }
+    ImGui::SameLine(120.f);
+    ImGui::BeginDisabled(!enabled);
+    bool frozen = view.isFrustumFrozen();
+    if (ImGui::Checkbox("Freeze frustum", &frozen)) {
+        view.setFrustumFrozen(frozen);
+    }
+    ImGui::SetItemTooltip("Keep testing against this volume as you move the camera.");
+    ImGui::EndDisabled();
+
+    if (ImGui::BeginTable("##Visibility", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame)) {
+        ImGui::TableNextColumn();
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("Primitives");
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("Triangles");
+        const auto row = [](const char* name, uint32_t sets, uint64_t triangles) {
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(name);
+            ImGui::TableNextColumn();
+            numberRight(sets);
+            ImGui::TableNextColumn();
+            numberRight(triangles);
+        };
+        row("Candidates", stats.candidatePrimitiveSets, stats.candidateTriangles);
+        row("Kept", stats.candidatePrimitiveSets - stats.culledPrimitiveSets,
+            stats.candidateTriangles - stats.culledTriangles);
+        row("Culled", stats.culledPrimitiveSets, stats.culledTriangles);
+        ImGui::EndTable();
+    }
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, {0.10f, 0.44f, 0.40f, 1.0f});
+    reduction("primitives", stats.culledPrimitiveSets, stats.candidatePrimitiveSets);
+    reduction("triangles", stats.culledTriangles, stats.candidateTriangles);
+    ImGui::PopStyleColor();
+    counter("Invalid bounds", stats.invalidBounds);
+    ImGui::Text("CPU traversal + queue   %.3f ms", stats.queueBuildTimeMs);
 }
 
 void hitRate(uint64_t hits, uint64_t misses) {
@@ -56,7 +113,7 @@ void RenderStatsOverlay::record(const lug::Graphics::RenderStats& stats) {
     }
 }
 
-void RenderStatsOverlay::draw() const {
+void RenderStatsOverlay::draw(lug::Graphics::Render::View& view) const {
     if (ImGui::CollapsingHeader("Performance", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (_count == 0) {
             ImGui::TextDisabled("Waiting for a frame...");
@@ -89,7 +146,9 @@ void RenderStatsOverlay::draw() const {
         ImGui::Unindent();
     }
 
-    if (ImGui::CollapsingHeader("Descriptor sets", ImGuiTreeNodeFlags_DefaultOpen)) {
+    drawCulling(view, frame.culling);
+
+    if (ImGui::CollapsingHeader("Descriptor sets")) {
         const auto& resources = _latest.resources;
         counter("Pools", resources.descriptorPools);
         const float usage = resources.descriptorSetCapacity ?

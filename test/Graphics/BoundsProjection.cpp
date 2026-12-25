@@ -78,4 +78,30 @@ TEST(BoundsProjection, DrawsFlatBoundsOnceAndSkipsCollapsedViewports) {
     EXPECT_EQ(project({{1, 1, -3}, {1, 1, -3}}), 0);
     EXPECT_EQ(bounds::projectBox(flat, projection, {}, [](const Vec2f&, const Vec2f&) {}), 0);
 }
+
+TEST(BoundsProjection, ProjectsFrozenVulkanClipVolumeIntoLiveCamera) {
+    // All eight corners are in front of the live camera. The two depth
+    // planes at -2 and -4 should project to two different rectangle sizes.
+    const auto frozen = Geometry::ortho(-1.f, 1.f, -1.f, 1.f, 2.f, 4.f);
+    int nearCorners = 0;
+    int farCorners = 0;
+    const auto line = [&](const Vec2f& a, const Vec2f& b) {
+        for (const auto& p : {a, b}) {
+            checkPixel(p);
+            const float dx = std::abs(p.x() - 410.f);
+            if (std::abs(dx - 150.f) < .001f) {
+                ++nearCorners;
+            } else if (std::abs(dx - 75.f) < .001f) {
+                ++farCorners;
+            }
+        }
+    };
+    EXPECT_EQ(bounds::projectFrustum(frozen.inverse(), projection, viewport, line), 12);
+    EXPECT_EQ(nearCorners, 12);
+    EXPECT_EQ(farCorners, 12);
+    const auto away = projection * Geometry::rotate(Geometry::radians(180.f), Vec3f{0, 1, 0});
+    EXPECT_EQ(bounds::projectFrustum(frozen.inverse(), away, viewport, line), 0);
+    EXPECT_EQ(bounds::projectFrustum(frozen.inverse(), projection, {}, line), 0);
+}
+
 } // namespace

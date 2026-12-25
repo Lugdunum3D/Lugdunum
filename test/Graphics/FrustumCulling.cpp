@@ -76,9 +76,9 @@ protected:
         attachCamera(view, "camera");
     }
 
-    void collect(TestView& target) {
+    RenderStats::Culling collect(TestView& target) {
         queue.clear();
-        target.getCamera()->update(renderer, target, queue);
+        return target.getCamera()->update(renderer, target, queue);
     }
 };
 
@@ -205,8 +205,12 @@ TEST_F(FrustumCulling, CameraProvidedAtInitializationTracksViewportAspect) {
     child("side").attachMeshInstance(&side, &material);
     collect(wide);
     EXPECT_EQ(queue.draws.size(), 1u);
+    wide.setFrustumFrozen(true);
     wide.getInfo().viewport.extent.width = 0.5f;
     wide.update();
+    collect(wide);
+    EXPECT_EQ(queue.draws.size(), 1u);
+    wide.setFrustumFrozen(false);
     collect(wide);
     EXPECT_TRUE(queue.draws.empty());
 }
@@ -229,6 +233,98 @@ TEST_F(FrustumCulling, VisibilityAndSettingsAreIndependentPerView) {
     collect(view);
     ASSERT_EQ(queue.draws.size(), 1u);
     EXPECT_EQ(queue.draws.front().primitive, &parts.getPrimitiveSets()[0]);
+}
+
+TEST_F(FrustumCulling, CountsCandidatesBeforeRejectionAndAccumulatesAcrossViews) {
+    TestMesh parts{inside, outside, Box{}};
+    parts.setVertexCount(0, 6);
+    parts.setVertexCount(1, 15);
+    parts.setVertexCount(2, 3);
+    child("parts").attachMeshInstance(&parts, &material);
+    const auto stats = collect(view);
+    EXPECT_EQ(stats.candidatePrimitiveSets, 3u);
+    EXPECT_EQ(stats.invalidBounds, 1u);
+    EXPECT_EQ(stats.culledPrimitiveSets, 1u);
+    EXPECT_EQ(stats.candidateTriangles, 8u);
+    EXPECT_EQ(stats.culledTriangles, 5u);
+    EXPECT_GE(stats.queueBuildTimeMs, 0.f);
+
+    TestView other;
+    attachCamera(other, "unfiltered");
+    other.setFrustumCullingEnabled(false);
+    const auto unfiltered = collect(other);
+    EXPECT_EQ(unfiltered.candidatePrimitiveSets, 3u);
+    EXPECT_EQ(unfiltered.culledPrimitiveSets, 0u);
+    EXPECT_EQ(unfiltered.invalidBounds, 1u);
+    EXPECT_EQ(unfiltered.culledTriangles, 0u);
+    RenderStats::Frame frame;
+    frame.culling += stats;
+    frame.culling += unfiltered;
+    EXPECT_EQ(frame.culling.candidatePrimitiveSets, 6u);
+    EXPECT_EQ(frame.culling.culledPrimitiveSets, 1u);
+    EXPECT_EQ(frame.culling.candidateTriangles, 16u);
+    EXPECT_EQ(frame.culling.culledTriangles, 5u);
+    EXPECT_EQ(frame.culling.invalidBounds, 2u);
+}
+
+TEST_F(FrustumCulling, FreezesTheVolumeButKeepsTestingMovingInstances) {
+    auto& object = child("moving");
+    object.attachMeshInstance(&mesh);
+    view.setFrustumFrozen(true);
+    ASSERT_TRUE(view.isFrustumFrozen());
+    auto camera = view.getCamera();
+    const auto initialView = camera->getViewMatrix();
+    camera->getParent()->setPosition({20, 0, 0});
+    EXPECT_NE(initialView, camera->getViewMatrix());
+    view.setFrustumFrozen(true); // Repeating the request must not recapture.
+    EXPECT_EQ(collect(view).culledPrimitiveSets, 0u);
+    object.setPosition({20, 0, 0});
+    EXPECT_EQ(collect(view).culledPrimitiveSets, 1u);
+    view.setFrustumFrozen(false);
+    EXPECT_EQ(collect(view).culledPrimitiveSets, 0u);
+}
+
+TEST_F(FrustumCulling, DisablingOrReplacingTheCameraReleasesTheFrozenVolume) {
+    TestView other;
+    other.setFrustumFrozen(true);
+    EXPECT_FALSE(other.isFrustumFrozen());
+    view.setFrustumFrozen(true);
+    view.setFrustumCullingEnabled(false);
+    EXPECT_FALSE(view.isFrustumFrozen());
+    view.setFrustumFrozen(true);
+    EXPECT_FALSE(view.isFrustumFrozen());
+    view.setFrustumCullingEnabled(true);
+    view.setFrustumFrozen(true);
+    ASSERT_TRUE(view.isFrustumFrozen());
+    attachCamera(view, "replacement");
+    EXPECT_FALSE(view.isFrustumFrozen());
+    view.setFrustumFrozen(true);
+    view.attachCamera(nullptr);
+    EXPECT_FALSE(view.isFrustumFrozen());
+    EXPECT_FALSE(view.getCullingFrustum().isValid());
+}
+
+TEST(PrimitiveTriangles, CountsIndicesOrVerticesByTopology) {
+    using Primitive = Render::Mesh::PrimitiveSet;
+    Primitive part;
+    EXPECT_EQ(part.getTriangleCount(), 0u);
+    Primitive::Attribute positions{}, indices{};
+    positions.buffer.elementsCount = 9;
+    part.position = &positions;
+    EXPECT_EQ(part.getTriangleCount(), 3u);
+    indices.buffer.elementsCount = 12;
+    part.indices = &indices;
+    EXPECT_EQ(part.getTriangleCount(), 4u);
+    for (auto mode : {Primitive::Mode::TriangleStrip, Primitive::Mode::TriangleFan}) {
+        part.mode = mode;
+        indices.buffer.elementsCount = 12;
+        EXPECT_EQ(part.getTriangleCount(), 10u);
+        indices.buffer.elementsCount = 1;
+        EXPECT_EQ(part.getTriangleCount(), 0u);
+    }
+    part.indices = nullptr;
+    part.mode = Primitive::Mode::Lines;
+    EXPECT_EQ(part.getTriangleCount(), 0u);
 }
 
 } // namespace
