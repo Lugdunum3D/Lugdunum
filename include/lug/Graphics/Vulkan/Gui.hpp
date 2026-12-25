@@ -31,7 +31,7 @@ namespace Graphics {
 namespace Vulkan {
 
 namespace Render {
-    namespace DescriptorSetPool {
+    namespace DescriptorSetCache {
         class GuiTexture;
         class DescriptorSet;
     };
@@ -69,7 +69,7 @@ private:
         Vulkan::API::Fence fence;
         Vulkan::API::CommandBuffer commandBuffer;
 
-        std::vector<const Render::DescriptorSetPool::DescriptorSet*> texturesDescriptorSets;
+        std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
         HostBuffer vertices;
         HostBuffer indices;
@@ -116,7 +116,7 @@ private:
     const API::Queue* _graphicQueue{nullptr};
     ImGuiContext* _context{nullptr};
 
-    std::unique_ptr<Render::DescriptorSetPool::GuiTexture> _texturesDescriptorSetPool;
+    std::unique_ptr<Render::DescriptorSetCache::GuiTexture> _texturesDescriptorSetCache;
 
     API::CommandPool _graphicQueueCommandPool{};
     API::Sampler _atlasSampler;

@@ -6,6 +6,7 @@
 #include <lug/Graphics/Vulkan/API/RTTI/Enum.hpp>
 #include <lug/Graphics/Vulkan/Requirements/Core.hpp>
 #include <lug/Graphics/Vulkan/Requirements/Requirements.hpp>
+#include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
 #include <lug/Math/Geometry/Transform.hpp>
@@ -59,13 +60,22 @@ Renderer::~Renderer() {
     destroy();
 }
 
+Render::Technique::ForwardPools& Renderer::getForwardPools() {
+    if (!_forwardPools) {
+        _forwardPools = std::make_unique<Render::Technique::ForwardPools>(*this);
+    }
+    return *_forwardPools;
+}
+
 void Renderer::destroy() {
     // Destroy the window
     _window.reset();
 
+    _forwardPools.reset();
     _resourceManager.reset();
     _pipelines.clear();
 
+    _descriptorSetAllocator.destroy();
     _device.destroy();
 
     // Destroy the report callback if necessary
@@ -108,9 +118,11 @@ bool Renderer::finishInit() {
             _window->destroyRender();
         }
 
+        _forwardPools.reset();
         _resourceManager.reset();
         _pipelines.clear();
 
+        _descriptorSetAllocator.destroy();
         _device.destroy();
     }
 

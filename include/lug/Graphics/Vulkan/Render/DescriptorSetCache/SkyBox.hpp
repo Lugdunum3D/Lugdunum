@@ -1,16 +1,15 @@
 #pragma once
 
-#include <lug/Graphics/Vulkan/Render/BufferPool/SubBuffer.hpp>
-#include <lug/Graphics/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetCache/DescriptorSetCache.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
 
 namespace lug {
 namespace Graphics {
 namespace Vulkan {
 namespace Render {
-namespace DescriptorSetPool {
+namespace DescriptorSetCache {
 
-class LUG_GRAPHICS_API SkyBox : public DescriptorSetPool<10> {
+class LUG_GRAPHICS_API SkyBox : public DescriptorSetCache {
 public:
     SkyBox(Renderer& renderer);
 
@@ -25,7 +24,7 @@ public:
     const DescriptorSet* allocate(const ::lug::Graphics::Vulkan::Render::Texture* skyBox);
 };
 
-} // DescriptorSetPool
+} // DescriptorSetCache
 } // Render
 } // Vulkan
 } // Graphics

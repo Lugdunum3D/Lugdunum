@@ -10,6 +10,7 @@
 #include <lug/Graphics/Vulkan/API/Device.hpp>
 #include <lug/Graphics/Vulkan/API/Instance.hpp>
 #include <lug/Graphics/Vulkan/API/Loader.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
 #include <lug/Graphics/Vulkan/Render/Mesh.hpp>
 #include <lug/Graphics/Vulkan/Render/Pipeline.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -18,6 +19,12 @@
 namespace lug {
 namespace Graphics {
 namespace Vulkan {
+
+namespace Render {
+namespace Technique {
+struct ForwardPools;
+} // Technique
+} // Render
 
 class LUG_GRAPHICS_API Renderer final : public ::lug::Graphics::Renderer {
 public:
@@ -72,6 +79,8 @@ public:
     const API::Instance& getInstance() const;
     API::Device& getDevice();
     const API::Device& getDevice() const;
+    Render::DescriptorSetAllocator& getDescriptorSetAllocator();
+    Render::Technique::ForwardPools& getForwardPools();
 
     InstanceInfo& getInstanceInfo();
     const InstanceInfo& getInstanceInfo() const;
@@ -114,6 +123,8 @@ private:
 
     API::Instance _instance{};
     API::Device _device{};
+    Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
+    std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;
 
     InstanceInfo _instanceInfo{};
     PhysicalDeviceInfo* _physicalDeviceInfo{nullptr};

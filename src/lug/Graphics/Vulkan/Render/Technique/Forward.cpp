@@ -35,23 +35,12 @@ namespace Vulkan {
 namespace Render {
 namespace Technique {
 
-std::unique_ptr<BufferPool::Bloom> Forward::_bloomBufferPool = nullptr;
-std::unique_ptr<BufferPool::Camera> Forward::_cameraBufferPool = nullptr;
-std::unique_ptr<BufferPool::Light> Forward::_lightBufferPool = nullptr;
-std::unique_ptr<BufferPool::Material> Forward::_materialBufferPool = nullptr;
+ForwardPools::ForwardPools(Renderer& renderer) :
+    cameraBuffers(renderer), bloomBuffers(renderer), lightBuffers(renderer), materialBuffers(renderer),
+    cameraSets(renderer), lightSets(renderer), materialSets(renderer), materialTextureSets(renderer), skyBoxSets(renderer) {}
 
-std::unique_ptr<DescriptorSetPool::Camera> Forward::_cameraDescriptorSetPool = nullptr;
-std::unique_ptr<DescriptorSetPool::Light> Forward::_lightDescriptorSetPool = nullptr;
-std::unique_ptr<DescriptorSetPool::Material> Forward::_materialDescriptorSetPool = nullptr;
-std::unique_ptr<DescriptorSetPool::MaterialTextures> Forward::_materialTexturesDescriptorSetPool = nullptr;
-std::unique_ptr<DescriptorSetPool::SkyBox> Forward::_skyBoxDescriptorSetPool = nullptr;
-
-uint32_t Forward::_forwardCount = 0;
-
-Forward::Forward(Renderer& renderer, Render::View& renderView) : Technique(renderer, renderView) {
-    ++_forwardCount;
-    _bloomPass = std::make_unique<BloomPass>(_renderer, *static_cast<lug::Graphics::Vulkan::Render::Window*>(renderer.getWindow()), *this);
-}
+Forward::Forward(Renderer& renderer, Render::View& renderView) :
+    Technique(renderer, renderView), _pools(renderer.getForwardPools()) {}
 
 Forward::~Forward() {
     destroy();
@@ -74,27 +63,27 @@ bool Forward::render(
 
     // Get the new (or old) bloom buffer
     {
-        const BufferPool::SubBuffer* bloomBuffer = _bloomBufferPool->allocate(frameData.transferCmdBuffer, _renderer.getBlurThreshold(), _renderer.isBloomDirty());
+        const BufferPool::SubBuffer* bloomBuffer = _pools.bloomBuffers.allocate(frameData.transferCmdBuffer, _renderer.getBlurThreshold(), _renderer.isBloomDirty());
 
         if (!bloomBuffer) {
             LUG_LOG.error("Forward::render: Can't allocate bloom buffer");
             return false;
         }
 
-        _bloomBufferPool->free(frameData.bloomBuffer);
+        _pools.bloomBuffers.free(frameData.bloomBuffer);
         frameData.bloomBuffer = bloomBuffer;
     }
 
     // Get the new (or old) camera buffer
     {
-        const BufferPool::SubBuffer* cameraBuffer = _cameraBufferPool->allocate(frameData.transferCmdBuffer, *_renderView.getCamera());
+        const BufferPool::SubBuffer* cameraBuffer = _pools.cameraBuffers.allocate(frameData.transferCmdBuffer, *_renderView.getCamera());
 
         if (!cameraBuffer) {
             LUG_LOG.error("Forward::render: Can't allocate camera buffer");
             return false;
         }
 
-        _cameraBufferPool->free(frameData.cameraBuffer);
+        _pools.cameraBuffers.free(frameData.cameraBuffer);
         frameData.cameraBuffer = cameraBuffer;
     }
 
@@ -173,14 +162,14 @@ bool Forward::render(
 
     // Get the new (or old) camera descriptor set
     {
-        const DescriptorSetPool::DescriptorSet* cameraDescriptorSet = _cameraDescriptorSetPool->allocate(*frameData.cameraBuffer, *frameData.bloomBuffer);
+        const DescriptorSetCache::DescriptorSet* cameraDescriptorSet = _pools.cameraSets.allocate(*frameData.cameraBuffer, *frameData.bloomBuffer);
 
         if (!cameraDescriptorSet) {
             LUG_LOG.error("Forward::render: Can't allocate camera descriptor set");
             return false;
         }
 
-        _cameraDescriptorSetPool->free(frameData.cameraDescriptorSet);
+        _pools.cameraSets.free(frameData.cameraDescriptorSet);
         frameData.cameraDescriptorSet = cameraDescriptorSet;
     }
 
@@ -204,9 +193,9 @@ bool Forward::render(
 
     // Temporary array of light and material descriptor sets use to render this frame
     // they will replace frameData.lightDescriptorSets and frameData.materialDescriptorSets atfer the rendering
-    std::vector<const DescriptorSetPool::DescriptorSet*> lightDescriptorSets;
-    std::vector<const DescriptorSetPool::DescriptorSet*> materialDescriptorSets;
-    std::vector<const DescriptorSetPool::DescriptorSet*> materialTexturesDescriptorSets;
+    std::vector<const DescriptorSetCache::DescriptorSet*> lightDescriptorSets;
+    std::vector<const DescriptorSetCache::DescriptorSet*> materialDescriptorSets;
+    std::vector<const DescriptorSetCache::DescriptorSet*> materialTexturesDescriptorSets;
 
     // Bind a default pipeline for the rendering
     frameData.renderCmdBuffer.bindPipeline(_renderer.getPipeline(basePipelineId)->getPipelineAPI());
@@ -223,7 +212,7 @@ bool Forward::render(
         auto& lights = renderQueue.getLights();
         for (uint32_t i = 0; i < renderQueue.getLightsCount(); i += 50) {
             // Get the new (or old) light buffer
-            const BufferPool::SubBuffer* lightBuffer = _lightBufferPool->allocate(
+            const BufferPool::SubBuffer* lightBuffer = _pools.lightBuffers.allocate(
                 currentImageIndex,
                 frameData.transferCmdBuffer,
                 {lights.begin() + i, i + 50 > renderQueue.getLightsCount() ? lights.begin() + renderQueue.getLightsCount() : lights.begin() + i + 50}
@@ -236,7 +225,7 @@ bool Forward::render(
             }
 
             // Get the new (or old) light descriptor set
-            const DescriptorSetPool::DescriptorSet* lightDescriptorSet = _lightDescriptorSetPool->allocate(*lightBuffer);
+            const DescriptorSetCache::DescriptorSet* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer);
             lightDescriptorSets.push_back(lightDescriptorSet);
 
             if (!lightDescriptorSet) {
@@ -288,7 +277,7 @@ bool Forward::render(
                     frameData.renderCmdBuffer.pushConstants(cmdPushConstants);
 
                     // Get the new (or old) material buffer
-                    const BufferPool::SubBuffer* materialBuffer = _materialBufferPool->allocate(frameData.transferCmdBuffer, material);
+                    const BufferPool::SubBuffer* materialBuffer = _pools.materialBuffers.allocate(frameData.transferCmdBuffer, material);
                     materialBuffers.push_back(materialBuffer);
 
                     if (!materialBuffer) {
@@ -297,7 +286,7 @@ bool Forward::render(
                     }
 
                     // Get the new (or old) material descriptor set
-                    const DescriptorSetPool::DescriptorSet* materialDescriptorSet = _materialDescriptorSetPool->allocate(*materialBuffer);
+                    const DescriptorSetCache::DescriptorSet* materialDescriptorSet = _pools.materialSets.allocate(*materialBuffer);
                     materialDescriptorSets.push_back(materialDescriptorSet);
 
                     if (!materialDescriptorSet) {
@@ -309,7 +298,7 @@ bool Forward::render(
 
                     if (pipeline->getPipelineAPI().getLayout()->getDescriptorSetLayouts().size() > 3) {
                         // Get the new (or old) material descriptor set
-                        const DescriptorSetPool::DescriptorSet* materialTexturesDescriptorSet = _materialTexturesDescriptorSetPool->allocate(
+                        const DescriptorSetCache::DescriptorSet* materialTexturesDescriptorSet = _pools.materialTextureSets.allocate(
                             pipeline->getPipelineAPI(),
                             [&material]() {
                                 std::vector<const ::lug::Graphics::Vulkan::Render::Texture*> textures;
@@ -442,14 +431,14 @@ bool Forward::render(
             Resource::SharedPtr<Render::Texture> skyBoxTexture =  Resource::SharedPtr<Render::Texture>::cast(skyBox->getBackgroundTexture());
             // Get the new (or old) skyBox descriptor set
             {
-                const DescriptorSetPool::DescriptorSet* skyBoxDescriptorSet = _skyBoxDescriptorSetPool->allocate(skyBoxTexture.get());
+                const DescriptorSetCache::DescriptorSet* skyBoxDescriptorSet = _pools.skyBoxSets.allocate(skyBoxTexture.get());
 
                 if (!skyBoxDescriptorSet) {
                     LUG_LOG.error("Forward::render: Can't allocate skyBox descriptor set");
                     return false;
                 }
 
-                _skyBoxDescriptorSetPool->free(frameData.skyBoxDescriptorSet);
+                _pools.skyBoxSets.free(frameData.skyBoxDescriptorSet);
                 frameData.skyBoxDescriptorSet = skyBoxDescriptorSet;
             }
 
@@ -495,7 +484,7 @@ bool Forward::render(
     // Free and replace previous lightBuffers
     {
         for (const auto& subBuffer : frameData.lightBuffers) {
-            _lightBufferPool->free(subBuffer);
+            _pools.lightBuffers.free(subBuffer);
         }
 
         frameData.lightBuffers = lightBuffers;
@@ -504,7 +493,7 @@ bool Forward::render(
     // Free and replace previous materialBuffers
     {
         for (const auto& subBuffer : frameData.materialBuffers) {
-            _materialBufferPool->free(subBuffer);
+            _pools.materialBuffers.free(subBuffer);
         }
 
         frameData.materialBuffers = materialBuffers;
@@ -513,7 +502,7 @@ bool Forward::render(
     // Free and replace previous lightDescriptorSets
     {
         for (const auto& descriptorSet : frameData.lightDescriptorSets) {
-            _lightDescriptorSetPool->free(descriptorSet);
+            _pools.lightSets.free(descriptorSet);
         }
 
         frameData.lightDescriptorSets = lightDescriptorSets;
@@ -522,7 +511,7 @@ bool Forward::render(
     // Free and replace previous materialDescriptorSets
     {
         for (const auto& descriptorSet : frameData.materialDescriptorSets) {
-            _materialDescriptorSetPool->free(descriptorSet);
+            _pools.materialSets.free(descriptorSet);
         }
 
         frameData.materialDescriptorSets = materialDescriptorSets;
@@ -531,7 +520,7 @@ bool Forward::render(
     // Free and replace previous materialTexturesDescriptorSets
     {
         for (const auto& descriptorSet : frameData.materialTexturesDescriptorSets) {
-            _materialTexturesDescriptorSetPool->free(descriptorSet);
+            _pools.materialTextureSets.free(descriptorSet);
         }
 
         frameData.materialTexturesDescriptorSets = materialTexturesDescriptorSets;
@@ -540,12 +529,10 @@ bool Forward::render(
     // End of the render pass
     frameData.renderCmdBuffer.endRenderPass();
 
-    VkPipelineStageFlags imageReadyStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     // Resolve the image if antialiasing is enabled
     if (frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
         const auto& viewport = _renderView.getViewport();
 
-        imageReadyStages |= VK_PIPELINE_STAGE_TRANSFER_BIT;
         const VkImageResolve imageResolve = {
             {
                 VK_IMAGE_ASPECT_COLOR_BIT,
@@ -635,14 +622,14 @@ bool Forward::render(
     if (!_transferQueue->submit(
         frameData.transferCmdBuffer,
         {static_cast<VkSemaphore>(frameData.transferSemaphore)},
-        {},
-        {},
+        {static_cast<VkSemaphore>(imageReadySemaphore)},
+        {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT},
         static_cast<VkFence>(frameData.transferFence)
     ) || !_graphicsQueue->submit(
         frameData.renderCmdBuffer,
         {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)},
-        {static_cast<VkSemaphore>(frameData.transferSemaphore), static_cast<VkSemaphore>(imageReadySemaphore)},
-        {VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, imageReadyStages},
+        {static_cast<VkSemaphore>(frameData.transferSemaphore)},
+        {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT},
         static_cast<VkFence>(frameData.renderFence)
     )) {
         LUG_LOG.error("Forward::render: Failed draw pass");
@@ -748,131 +735,48 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
         }
     }
 
-    if (!_bloomBufferPool) {
-        _bloomBufferPool = std::make_unique<BufferPool::Bloom>(_renderer);
-    }
-
-    if (!_cameraBufferPool) {
-        _cameraBufferPool = std::make_unique<BufferPool::Camera>(_renderer);
-    }
-
-    if (!_lightBufferPool) {
-        _lightBufferPool = std::make_unique<BufferPool::Light>(_renderer);
-    }
-
-    if (!_materialBufferPool) {
-        _materialBufferPool = std::make_unique<BufferPool::Material>(_renderer);
-    }
-
-    if (!_cameraDescriptorSetPool) {
-        _cameraDescriptorSetPool = std::make_unique<DescriptorSetPool::Camera>(_renderer);
-        if (!_cameraDescriptorSetPool->init()) {
-            return false;
-        }
-    }
-
-    if (!_lightDescriptorSetPool) {
-        _lightDescriptorSetPool = std::make_unique<DescriptorSetPool::Light>(_renderer);
-        if (!_lightDescriptorSetPool->init()) {
-            return false;
-        }
-    }
-
-    if (!_materialDescriptorSetPool) {
-        _materialDescriptorSetPool = std::make_unique<DescriptorSetPool::Material>(_renderer);
-        if (!_materialDescriptorSetPool->init()) {
-            return false;
-        }
-    }
-
-    if (!_materialTexturesDescriptorSetPool) {
-        _materialTexturesDescriptorSetPool = std::make_unique<DescriptorSetPool::MaterialTextures>(_renderer);
-        if (!_materialTexturesDescriptorSetPool->init()) {
-            return false;
-        }
-    }
-
-    if (!_skyBoxDescriptorSetPool) {
-        _skyBoxDescriptorSetPool = std::make_unique<DescriptorSetPool::SkyBox>(_renderer);
-        if (!_skyBoxDescriptorSetPool->init()) {
-            return false;
-        }
-    }
-
+    _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this);
     return _bloomPass->init() && initFrameDatas(imageViews);
 }
 
 void Forward::destroy() {
-    --_forwardCount;
-
-    _graphicsQueue->waitIdle();
-    _transferQueue->waitIdle();
-
-    for (auto& frameData : _framesData) {
-        _bloomBufferPool->free(frameData.bloomBuffer);
-
-        _cameraBufferPool->free(frameData.cameraBuffer);
-
-        for (const auto& subBuffer : frameData.lightBuffers) {
-            _lightBufferPool->free(subBuffer);
-        }
-
-        for (const auto& subBuffer : frameData.materialBuffers) {
-            _lightBufferPool->free(subBuffer);
-        }
-
-        _cameraDescriptorSetPool->free(frameData.cameraDescriptorSet);
-
-        for (const auto& descriptorSet : frameData.lightDescriptorSets) {
-            _lightDescriptorSetPool->free(descriptorSet);
-        }
-
-        for (const auto& descriptorSet : frameData.materialDescriptorSets) {
-            _materialDescriptorSetPool->free(descriptorSet);
-        }
-
-        for (const auto& descriptorSet : frameData.materialTexturesDescriptorSets) {
-            _materialTexturesDescriptorSetPool->free(descriptorSet);
-        }
-
-        _skyBoxDescriptorSetPool->free(frameData.skyBoxDescriptorSet);
+    if (_graphicsQueue) {
+        _graphicsQueue->waitIdle();
+        _graphicsQueue = nullptr;
+    }
+    if (_transferQueue) {
+        _transferQueue->waitIdle();
+        _transferQueue = nullptr;
     }
 
-    for (unsigned i = 0; i < _framesData.size(); ++i) {
-        _framesData[i].framebuffer.depthBuffer.imageView.destroy();
-        _framesData[i].framebuffer.depthBuffer.image.destroy();
+    _bloomPass.reset();
+    for (const auto& frame : _framesData) {
+        _pools.cameraSets.free(frame.cameraDescriptorSet);
+        _pools.skyBoxSets.free(frame.skyBoxDescriptorSet);
+        for (auto* set : frame.lightDescriptorSets) {
+            _pools.lightSets.free(set);
+        }
+        for (auto* set : frame.materialDescriptorSets) {
+            _pools.materialSets.free(set);
+        }
+        for (auto* set : frame.materialTexturesDescriptorSets) {
+            _pools.materialTextureSets.free(set);
+        }
 
-        _framesData[i].framebuffer.skyboxImage.imageView.destroy();
-        _framesData[i].framebuffer.skyboxImage.image.destroy();
-        _framesData[i].framebuffer.sceneImage.imageView.destroy();
-        _framesData[i].framebuffer.sceneImage.image.destroy();
-        _framesData[i].framebuffer.glowImage.imageView.destroy();
-        _framesData[i].framebuffer.glowImage.image.destroy();
-
-        _framesData[i].framebuffer.memory.destroy();
-
-        _framesData[i].framebuffer.framebuffer.destroy();
+        _pools.bloomBuffers.free(frame.bloomBuffer);
+        _pools.cameraBuffers.free(frame.cameraBuffer);
+        for (auto* buffer : frame.lightBuffers) {
+            _pools.lightBuffers.free(buffer);
+        }
+        for (auto* buffer : frame.materialBuffers) {
+            _pools.materialBuffers.free(buffer);
+        }
     }
 
+    // FrameData owns the framebuffers, attachments and command buffers.
     _framesData.clear();
-
-    if (_forwardCount == 0) {
-        _bloomBufferPool.reset();
-        _cameraBufferPool.reset();
-        _lightBufferPool.reset();
-        _materialBufferPool.reset();
-
-        _cameraDescriptorSetPool.reset();
-        _lightDescriptorSetPool.reset();
-        _materialDescriptorSetPool.reset();
-        _materialTexturesDescriptorSetPool.reset();
-        _skyBoxDescriptorSetPool.reset();
-    }
-
     _graphicsCommandPool.destroy();
     _transferCommandPool.destroy();
-
-    _bloomPass->destroy();
 }
 
 bool Forward::setSwapchainImageViews(const std::vector<API::ImageView>& imageViews) {
