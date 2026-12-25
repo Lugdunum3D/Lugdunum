@@ -1,6 +1,6 @@
 # Lugdunum3D
 
-Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Hello](./samples/hello) to see the Damaged Helmet rendered with physically based materials, environment lighting and bloom.
+Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Hello](./samples/hello) to see the Damaged Helmet rendered with physically based materials, environment lighting and bloom. Use [Stress](#stress) to explore larger grids of helmets or [run automated benchmarks](#stress-benchmarks).
 
 ![Hello sample showing the Damaged Helmet](./doc/hello.jpg)
 
@@ -14,7 +14,7 @@ This guide covers **Windows 11 x64, Visual Studio 2026 and Ninja** in Release mo
 
 - Git for Windows.
 - Visual Studio with **Desktop development with C++**, including the MSVC x64 compiler, Windows SDK, C++ CMake tools for Windows (CMake 3.25+ and Ninja) and vcpkg.
-- A Vulkan-capable GPU and driver to run Hello. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
+- A Vulkan-capable GPU and driver to run either sample. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
 
 Check your terminal before cloning. The compiler banner should say **x64**. The last command checks that the vcpkg toolchain file exists.
 
@@ -29,6 +29,8 @@ dir "%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake"
 If `VCPKG_ROOT` is unset, use `set "VCPKG_ROOT=%VSINSTALLDIR%\VC\vcpkg"` for the Visual Studio installation, or set it to the root of your standalone vcpkg checkout.
 
 ### 1. Clone the engine
+
+If you already have a checkout, start at its root and skip the clone. When testing a pull request, use its source branch in place of `dev`.
 
 ```bat
 git clone --branch dev https://github.com/Lugdunum3D/Lugdunum.git
@@ -61,9 +63,9 @@ cmake --build build\gltf
 cmake --install build\gltf --prefix "%CD%\thirdparty\glTF2-loader"
 ```
 
-### 4. Build the engine and Hello
+### 4. Configure the engine and samples
 
-CMake uses [vcpkg.json](./vcpkg.json) to install Vulkan Headers, Shaderc, fmt and FreeType. The first configuration can take several minutes. Building the `hello` target also builds all five engine libraries, compiles the shaders and copies the runtime resources.
+CMake uses [vcpkg.json](./vcpkg.json) to install Vulkan Headers, Shaderc, fmt and FreeType. The first configuration can take several minutes.
 
 ```bat
 cmake -S . -B build -G Ninja ^
@@ -71,21 +73,22 @@ cmake -S . -B build -G Ninja ^
   -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
   -DVCPKG_TARGET_TRIPLET=x64-windows ^
   -DBUILD_SAMPLES=ON
-
-cmake --build build --target hello --parallel 6
 ```
 
 For an **engine-only build**, use `-DBUILD_SAMPLES=OFF` in the configure command and run `cmake --build build --parallel 6`. The DLLs are in `build\lib`. The local dependencies in steps 2 and 3 are required in both cases.
 
-### 5. Run Hello
+### 5. Build and run a sample
+
+Choose [Hello](#hello) or [Stress](#stress) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. The `pushd` command sets the working directory so the sample can find its assets. Close the window to return to the repository root with `popd`.
+
+#### Hello
 
 ```bat
+cmake --build build --target hello --parallel 6
 pushd build\samples\hello
 hello.exe
 popd
 ```
-
-Hello loads `config`, `shaders`, `models` and `textures` relative to the working directory. Run it from the sample directory. Close the window to return to the repository root.
 
 | Keys | Action |
 | --- | --- |
@@ -97,7 +100,7 @@ Hello loads `config`, `shaders`, `models` and `textures` relative to the working
 | O / L | Raise / lower the bloom threshold |
 | F3 | Hide or show the interface |
 
-### Configure the controls
+#### Configure the Hello controls
 
 The [default bindings](./resources/config/input.ini) are copied to the sample directory at build time. For personal overrides, create `build/samples/hello/config/input.local.ini` and restart Hello. Only include the actions you want to change. Each line replaces all bindings for one action. An empty value disables it.
 
@@ -113,6 +116,54 @@ The **Performance** panel shows the mean FPS, frame time history and maximum fra
 
 Expand **Input** to see which actions are down. Type in **Filter actions** to check that the camera and renderer shortcuts stay idle during text entry. Click outside the field to restore controls.
 
+#### Stress
+
+[Stress](./samples/stress) starts with 100 helmets in a 10 × 10 grid using **Unique Textures**. You can build it directly after step 4.
+
+```bat
+cmake --build build --target stress --parallel 6
+pushd build\samples\stress
+stress.exe
+popd
+```
+
+In the **Scene** panel, change the grid size, toggle bloom or choose a **Mode**. The overlay tracks frame times, draw calls, triangle counts and descriptor cache usage.
+
+| Mode | What changes across the grid |
+| --- | --- |
+| Shared Material | All helmets use the original material and textures. |
+| Unique Materials | Each helmet has its own material parameters and shares the original textures. |
+| Unique Textures | Each helmet gets its own material and a generated 64 × 64 base color texture. The other textures remain shared. |
+
+The camera controls match [Hello](#hello). Press **Page Up** or **Page Down** to grow or shrink the grid, **Home** to reset the camera, **B** to toggle bloom and **F3** to show or hide the overlay. To override the [Stress bindings](./resources/config/stress.ini), create `build\samples\stress\config\stress.local.ini` and restart Stress.
+
+#### Stress benchmarks
+
+Once you have built [Stress](#stress), run a quick check from the repository root.
+
+```bat
+pushd build\samples\stress
+stress.exe --benchmark-quick
+popd
+```
+
+Each run tests **36 scenarios** without ImGui and exits automatically. It combines six grid sizes (1, 16, 64, 100, 400 and 1,024 helmets) with the three material modes and bloom off and on.
+
+To change profiles or enable VSync, replace the `stress.exe` line above with one command from this table.
+
+| Profile | Request VSync off | Request VSync on | Warm-up + measurement per scenario | Approx. total |
+| --- | --- | --- | --- | --- |
+| Quick | `stress.exe --benchmark-quick` | `stress.exe --benchmark-quick --vsync` | 0.25 s + 1 s | 1 min |
+| Full | `stress.exe --benchmark` | `stress.exe --benchmark --vsync` | 3 s + 10 s | 8 min |
+
+Use `--vsync` only with a benchmark profile. Both profiles warm up for at least 5 frames and measure at least 10 frames. For performance comparisons, use the full profile in Release with Vulkan validation layers disabled and keep the window size unchanged.
+
+Each run writes a timestamped CSV under `build\samples\stress\benchmarks` and prints its path to the console. A complete run has 36 data rows. Match rows by `helmets`, `mode` and `bloom` when comparing runs.
+
+- **Presentation.** Benchmarks request `IMMEDIATE` by default and fall back to `FIFO` if unavailable. With `--vsync`, they request `FIFO`. Check `present_mode` for the selected mode and `vsync_requested` for the flag (0 or 1).
+- **Timing.** Compare `fps` and `mean_ms` for throughput and `p95_ms` and `p99_ms` for slow frames. Frame times include presentation waits. The CSV reports `setup_ms` and `warmup_ms` separately.
+- **Rendering.** Draw calls, triangles and descriptor counts describe the last measured frame. Cache hits and misses cover the entire measurement interval.
+
 ### Test input without a GPU or Google Mock
 
 After configuring the engine in step 4, run these commands from the repository root.
@@ -126,12 +177,13 @@ ctest --test-dir build -R core.input --output-on-failure
 ### Troubleshooting
 
 - **CMake rejects a 64-bit package.** Check that `cl` targets x64. In an x64 prompt, repeat step 4 with `cmake --fresh -S .` in place of `cmake -S .` to clear the cached compiler selection.
-- **Missing `shaders/fullscreen-quad.vert.spv`.** Check that step 4 finished successfully, then launch from the directory in step 5.
-- **Hello still uses an older engine DLL.** Close Hello and rebuild with `cmake --build build --target hello`. If only a DLL was relinked, the post-build copy may not run. From the repository root, run `copy /Y build\lib\lug-*.dll build\samples\hello` before restarting Hello.
+- **Missing `shaders/fullscreen-quad.vert.spv`.** Rebuild the sample and launch it from its own directory as shown in step 5.
+- **Unknown target `stress`.** Check that your checkout contains `samples\stress\CMakeLists.txt` and repeat step 4 with `-DBUILD_SAMPLES=ON`.
+- **Outdated engine DLLs.** Close the sample and repeat its build command in step 5 to refresh its runtime DLLs.
 
 ## Other examples
 
-The top-level `BUILD_SAMPLES` option currently adds only Hello. The examples below use the original build system and have not been verified with the current toolchain.
+The top-level `BUILD_SAMPLES` option enables Hello and Stress. The examples below use the original build system and have not been verified with the current toolchain.
 
 ### [Triangle](./samples/triangle)
 
