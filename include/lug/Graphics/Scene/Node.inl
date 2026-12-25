@@ -22,10 +22,6 @@ inline const Render::Light* Node::getLight() const {
     return _light.get();
 }
 
-inline const Node::MeshInstance* Node::getMeshInstance() const {
-    return _meshInstance.mesh ? &_meshInstance : nullptr;
-}
-
 inline Render::Camera::Camera* Node::getCamera() {
     return _camera.get();
 }

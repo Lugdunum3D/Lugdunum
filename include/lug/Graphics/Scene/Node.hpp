@@ -31,6 +31,8 @@ public:
     struct MeshInstance {
         Resource::SharedPtr<Render::Mesh> mesh{nullptr};
         std::vector<Resource::SharedPtr<Render::Material>> materials;
+        /// One world-space box per primitive set, in mesh order. Invalid means unknown.
+        std::vector<Math::Geometry::BoundingBoxf> worldBounds;
     };
 
 public:
@@ -59,6 +61,7 @@ public:
     Render::Light* getLight();
     const Render::Light* getLight() const;
 
+    /// Refreshes worldBounds on demand. Reacquire after a mesh or transform change.
     const MeshInstance* getMeshInstance() const;
 
     Render::Camera::Camera* getCamera();
@@ -72,7 +75,8 @@ private:
     Scene &_scene;
 
     Resource::SharedPtr<Render::Light> _light{nullptr};
-    MeshInstance _meshInstance;
+    mutable MeshInstance _meshInstance;
+    mutable bool _worldBoundsDirty{true};
     Resource::SharedPtr<Render::Camera::Camera> _camera{nullptr};
 };
 

@@ -29,7 +29,8 @@ public:
 
     virtual ~Node() = default;
 
-    void setParent(Node *parent);
+    /// Keep the local transform when reparenting. A null parent detaches this node.
+    void setParent(Node* parent);
     Node* getParent() const;
 
     const std::string& getName() const;
@@ -37,11 +38,11 @@ public:
     Node* getNode(const std::string& name);
     const Node* getNode(const std::string& name) const;
 
-    const Math::Vec3f& getAbsolutePosition();
-    const Math::Quatf& getAbsoluteRotation();
-    const Math::Vec3f& getAbsoluteScale();
+    const Math::Vec3f& getAbsolutePosition() const;
+    const Math::Quatf& getAbsoluteRotation() const;
+    const Math::Vec3f& getAbsoluteScale() const;
 
-    const Math::Mat4x4f& getTransform();
+    const Math::Mat4x4f& getTransform() const;
 
     const std::vector<Node*>& getChildren() const;
 
@@ -78,7 +79,7 @@ public:
 
     virtual void needUpdate();
 private:
-    void update();
+    void update() const;
 
 protected:
     Node* _parent{nullptr};
@@ -91,13 +92,13 @@ private:
     Math::Quatf _rotation{Math::Quatf::identity()};
     Math::Vec3f _scale{Math::Vec3f(1.0f)};
 
-    Math::Vec3f _absolutePosition{Math::Vec3f(0.0f)};
-    Math::Quatf _absoluteRotation{Math::Quatf::identity()};
-    Math::Vec3f _absoluteScale{Math::Vec3f(1.0f)};
+    mutable Math::Vec3f _absolutePosition{Math::Vec3f(0.0f)};
+    mutable Math::Quatf _absoluteRotation{Math::Quatf::identity()};
+    mutable Math::Vec3f _absoluteScale{Math::Vec3f(1.0f)};
 
-    Math::Mat4x4f _transform{Math::Mat4x4f::identity()};
+    mutable Math::Mat4x4f _transform{Math::Mat4x4f::identity()};
 
-    bool _needUpdate{true};
+    mutable bool _needUpdate{true};
 };
 
 #include <lug/Graphics/Node.inl>

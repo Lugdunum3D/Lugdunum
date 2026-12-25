@@ -21,9 +21,13 @@ void Node::attachMeshInstance(Resource::SharedPtr<Render::Mesh> mesh, Resource::
         detachMeshInstance();
         return;
     }
-    _meshInstance.mesh = mesh;
-
     const auto& primitiveSets = mesh->getPrimitiveSets();
+    if (_meshInstance.mesh.get() != mesh.get()) {
+        _meshInstance.mesh = mesh;
+        _meshInstance.worldBounds.resize(primitiveSets.size());
+        _worldBoundsDirty = true;
+    }
+
     if (material) {
         _meshInstance.materials.assign(primitiveSets.size(), material);
     } else {
@@ -35,8 +39,25 @@ void Node::attachMeshInstance(Resource::SharedPtr<Render::Mesh> mesh, Resource::
 }
 
 void Node::detachMeshInstance() {
-    _meshInstance.materials.clear();
-    _meshInstance.mesh = nullptr;
+    _meshInstance = {};
+    _worldBoundsDirty = true;
+}
+
+const Node::MeshInstance* Node::getMeshInstance() const {
+    if (!_meshInstance.mesh) {
+        return nullptr;
+    }
+
+    if (_worldBoundsDirty) {
+        const auto& transform = getTransform();
+        const auto& primitives = _meshInstance.mesh->getPrimitiveSets();
+        for (size_t i = 0; i < primitives.size(); ++i) {
+            _meshInstance.worldBounds[i] = primitives[i].localBounds.transformed(transform);
+        }
+        _worldBoundsDirty = false;
+    }
+
+    return &_meshInstance;
 }
 
 void Node::attachCamera(Resource::SharedPtr<Render::Camera::Camera> camera) {
@@ -54,12 +75,13 @@ void Node::fetchVisibleObjects(const Renderer& renderer, const Render::View& ren
     }
 
     // Check the distance with the light
-    if (_light && (_light->getDistance() == 0.0f || _light->getDistance() >= fabs((Math::Vec3f(const_cast<Node*>(this)->getAbsolutePosition() - camera.getParent()->getAbsolutePosition())).length()))) {
+    if (_light && (_light->getDistance() == 0.0f || _light->getDistance() >= fabs((Math::Vec3f(getAbsolutePosition() - camera.getParent()->getAbsolutePosition())).length()))) {
         renderQueue.addLight(*const_cast<Node*>(this));
     }
 }
 
 void Node::needUpdate() {
+    _worldBoundsDirty = true;
     ::lug::Graphics::Node::needUpdate();
     ::lug::Graphics::Render::DirtyObject::setDirty();
 

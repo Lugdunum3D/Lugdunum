@@ -2,6 +2,7 @@ set(SRC_ROOT ${PROJECT_SOURCE_DIR}/Graphics)
 
 set(SRC
     ${SRC_ROOT}/PrimitiveBounds.cpp
+    ${SRC_ROOT}/WorldBounds.cpp
     ${SRC_ROOT}/Vulkan/Shaders.cpp
 )
 source_group("src" FILES ${SRC})
