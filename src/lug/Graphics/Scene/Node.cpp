@@ -65,13 +65,25 @@ void Node::attachCamera(Resource::SharedPtr<Render::Camera::Camera> camera) {
     _camera = std::move(camera);
 }
 
-void Node::fetchVisibleObjects(const Renderer& renderer, const Render::View& renderView, const Render::Camera::Camera& camera, Render::Queue& renderQueue) const {
+void Node::fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
+                               const Render::Camera::Camera& camera, Render::Queue& renderQueue) const {
     for (const auto& child : _children) {
-        static_cast<const Node*>(child)->fetchVisibleObjects(renderer, renderView, camera, renderQueue);
+        static_cast<const Node*>(child)->fetchVisibleObjects(renderer, frustum, camera, renderQueue);
     }
 
-    if (_meshInstance.mesh) {
-        renderQueue.addMeshInstance(*const_cast<Node*>(this), renderer);
+    if (const auto* instance = getMeshInstance()) {
+        const auto& primitives = instance->mesh->getPrimitiveSets();
+        // Keep the original index for both bounds and material overrides.
+        for (size_t i = 0; i < primitives.size(); ++i) {
+            if (!frustum.intersects(instance->worldBounds[i])) {
+                continue;
+            }
+
+            const auto& material = instance->materials[i] ? instance->materials[i] : primitives[i].material;
+            if (material) {
+                renderQueue.addPrimitiveSet(*this, primitives[i], material, renderer);
+            }
+        }
     }
 
     // Check the distance with the light

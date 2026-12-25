@@ -2,6 +2,7 @@
 
 #include <lug/Graphics/Render/View.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
+#include <lug/Math/Geometry/Frustum.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
 namespace lug {
@@ -21,7 +22,10 @@ void Camera::lookAt(const Math::Vec3f& targetPosition, const Math::Vec3f& up, No
 
 void Camera::update(const Renderer& renderer, const ::lug::Graphics::Render::View& renderView, Queue& renderQueue) {
     if (_parent) {
-        _parent->getScene().fetchVisibleObjects(renderer, renderView, *this, renderQueue);
+        const auto frustum = renderView.isFrustumCullingEnabled()
+            ? Math::Geometry::Frustumf::fromViewProjection(getProjectionMatrix() * getViewMatrix())
+            : Math::Geometry::Frustumf{};
+        _parent->getScene().fetchVisibleObjects(renderer, frustum, *this, renderQueue);
     }
 }
 

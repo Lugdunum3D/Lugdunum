@@ -1,0 +1,236 @@
+#include <gtest/gtest.h>
+#include <lug/Graphics/Builder/Camera.hpp>
+#include <lug/Graphics/Builder/Light.hpp>
+#include <lug/Graphics/Render/Target.hpp>
+#include "SceneTest.hpp"
+
+namespace lug {
+namespace Graphics {
+namespace {
+
+using Box = Math::Geometry::BoundingBoxf;
+
+class TestView final : public Render::View {
+public:
+    explicit TestView(const Render::Target* target = nullptr) : View(target) {}
+    void destroy() override {}
+    bool endFrame() override { return true; }
+};
+
+class RecordingQueue final : public Render::Queue {
+public:
+    struct Draw {
+        const Scene::Node* node;
+        const Render::Mesh::PrimitiveSet* primitive;
+        const Render::Material* material;
+    };
+
+    void addPrimitiveSet(const Scene::Node& node, const Render::Mesh::PrimitiveSet& primitive,
+                         const Resource::SharedPtr<Render::Material>& material, const Renderer&) override {
+        draws.push_back({&node, &primitive, material.get()});
+    }
+    void addLight(Scene::Node& node) override { lights.push_back(&node); }
+    void addSkyBox(Resource::SharedPtr<Render::SkyBox> sky) override { skyBox = sky.get(); }
+    void clear() override {
+        draws.clear();
+        lights.clear();
+        skyBox = nullptr;
+    }
+
+    std::vector<Draw> draws;
+    std::vector<const Scene::Node*> lights;
+    const Render::SkyBox* skyBox{nullptr};
+};
+
+class FrustumCulling : public testing::Test {
+protected:
+    const Box inside{{-1, -1, -6}, {1, 1, -4}};
+    const Box outside{{19, -1, -6}, {21, 1, -4}};
+    Render::Material material{"default"};
+    TestMesh mesh{inside};
+    Graphics graphics{"FrustumCulling", {0, 1, 0}};
+    TestRenderer renderer{graphics};
+    Resource::SharedPtr<Scene::Scene> scene{Builder::Scene(renderer).build()};
+    TestView view;
+    RecordingQueue queue;
+
+    Scene::Node& child(const char* name) {
+        auto& node = *scene->createSceneNode(name);
+        scene->getRoot().attachChild(node);
+        return node;
+    }
+
+    void attachCamera(TestView& target, const char* name) {
+        Builder::Camera builder(renderer);
+        builder.setFovY(90.0f);
+        builder.setAspectRatio(1.0f);
+        builder.setZNear(1.0f);
+        builder.setZFar(20.0f);
+        auto camera = builder.build();
+        child(name).attachCamera(camera);
+        target.attachCamera(camera);
+    }
+
+    void SetUp() override {
+        mesh.setMaterial(0, material);
+        attachCamera(view, "camera");
+    }
+
+    void collect(TestView& target) {
+        queue.clear();
+        target.getCamera()->update(renderer, target, queue);
+    }
+};
+
+TEST_F(FrustumCulling, KeepsOriginalMaterialIndicesAfterRejection) {
+    TestMesh parts{outside, inside, inside};
+    Render::Material second{"second"}, third{"third"};
+    parts.setMaterial(0, material);
+    parts.setMaterial(1, second);
+    parts.setMaterial(2, third);
+    child("parts").attachMeshInstance(&parts);
+    ASSERT_TRUE(view.isFrustumCullingEnabled());
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 2u);
+    EXPECT_EQ(queue.draws[0].primitive, &parts.getPrimitiveSets()[1]);
+    EXPECT_EQ(queue.draws[0].material, &second);
+    EXPECT_EQ(queue.draws[1].primitive, &parts.getPrimitiveSets()[2]);
+    EXPECT_EQ(queue.draws[1].material, &third);
+
+    view.setFrustumCullingEnabled(false);
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 3u);
+    EXPECT_EQ(queue.draws[0].material, &material);
+}
+
+TEST_F(FrustumCulling, MissingMaterialDoesNotShiftSubsequentPrimitives) {
+    TestMesh parts{inside, inside, inside};
+    Render::Material last{"last"};
+    parts.setMaterial(1, material);
+    parts.setMaterial(2, last);
+    child("parts").attachMeshInstance(&parts);
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 2u);
+    EXPECT_EQ(queue.draws[0].material, &material);
+    EXPECT_EQ(queue.draws[1].material, &last);
+}
+
+TEST_F(FrustumCulling, KeepsUnknownAndPartiallyVisibleBounds) {
+    TestMesh parts{Box{}, Box{{-1, -1, -2}, {1, 1, 1}}, outside};
+    child("parts").attachMeshInstance(&parts, &material);
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 2u);
+    EXPECT_EQ(queue.draws[0].primitive, &parts.getPrimitiveSets()[0]);
+    EXPECT_EQ(queue.draws[1].primitive, &parts.getPrimitiveSets()[1]);
+}
+
+TEST_F(FrustumCulling, SharedMeshUsesInstanceBoundsAndMaterialOverrides) {
+    auto& a = child("a");
+    auto& b = child("b");
+    Render::Material other{"override"};
+    a.attachMeshInstance(&mesh);
+    b.attachMeshInstance(&mesh, &other);
+    b.setPosition({20, 0, 0});
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 1u);
+    EXPECT_EQ(queue.draws.front().node, &a);
+    a.setPosition({20, 0, 0});
+    b.setPosition({0, 0, 0});
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 1u);
+    EXPECT_EQ(queue.draws.front().node, &b);
+    EXPECT_EQ(queue.draws.front().material, &other);
+}
+
+TEST_F(FrustumCulling, RejectedParentDoesNotHideChildrenLightsOrSkyBox) {
+    auto& parent = child("parent");
+    auto& leaf = *scene->createSceneNode("leaf");
+    parent.attachChild(leaf);
+    parent.attachMeshInstance(&mesh);
+    leaf.attachMeshInstance(&mesh);
+    parent.setPosition({20, 0, 0});
+    leaf.setPosition({-20, 0, 0});
+    parent.attachLight(Builder::Light(renderer).build());
+    struct TestSkyBox final : Render::SkyBox {
+        TestSkyBox() : SkyBox("sky") {}
+        Resource::SharedPtr<SkyBox> createIrradianceMap(Renderer&) const override { return nullptr; }
+        Resource::SharedPtr<SkyBox> createPrefilteredMap(Renderer&) const override { return nullptr; }
+    } sky;
+    scene->setSkyBox(&sky);
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 1u);
+    EXPECT_EQ(queue.draws.front().node, &leaf);
+    ASSERT_EQ(queue.lights.size(), 1u);
+    EXPECT_EQ(queue.lights.front(), &parent);
+    EXPECT_EQ(queue.skyBox, &sky);
+}
+
+TEST_F(FrustumCulling, UpdatesAfterCameraMotionAndProjectionChanges) {
+    child("model").attachMeshInstance(&mesh);
+    auto camera = view.getCamera();
+    collect(view);
+    EXPECT_EQ(queue.draws.size(), 1u);
+    camera->getParent()->setPosition({20, 0, 0});
+    collect(view);
+    EXPECT_TRUE(queue.draws.empty());
+    camera->getParent()->setPosition({0, 0, 0});
+    camera->setZFar(3.0f);
+    collect(view);
+    EXPECT_TRUE(queue.draws.empty());
+    camera->setZFar(20.0f);
+    collect(view);
+    EXPECT_EQ(queue.draws.size(), 1u);
+}
+
+TEST_F(FrustumCulling, CameraProvidedAtInitializationTracksViewportAspect) {
+    struct TestTarget final : Render::Target {
+        Render::View* createView(Render::View::InitInfo&) override { return nullptr; }
+        bool render() override { return true; }
+        uint16_t getWidth() const override { return 800; }
+        uint16_t getHeight() const override { return 400; }
+    } target;
+    TestView wide(&target);
+    Builder::Camera builder(renderer);
+    builder.setFovY(90.0f);
+    builder.setZNear(1.0f);
+    builder.setZFar(20.0f);
+    Render::View::InitInfo info{};
+    info.viewport.extent = {1.0f, 1.0f};
+    info.camera = builder.build();
+    child("wide camera").attachCamera(info.camera);
+    wide.init(info);
+
+    // At depth 5 this box fits a 2:1 viewport, but lies beyond the square view.
+    TestMesh side{Box{{7, -1, -5}, {8, 1, -5}}};
+    child("side").attachMeshInstance(&side, &material);
+    collect(wide);
+    EXPECT_EQ(queue.draws.size(), 1u);
+    wide.getInfo().viewport.extent.width = 0.5f;
+    wide.update();
+    collect(wide);
+    EXPECT_TRUE(queue.draws.empty());
+}
+
+TEST_F(FrustumCulling, VisibilityAndSettingsAreIndependentPerView) {
+    TestView other;
+    attachCamera(other, "second camera");
+    other.getCamera()->getParent()->setPosition({20, 0, 0});
+    TestMesh parts{inside, outside};
+    child("parts").attachMeshInstance(&parts, &material);
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 1u);
+    EXPECT_EQ(queue.draws.front().primitive, &parts.getPrimitiveSets()[0]);
+    collect(other);
+    ASSERT_EQ(queue.draws.size(), 1u);
+    EXPECT_EQ(queue.draws.front().primitive, &parts.getPrimitiveSets()[1]);
+    other.setFrustumCullingEnabled(false);
+    collect(other);
+    EXPECT_EQ(queue.draws.size(), 2u);
+    collect(view);
+    ASSERT_EQ(queue.draws.size(), 1u);
+    EXPECT_EQ(queue.draws.front().primitive, &parts.getPrimitiveSets()[0]);
+}
+
+} // namespace
+} // Graphics
+} // lug

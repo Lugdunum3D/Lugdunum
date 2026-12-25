@@ -127,6 +127,10 @@ public:
      */
     Resource::SharedPtr<Camera::Camera> getCamera() const;
 
+    /// Toggle per-primitive frustum culling for this view only.
+    void setFrustumCullingEnabled(bool enabled);
+    bool isFrustumCullingEnabled() const;
+
     /**
      * @brief      Update the render queue
      */
@@ -143,6 +147,7 @@ protected:
     Scissor _scissor{};
     Math::Vec3f _clearColor{0.0f, 0.0f, 0.0f};
     Resource::SharedPtr<Camera::Camera> _camera{nullptr};
+    bool _frustumCullingEnabled{true};
 };
 
 #include <lug/Graphics/Render/View.inl>

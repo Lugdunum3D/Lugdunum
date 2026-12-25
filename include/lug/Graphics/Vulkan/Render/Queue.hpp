@@ -17,7 +17,7 @@ namespace Render {
 class LUG_GRAPHICS_API Queue final : public ::lug::Graphics::Render::Queue {
 public:
     struct PrimitiveSetInstance {
-        Scene::Node* node;
+        const Scene::Node* node;
         const Render::Mesh::PrimitiveSet* primitiveSet;
         Render::Material* material;
     };
@@ -33,7 +33,9 @@ public:
 
     ~Queue() = default;
 
-    void addMeshInstance(Scene::Node& node, const lug::Graphics::Renderer& renderer) override final;
+    void addPrimitiveSet(const Scene::Node& node, const Mesh::PrimitiveSet& primitiveSet,
+                         const Resource::SharedPtr<lug::Graphics::Render::Material>& material,
+                         const lug::Graphics::Renderer& renderer) override final;
     void addLight(Scene::Node& node) override final;
     void addSkyBox(Resource::SharedPtr<::lug::Graphics::Render::SkyBox> skyBox) override final;
     void clear() override final;

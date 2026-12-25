@@ -42,7 +42,7 @@ void View::update() {
 
 void View::init(View::InitInfo& initInfo) {
     _info = std::move(initInfo);
-    _camera = std::move(_info.camera);
+    attachCamera(std::move(_info.camera));
 
     update();
 }

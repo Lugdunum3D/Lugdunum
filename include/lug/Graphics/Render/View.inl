@@ -40,6 +40,13 @@ inline Resource::SharedPtr<Camera::Camera> View::getCamera() const {
     return _camera;
 }
 
+inline void View::setFrustumCullingEnabled(bool enabled) {
+    _frustumCullingEnabled = enabled;
+}
+
+inline bool View::isFrustumCullingEnabled() const {
+    return _frustumCullingEnabled;
+}
 
 inline float View::Viewport::getRatio() const {
     return extent.width / extent.height;
