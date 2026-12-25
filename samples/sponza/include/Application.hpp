@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BoundsOverlay.hpp"
 #include "RenderStatsOverlay.hpp"
 #include <lug/Core/Application.hpp>
 #include <lug/Core/FreeMovement.hpp>
@@ -23,6 +24,8 @@ private:
     lug::Core::FreeMovement _cameraMover;
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleGui;
+    lug::Core::Input::ActionId _toggleBounds;
+    BoundsOverlay _bounds;
     RenderStatsOverlay _overlay;
     bool _showGui{true};
 };

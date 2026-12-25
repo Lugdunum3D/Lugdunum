@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <string>
 #include <imgui.h>
 #include <lug/Graphics/Builder/Camera.hpp>
 #include <lug/Graphics/Builder/Light.hpp>
@@ -25,10 +26,14 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
 
+    if (argc > 1 && std::string(argv[1]) == "--bounds") {
+        _bounds.toggle();
+    }
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
     _resetCamera = actions.registerAction("Camera.Reset");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
+    _toggleBounds = actions.registerAction("Debug.ToggleBounds");
     if (!actions.loadFromFile("config/sponza.ini")) {
         return false;
     }
@@ -112,6 +117,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     _overlay.record(stats);
 
     const auto& input = getInput();
+    if (input.wasPressed(_toggleBounds)) {
+        _bounds.toggle();
+    }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;
     }
@@ -122,6 +130,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (_showGui) {
         drawOverlay();
     }
+    _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
 
 void Application::drawOverlay() {
@@ -132,13 +141,15 @@ void Application::drawOverlay() {
     if (ImGui::Begin("Lugdunum  /  Sponza", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextDisabled("Vulkan   %.0f x %.0f", size.x, size.y);
         _overlay.draw();
+        _bounds.drawControls();
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextDisabled("Default bindings");
             ImGui::TextUnformatted("Arrows          Move camera\n"
                                    "Space / LShift  Up / down\n"
                                    "C / LAlt        Capture / release\n"
                                    "Home            Reset camera\n"
-                                   "F3              Toggle overlay");
+                                   "F3              Toggle overlay\n"
+                                   "F4              Toggle bounds");
         }
     }
     ImGui::End();
