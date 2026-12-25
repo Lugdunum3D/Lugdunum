@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HelmetMaterials.hpp"
 #include "RenderStatsOverlay.hpp"
 #include <cstddef>
 #include <vector>
@@ -18,6 +19,7 @@ public:
 private:
     bool initScene();
     void updateGrid();
+    void applyMaterials();
     void resetCamera();
     void drawOverlay();
 
@@ -29,6 +31,10 @@ private:
     lug::Graphics::Scene::Node* _camera{nullptr};
     std::vector<lug::Graphics::Scene::Node*> _helmets;
     std::size_t _preset{3}; // Start with a 10 x 10 grid.
+
+    enum class MaterialMode { Shared, Unique };
+    MaterialMode _materialMode{MaterialMode::Unique};
+    HelmetMaterials _materials;
 
     lug::Core::FreeMovement _cameraMover;
     lug::Core::Input::ActionId _smallerGrid;
