@@ -6,6 +6,7 @@
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Resource.hpp>
 #include <lug/Graphics/Render/Material.hpp>
+#include <lug/Math/Geometry/BoundingBox.hpp>
 #include <lug/Math/Vector.hpp>
 
 namespace lug {
@@ -73,6 +74,9 @@ public:
         std::vector<Attribute*> texCoords{};
         std::vector<Attribute*> colors{};
         Attribute* tangent{nullptr};
+
+        /// Mesh-space bounds shared by all instances. Invalid means bounds are unknown.
+        Math::Geometry::BoundingBoxf localBounds;
 
         Resource::SharedPtr<Material> material{nullptr};
 

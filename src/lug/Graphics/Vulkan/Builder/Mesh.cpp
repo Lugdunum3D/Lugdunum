@@ -31,6 +31,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Mesh> build(const ::lug::Graphics::
         lug::Graphics::Render::Mesh::PrimitiveSet targetPrimitiveSet;
 
         targetPrimitiveSet.mode = builderPrimitiveSet.getMode();
+        targetPrimitiveSet.localBounds = builderPrimitiveSet.getLocalBounds();
         targetPrimitiveSet.material = builderPrimitiveSet.getMaterial();
 
         auto& builderAttributes = builderPrimitiveSet.getAttributes();

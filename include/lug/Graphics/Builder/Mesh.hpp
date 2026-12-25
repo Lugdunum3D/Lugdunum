@@ -34,6 +34,10 @@ public:
         void setMode(Render::Mesh::PrimitiveSet::Mode mode);
         void setMaterial(Resource::SharedPtr<Render::Material> material);
 
+        /// Supply known mesh-space bounds before adding positions to skip the vertex scan.
+        void setLocalBounds(const Math::Geometry::BoundingBoxf& bounds);
+        const Math::Geometry::BoundingBoxf& getLocalBounds() const;
+
         // TODO: Non raw mode
 
         // Raw mode
@@ -47,6 +51,7 @@ public:
         Render::Mesh::PrimitiveSet::Mode _mode{Render::Mesh::PrimitiveSet::Mode::Triangles};
         Resource::SharedPtr<Render::Material> _material{nullptr};
 
+        Math::Geometry::BoundingBoxf _localBounds;
         std::vector<Render::Mesh::PrimitiveSet::Attribute> _attributes;
     };
 

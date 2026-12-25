@@ -7,6 +7,8 @@
     #include <lug/Window/Window.hpp>
 #endif
 
+#include <cstring>
+#include <limits>
 #include <gltf2/Exceptions.hpp>
 
 #include <lug/System/Logger/Logger.hpp>
@@ -21,17 +23,56 @@ namespace Graphics {
 
 GltfLoader::GltfLoader(Renderer& renderer): Loader(renderer) {}
 
-static void* getBufferViewData(const gltf2::Asset& asset, const gltf2::Accessor& accessor) {
-    const gltf2::BufferView& bufferView = asset.bufferViews[accessor.bufferView];
-    const gltf2::Buffer& buffer = asset.buffers[bufferView.buffer];
-
-    if (!buffer.data) {
-        LUG_LOG.error("GltfLoader::createMesh Buffer data can't be null");
+// The mesh builder expects one tightly packed buffer per attribute.
+static const char* getBufferViewData(const gltf2::Asset& asset, const gltf2::Accessor& accessor,
+                                     uint32_t elementSize, std::vector<char>& packed) {
+    if (accessor.bufferView < 0 || static_cast<size_t>(accessor.bufferView) >= asset.bufferViews.size()) {
+        LUG_LOG.error("GltfLoader::createMesh Invalid or missing buffer view");
+        return nullptr;
+    }
+    const auto& view = asset.bufferViews[accessor.bufferView];
+    if (view.buffer >= asset.buffers.size() || !accessor.count || !elementSize) {
+        LUG_LOG.error("GltfLoader::createMesh Invalid buffer or empty accessor");
         return nullptr;
     }
 
-    // TODO(nokitoo): handle uri
-    return buffer.data + bufferView.byteOffset + accessor.byteOffset;
+    const auto& buffer = asset.buffers[view.buffer];
+    const uint32_t stride = view.byteStride ? view.byteStride : elementSize;
+    const uint64_t end = uint64_t(accessor.byteOffset) + uint64_t(accessor.count - 1) * stride + elementSize;
+    if (!buffer.data || stride < elementSize || end > view.byteLength ||
+        uint64_t(view.byteOffset) + view.byteLength > buffer.byteLength) {
+        LUG_LOG.error("GltfLoader::createMesh Invalid buffer range or stride");
+        return nullptr;
+    }
+
+    const char* data = buffer.data + view.byteOffset + accessor.byteOffset;
+    if (stride == elementSize) {
+        return data;
+    }
+
+    packed.resize(accessor.count * elementSize);
+    for (uint32_t i = 0; i < accessor.count; ++i) {
+        std::memcpy(packed.data() + i * elementSize, data + i * stride, elementSize);
+    }
+    return packed.data();
+}
+
+static Math::Geometry::BoundingBoxf getPositionBounds(const gltf2::Accessor& accessor) {
+    if (accessor.min.size() != 3 || accessor.max.size() != 3) {
+        return {};
+    }
+
+    Math::Vec3f lower;
+    Math::Vec3f upper;
+    for (uint8_t i = 0; i < 3; ++i) {
+        if (accessor.min[i] < (std::numeric_limits<float>::lowest)() ||
+            accessor.max[i] > (std::numeric_limits<float>::max)()) {
+            return {};
+        }
+        lower(i) = static_cast<float>(accessor.min[i]);
+        upper(i) = static_cast<float>(accessor.max[i]);
+    }
+    return {lower, upper};
 }
 
 static uint32_t getAttributeSize(const gltf2::Accessor& accessor) {
@@ -317,12 +358,16 @@ Resource::SharedPtr<Render::Mesh> GltfLoader::createMesh(Renderer& renderer, con
                 break;
         }
 
-        // Indices
+        // Reuse temporary storage only for interleaved data. addAttributeBuffer copies it.
+        std::vector<char> packed;
         if (gltfPrimitive.indices != -1) {
-            const gltf2::Accessor& accessor = asset.accessors[gltfPrimitive.indices]; // Get the accessor from its index (directly from indices)
-
-            uint32_t componentSize = getAttributeSize(accessor);
-            void* data = getBufferViewData(asset, accessor);
+            if (static_cast<size_t>(gltfPrimitive.indices) >= asset.accessors.size()) {
+                LUG_LOG.error("GltfLoader::createMesh Invalid index accessor");
+                return nullptr;
+            }
+            const auto& accessor = asset.accessors[gltfPrimitive.indices];
+            const uint32_t componentSize = getAttributeSize(accessor);
+            const auto* data = getBufferViewData(asset, accessor, componentSize, packed);
             if (!data) {
                 return nullptr;
             }
@@ -359,19 +404,31 @@ Resource::SharedPtr<Render::Mesh> GltfLoader::createMesh(Renderer& renderer, con
                 continue;
             }
 
-            // TODO(nokitoo): See if we can use COLOR_0 or if we just discard it
-            const gltf2::Accessor& accessor = asset.accessors[attribute.second]; // Get the accessor from its index (second in the pair)
+            if (static_cast<size_t>(attribute.second) >= asset.accessors.size()) {
+                LUG_LOG.error("GltfLoader::createMesh Invalid attribute accessor");
+                return nullptr;
+            }
+            const auto& accessor = asset.accessors[attribute.second];
+            const bool isPosition = type == Render::Mesh::PrimitiveSet::Attribute::Type::Position;
+            if (isPosition) {
+                if (accessor.type != gltf2::Accessor::Type::Vec3 || accessor.componentType != gltf2::Accessor::ComponentType::Float) {
+                    LUG_LOG.error("GltfLoader::createMesh Expected FLOAT VEC3 positions");
+                    return nullptr;
+                }
+                primitiveSet->setLocalBounds(getPositionBounds(accessor));
+            }
 
-            uint32_t componentSize = getAttributeSize(accessor);
-            void* data = getBufferViewData(asset, accessor);
+            const uint32_t elementSize = getAttributeSize(accessor);
+            const auto* data = getBufferViewData(asset, accessor, elementSize, packed);
             if (!data) {
                 return nullptr;
             }
-            if (type == Render::Mesh::PrimitiveSet::Attribute::Type::Position) { // Store positions in case we need to generate the normals later
-                positions.data = data;
+            primitiveSet->addAttributeBuffer(data, elementSize, accessor.count, type);
+            if (isPosition) {
+                // Use the builder's stable copy even when the next attribute reuses packed.
+                positions.data = primitiveSet->getAttributes().back().buffer.data;
                 positions.accessorCount = accessor.count;
             }
-            primitiveSet->addAttributeBuffer(data, componentSize, accessor.count, type);
         }
 
         // Generate flat normals if there is not any
