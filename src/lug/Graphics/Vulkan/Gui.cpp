@@ -121,9 +121,6 @@ bool Gui::init(const std::vector<API::ImageView>& imageViews) {
     commandBuffers.clear(); // clear the array
 
     _texturesDescriptorSetPool = std::make_unique<Render::DescriptorSetPool::GuiTexture>(_renderer);
-    if (!_texturesDescriptorSetPool->init()) {
-        return false;
-    }
 
     return initFrameData() && initPipeline() && initFramebuffers(imageViews);
 }

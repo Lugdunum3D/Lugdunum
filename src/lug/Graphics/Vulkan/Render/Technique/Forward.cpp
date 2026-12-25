@@ -766,37 +766,22 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
 
     if (!_cameraDescriptorSetPool) {
         _cameraDescriptorSetPool = std::make_unique<DescriptorSetPool::Camera>(_renderer);
-        if (!_cameraDescriptorSetPool->init()) {
-            return false;
-        }
     }
 
     if (!_lightDescriptorSetPool) {
         _lightDescriptorSetPool = std::make_unique<DescriptorSetPool::Light>(_renderer);
-        if (!_lightDescriptorSetPool->init()) {
-            return false;
-        }
     }
 
     if (!_materialDescriptorSetPool) {
         _materialDescriptorSetPool = std::make_unique<DescriptorSetPool::Material>(_renderer);
-        if (!_materialDescriptorSetPool->init()) {
-            return false;
-        }
     }
 
     if (!_materialTexturesDescriptorSetPool) {
         _materialTexturesDescriptorSetPool = std::make_unique<DescriptorSetPool::MaterialTextures>(_renderer);
-        if (!_materialTexturesDescriptorSetPool->init()) {
-            return false;
-        }
     }
 
     if (!_skyBoxDescriptorSetPool) {
         _skyBoxDescriptorSetPool = std::make_unique<DescriptorSetPool::SkyBox>(_renderer);
-        if (!_skyBoxDescriptorSetPool->init()) {
-            return false;
-        }
     }
 
     return _bloomPass->init() && initFrameDatas(imageViews);

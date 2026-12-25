@@ -1,6 +1,8 @@
 #pragma once
 
-#include <lug/Graphics/Vulkan/API/DescriptorSet.hpp>
+#include <utility>
+
+#include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -8,16 +10,11 @@ namespace Vulkan {
 namespace Render {
 namespace DescriptorSetPool {
 
-template <size_t maxSets>
-class DescriptorSetPool;
-
 class LUG_GRAPHICS_API DescriptorSet {
-    template <size_t maxSets>
     friend class DescriptorSetPool;
 
 public:
-    DescriptorSet() = default;
-    DescriptorSet(API::DescriptorSet descriptorSet);
+    DescriptorSet(size_t hash, DescriptorSetAllocator::Allocation&& allocation);
 
     DescriptorSet(const DescriptorSet&) = delete;
     DescriptorSet(DescriptorSet&&) = delete;
@@ -30,13 +27,11 @@ public:
     const API::DescriptorSet& getDescriptorSet() const;
 
     size_t getHash() const;
-    void setHash(size_t hash);
 
 private:
-    API::DescriptorSet _descriptorSet;
-
-    size_t _hash{0};
-    uint32_t _referenceCount{0};
+    DescriptorSetAllocator::Allocation _allocation;
+    const size_t _hash;
+    uint32_t _referenceCount{1};
 };
 
 #include <lug/Graphics/Vulkan/Render/DescriptorSetPool/DescriptorSet.inl>

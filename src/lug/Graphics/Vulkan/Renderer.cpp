@@ -66,6 +66,7 @@ void Renderer::destroy() {
     _resourceManager.reset();
     _pipelines.clear();
 
+    _descriptorSetAllocator.destroy();
     _device.destroy();
 
     // Destroy the report callback if necessary
@@ -111,6 +112,7 @@ bool Renderer::finishInit() {
         _resourceManager.reset();
         _pipelines.clear();
 
+        _descriptorSetAllocator.destroy();
         _device.destroy();
     }
 

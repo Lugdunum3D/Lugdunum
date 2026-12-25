@@ -1,13 +1,10 @@
-inline DescriptorSet::DescriptorSet(API::DescriptorSet descriptorSet) : _descriptorSet(std::move(descriptorSet)) {}
+inline DescriptorSet::DescriptorSet(size_t hash, DescriptorSetAllocator::Allocation&& allocation) :
+    _allocation(std::move(allocation)), _hash(hash) {}
 
 inline const API::DescriptorSet& DescriptorSet::getDescriptorSet() const {
-    return _descriptorSet;
+    return _allocation.getDescriptorSet();
 }
 
 inline size_t DescriptorSet::getHash() const {
     return _hash;
-}
-
-inline void DescriptorSet::setHash(size_t hash) {
-    _hash = hash;
 }

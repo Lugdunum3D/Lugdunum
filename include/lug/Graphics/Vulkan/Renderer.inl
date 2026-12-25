@@ -34,6 +34,10 @@ inline const API::Device& Renderer::getDevice() const {
     return _device;
 }
 
+inline Render::DescriptorSetAllocator& Renderer::getDescriptorSetAllocator() {
+    return _descriptorSetAllocator;
+}
+
 inline InstanceInfo& Renderer::getInstanceInfo() {
     return _instanceInfo;
 }

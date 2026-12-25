@@ -3,12 +3,11 @@
 #include <lug/Graphics/Builder/Texture.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
-#include <lug/Graphics/Vulkan/API/Builder/DescriptorPool.hpp>
-#include <lug/Graphics/Vulkan/API/Builder/DescriptorSet.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Fence.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Framebuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Image.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/ImageView.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Math/Constant.hpp>
@@ -32,6 +31,23 @@ SkyBox::~SkyBox() {
 
 void SkyBox::destroy() {
     --_skyBoxCount;
+}
+
+static DescriptorSetAllocator::Allocation createEnvironmentDescriptorSet(
+    Vulkan::Renderer& renderer, const API::GraphicsPipeline& pipeline, const Texture& texture
+) {
+    auto allocation = renderer.getDescriptorSetAllocator().allocate(pipeline.getLayout()->getDescriptorSetLayouts()[0]);
+    if (allocation) {
+        allocation.getDescriptorSet().updateImages(
+            0, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            {{
+                static_cast<VkSampler>(texture.getSampler()),
+                static_cast<VkImageView>(texture.getImageView()),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            }}
+        );
+    }
+    return allocation;
 }
 
 Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createIrradianceMap(lug::Graphics::Renderer& renderer) const {
@@ -90,8 +106,10 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createIrradianceMap(l
     API::DeviceMemory imagesMemory;
     API::Framebuffer framebuffer;
     API::Fence fence;
-    API::DescriptorPool descriptorPool;
-    API::DescriptorSet descriptorSet;
+    auto environmentSet = createEnvironmentDescriptorSet(vkRenderer, irradianceMapPipeline->getPipelineAPI(), *texture);
+    if (!environmentSet) {
+        return nullptr;
+    }
     const API::Queue* graphicsQueue = nullptr;
     VkResult result{VK_SUCCESS};
     {
@@ -117,52 +135,6 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createIrradianceMap(l
         if (!commandBufferBuilder.build(cmdBuffer, &result)) {
             LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::createIrradianceMap: Can't create the command buffer: {}", result);
             return nullptr;
-        }
-
-        // Descriptor pool
-        {
-            API::Builder::DescriptorPool descriptorPoolBuilder(vkRenderer.getDevice());
-
-            descriptorPoolBuilder.setFlags(0);
-
-            descriptorPoolBuilder.setMaxSets(42);
-
-            std::vector<VkDescriptorPoolSize> poolSizes{
-                {
-                    /* poolSize.type            */ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    /* poolSize.descriptorCount */ 42
-                }
-            };
-            descriptorPoolBuilder.setPoolSizes(poolSizes);
-
-            if (!descriptorPoolBuilder.build(descriptorPool, &result)) {
-                LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::createIrradianceMap: Can't create the descriptor pool: {}", result);
-                return nullptr;
-            }
-        }
-
-        // Descriptor set
-        {
-            API::Builder::DescriptorSet descriptorSetBuilder(vkRenderer.getDevice(), descriptorPool);
-            descriptorSetBuilder.setDescriptorSetLayouts({static_cast<VkDescriptorSetLayout>(irradianceMapPipeline->getPipelineAPI().getLayout()->getDescriptorSetLayouts()[0])});
-
-            if (!descriptorSetBuilder.build(descriptorSet, &result)) {
-                LUG_LOG.error("DescriptorSetPool: Can't create descriptor set: {}", result);
-                return nullptr;
-            }
-
-            descriptorSet.updateImages(
-                0,
-                0,
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                {
-                    {
-                        /* sampler       */ static_cast<VkSampler>(texture->getSampler()),
-                        /* imageView     */ static_cast<VkImageView>(texture->getImageView()),
-                        /* imageLayout   */ VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                    }
-                }
-            );
         }
 
         // Fence
@@ -263,7 +235,7 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createIrradianceMap(l
                 /* skyBoxBind.pipelineLayout     */ *irradianceMapPipeline->getPipelineAPI().getLayout(),
                 /* skyBoxBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
                 /* skyBoxBind.firstSet           */ 0,
-                /* skyBoxBind.descriptorSets     */ {&descriptorSet},
+                /* skyBoxBind.descriptorSets     */ {&environmentSet.getDescriptorSet()},
                 /* skyBoxBind.dynamicOffsets     */ {},
             };
 
@@ -477,7 +449,6 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createIrradianceMap(l
     offscreenImage.destroy();
     offscreenImageView.destroy();
     framebuffer.destroy();
-    descriptorPool.destroy();
     fence.destroy();
 
     return vkRenderer.getResourceManager()->add<::lug::Graphics::Render::SkyBox>(std::move(resource));
@@ -541,8 +512,10 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createPrefilteredMap(
     API::DeviceMemory imagesMemory;
     API::Framebuffer framebuffer;
     API::Fence fence;
-    API::DescriptorPool descriptorPool;
-    API::DescriptorSet descriptorSet;
+    auto environmentSet = createEnvironmentDescriptorSet(vkRenderer, prefilteredMapPipeline->getPipelineAPI(), *texture);
+    if (!environmentSet) {
+        return nullptr;
+    }
     const API::Queue* graphicsQueue = nullptr;
     VkResult result{VK_SUCCESS};
     {
@@ -568,52 +541,6 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createPrefilteredMap(
         if (!commandBufferBuilder.build(cmdBuffer, &result)) {
             LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::createPrefilteredMap: Can't create the command buffer: {}", result);
             return nullptr;
-        }
-
-        // Descriptor pool
-        {
-            API::Builder::DescriptorPool descriptorPoolBuilder(vkRenderer.getDevice());
-
-            descriptorPoolBuilder.setFlags(0);
-
-            descriptorPoolBuilder.setMaxSets(42);
-
-            std::vector<VkDescriptorPoolSize> poolSizes{
-                {
-                    /* poolSize.type            */ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                    /* poolSize.descriptorCount */ 42
-                }
-            };
-            descriptorPoolBuilder.setPoolSizes(poolSizes);
-
-            if (!descriptorPoolBuilder.build(descriptorPool, &result)) {
-                LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::createPrefilteredMap: Can't create the descriptor pool: {}", result);
-                return nullptr;
-            }
-        }
-
-        // Descriptor set
-        {
-            API::Builder::DescriptorSet descriptorSetBuilder(vkRenderer.getDevice(), descriptorPool);
-            descriptorSetBuilder.setDescriptorSetLayouts({static_cast<VkDescriptorSetLayout>(prefilteredMapPipeline->getPipelineAPI().getLayout()->getDescriptorSetLayouts()[0])});
-
-            if (!descriptorSetBuilder.build(descriptorSet, &result)) {
-                LUG_LOG.error("DescriptorSetPool: Can't create descriptor set: {}", result);
-                return nullptr;
-            }
-
-            descriptorSet.updateImages(
-                0,
-                0,
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                {
-                    {
-                        /* sampler       */ static_cast<VkSampler>(texture->getSampler()),
-                        /* imageView     */ static_cast<VkImageView>(texture->getImageView()),
-                        /* imageLayout   */ VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                    }
-                }
-            );
         }
 
         // Fence
@@ -714,7 +641,7 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createPrefilteredMap(
                 /* skyBoxBind.pipelineLayout     */ *prefilteredMapPipeline->getPipelineAPI().getLayout(),
                 /* skyBoxBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
                 /* skyBoxBind.firstSet           */ 0,
-                /* skyBoxBind.descriptorSets     */ {&descriptorSet},
+                /* skyBoxBind.descriptorSets     */ {&environmentSet.getDescriptorSet()},
                 /* skyBoxBind.dynamicOffsets     */ {},
             };
 
@@ -949,7 +876,6 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createPrefilteredMap(
     offscreenImage.destroy();
     offscreenImageView.destroy();
     framebuffer.destroy();
-    descriptorPool.destroy();
     fence.destroy();
 
     return vkRenderer.getResourceManager()->add<::lug::Graphics::Render::SkyBox>(std::move(resource));

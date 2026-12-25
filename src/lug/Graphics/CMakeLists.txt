@@ -100,6 +100,7 @@ set(SRC
     ${SRCROOT}/Vulkan/Render/BufferPool/Camera.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Light.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Material.cpp
+    ${SRCROOT}/Vulkan/Render/DescriptorSetAllocator.cpp
     ${SRCROOT}/Vulkan/Render/DescriptorSetPool/BloomSampler.cpp
     ${SRCROOT}/Vulkan/Render/DescriptorSetPool/Camera.cpp
     ${SRCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.cpp
@@ -303,12 +304,12 @@ set(INC
     ${INCROOT}/Vulkan/Render/BufferPool/Material.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.inl
+    ${INCROOT}/Vulkan/Render/DescriptorSetAllocator.hpp
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/BloomSampler.hpp
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/Camera.hpp
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSet.hpp
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSet.inl
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.hpp
-    ${INCROOT}/Vulkan/Render/DescriptorSetPool/DescriptorSetPool.inl
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/GuiTexture.hpp
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/Light.hpp
     ${INCROOT}/Vulkan/Render/DescriptorSetPool/Material.hpp

@@ -10,6 +10,7 @@
 #include <lug/Graphics/Vulkan/API/Device.hpp>
 #include <lug/Graphics/Vulkan/API/Instance.hpp>
 #include <lug/Graphics/Vulkan/API/Loader.hpp>
+#include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
 #include <lug/Graphics/Vulkan/Render/Mesh.hpp>
 #include <lug/Graphics/Vulkan/Render/Pipeline.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -72,6 +73,7 @@ public:
     const API::Instance& getInstance() const;
     API::Device& getDevice();
     const API::Device& getDevice() const;
+    Render::DescriptorSetAllocator& getDescriptorSetAllocator();
 
     InstanceInfo& getInstanceInfo();
     const InstanceInfo& getInstanceInfo() const;
@@ -114,6 +116,7 @@ private:
 
     API::Instance _instance{};
     API::Device _device{};
+    Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
 
     InstanceInfo _instanceInfo{};
     PhysicalDeviceInfo* _physicalDeviceInfo{nullptr};

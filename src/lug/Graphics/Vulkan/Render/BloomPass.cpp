@@ -142,9 +142,6 @@ bool BloomPass::init() {
     }
 
     _texturesDescriptorSetPool = std::make_unique<Render::DescriptorSetPool::BloomSampler>(_renderer);
-    if (!_texturesDescriptorSetPool->init()) {
-        return false;
-    }
 
     return initPipelines();
 }
