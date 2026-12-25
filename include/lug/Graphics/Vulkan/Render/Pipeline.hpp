@@ -354,6 +354,8 @@ public:
         };
     };
 
+    static_assert(static_cast<uint32_t>(::lug::Graphics::Renderer::Antialiasing::MSAA16X) < (1u << 3),
+                  "Model antialiasing must fit in 3 bits");
     static_assert(sizeof(Id) <= 4, "Pipeline::Id should be less or equal to 4 bytes");
 
 public:

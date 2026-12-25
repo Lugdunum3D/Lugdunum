@@ -10,6 +10,10 @@ inline void Material::setAlphaCutoff(float cutoff) {
     _constants.alphaCutoff = cutoff;
 }
 
+inline void Material::setDoubleSided(bool doubleSided) {
+    _doubleSided = doubleSided;
+}
+
 inline void Material::setEmissiveFactor(const Math::Vec3f& factor) {
     _constants.emissive = factor;
 }

@@ -246,6 +246,12 @@ void main() {
     // CALCULATE THE FINAL NORMAL WITH THE NORMAL MAP
     //////////////////////////////////////////////////////////////////////
 
+    #if DOUBLE_SIDED
+    const float faceSign = gl_FrontFacing ? 1.0 : -1.0;
+    #else
+    const float faceSign = 1.0;
+    #endif
+
     #if TEXTURE_NORMAL
     // Get the normal from the texture in tangent space and scale it
     vec3 normalTangentSpace = 2.0 * texture(textureNormal, TEXTURE_NORMAL_UV).rgb - 1.0;
@@ -261,16 +267,17 @@ void main() {
     const vec2 deltaUvX = dFdx(TEXTURE_NORMAL_UV);
     const vec2 deltaUvY = dFdy(TEXTURE_NORMAL_UV);
 
-    const vec3 tangent = normalize(deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
+    // The derivative cross term changes sign on back faces. Keep the tangent frame consistent.
+    const vec3 tangent = faceSign * normalize(deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
     const vec3 bitangent = -normalize(cross(inNormalWorldSpace, tangent));
     # endif
 
     const mat3 tbn = mat3(tangent, bitangent, inNormalWorldSpace);
 
     // Transform the normal from tangent space to world space
-    const vec3 normalWorldSpace = normalize(tbn * normalTangentSpace);
+    const vec3 normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
     #else
-    const vec3 normalWorldSpace = inNormalWorldSpace;
+    const vec3 normalWorldSpace = faceSign * inNormalWorldSpace;
     #endif
 
     #if DISPLAY_MODE == 2

@@ -12,6 +12,10 @@ inline const Material::Constants& Material::getConstants() const {
     return _constants;
 }
 
+inline bool Material::isDoubleSided() const {
+    return _doubleSided;
+}
+
 inline const Material::TextureInfo& Material::getBaseColorTexture() const {
     return _baseColorTexture;
 }

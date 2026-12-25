@@ -73,6 +73,7 @@ public:
     void setPrefilteredMap(const Resource::SharedPtr<SkyBox> prefilteredMap);
 
     const Constants& getConstants() const;
+    bool isDoubleSided() const;
 
     /**
      * @brief      Gets base color texture
@@ -126,6 +127,7 @@ protected:
     TextureInfo _emissiveTexture;
     Resource::SharedPtr<SkyBox> _irradianceMap;
     Resource::SharedPtr<SkyBox> _prefilteredMap;
+    bool _doubleSided{false};
 };
 
 #include <lug/Graphics/Render/Material.inl>

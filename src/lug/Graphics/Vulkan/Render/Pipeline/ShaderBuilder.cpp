@@ -95,6 +95,8 @@ std::vector<uint32_t> Pipeline::ShaderBuilder::buildShaderFromString(std::string
 
         // Material Part
         {
+            options.AddMacroDefinition("DOUBLE_SIDED", materialPart.doubleSided ? "1" : "0");
+
             options.AddMacroDefinition("TEXTURE_COLOR", materialPart.baseColorInfo != 0b11 ? "1" : "0");
             options.AddMacroDefinition("TEXTURE_COLOR_UV", "inUV" + std::to_string(materialPart.baseColorInfo));
 
