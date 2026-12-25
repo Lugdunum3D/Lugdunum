@@ -16,6 +16,8 @@ set(INC
     ${INCROOT}/Export.hpp
     ${INCROOT}/Geometry/BoundingBox.hpp
     ${INCROOT}/Geometry/BoundingBox.inl
+    ${INCROOT}/Geometry/Frustum.hpp
+    ${INCROOT}/Geometry/Frustum.inl
     ${INCROOT}/Geometry/Transform.hpp
     ${INCROOT}/Geometry/Transform.inl
     ${INCROOT}/Geometry/Trigonometry.hpp
