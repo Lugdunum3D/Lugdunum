@@ -17,17 +17,26 @@ void Node::attachLight(Resource::SharedPtr<Render::Light> light) {
 }
 
 void Node::attachMeshInstance(Resource::SharedPtr<Render::Mesh> mesh, Resource::SharedPtr<Render::Material> material) {
+    if (!mesh) {
+        detachMeshInstance();
+        return;
+    }
     _meshInstance.mesh = mesh;
 
     const auto& primitiveSets = mesh->getPrimitiveSets();
     if (material) {
-        _meshInstance.materials.resize(primitiveSets.size(), material);
+        _meshInstance.materials.assign(primitiveSets.size(), material);
     } else {
         _meshInstance.materials.resize(primitiveSets.size());
         for (uint32_t i = 0; i < primitiveSets.size(); ++i) {
             _meshInstance.materials[i] = primitiveSets[i].material;
         }
     }
+}
+
+void Node::detachMeshInstance() {
+    _meshInstance.materials.clear();
+    _meshInstance.mesh = nullptr;
 }
 
 void Node::attachCamera(Resource::SharedPtr<Render::Camera::Camera> camera) {
