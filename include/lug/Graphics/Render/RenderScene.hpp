@@ -30,6 +30,14 @@ public:
         uint32_t triangleCount;
     };
 
+    // The scene's distance filter applies to every light type. Shader data only
+    // stores a range for point and spot lights and no position for ambient ones.
+    struct LightInstance {
+        Math::Vec3f worldPosition;
+        float range;
+        Light::Data data{};
+    };
+
     /// Replace the snapshot and invalidate all previous visibility indices.
     void extract(const Scene::Scene& scene);
 
@@ -37,14 +45,14 @@ public:
     void computeVisibility(const Math::Geometry::Frustumf& frustum, Visibility& output) const;
 
     const std::vector<Primitive>& getPrimitives() const { return _primitives; }
-    const std::vector<Light::Data>& getLights() const { return _lights; }
+    const std::vector<LightInstance>& getLights() const { return _lights; }
     const Resource::SharedPtr<SkyBox>& getSkyBox() const { return _skyBox; }
 
 private:
     void extractNode(const Scene::Node& node);
 
     std::vector<Primitive> _primitives;
-    std::vector<Light::Data> _lights;
+    std::vector<LightInstance> _lights;
     Resource::SharedPtr<SkyBox> _skyBox;
 };
 

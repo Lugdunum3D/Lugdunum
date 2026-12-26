@@ -181,6 +181,7 @@ set(INC
 
     ${INCROOT}/Render/DirtyObject.hpp
     ${INCROOT}/Render/DirtyObject.inl
+    ${INCROOT}/Render/FrameScenes.hpp
     ${INCROOT}/Render/Light.hpp
     ${INCROOT}/Render/Light.inl
     ${INCROOT}/Render/Material.hpp

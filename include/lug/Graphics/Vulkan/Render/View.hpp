@@ -1,6 +1,7 @@
 #pragma once
 
 #include <lug/Graphics/Export.hpp>
+#include <lug/Graphics/Render/FrameScenes.hpp>
 #include <lug/Graphics/Render/View.hpp>
 #include <lug/Graphics/Vulkan/API/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/Render/Queue.hpp>
@@ -36,7 +37,8 @@ public:
                 const API::Queue* presentQueue,
                 const std::vector<API::ImageView>& imageViews);
 
-    bool render(const API::Semaphore& imageReadySemaphore, uint32_t currentImageIndex);
+    bool render(::lug::Graphics::Render::FrameScenes& scenes, const API::Semaphore& imageReadySemaphore,
+                uint32_t currentImageIndex);
     void destroy() override final;
     bool endFrame() override final;
 
@@ -55,6 +57,7 @@ private:
     std::vector<API::Semaphore> _drawCompleteSemaphores;
     const API::Queue* _presentQueue;
 
+    ::lug::Graphics::Render::Visibility _visibility;
     Render::Queue _renderQueue;
 };
 

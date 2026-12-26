@@ -4,7 +4,6 @@
 
 #include <lug/Config.hpp>
 #include <lug/Graphics/Render/Light.hpp>
-#include <lug/Graphics/Scene/Node.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/DescriptorSetLayout.hpp>
@@ -210,14 +209,11 @@ bool Forward::render(
             frameData.renderCmdBuffer.setBlendConstants(blendConstants);
         }
 
-        auto& lights = renderQueue.getLights();
-        for (uint32_t i = 0; i < renderQueue.getLightsCount(); i += 50) {
-            // Get the new (or old) light buffer
-            const BufferPool::SubBuffer* lightBuffer = _pools.lightBuffers.allocate(
-                currentImageIndex,
-                frameData.transferCmdBuffer,
-                {lights.begin() + i, i + 50 > renderQueue.getLightsCount() ? lights.begin() + renderQueue.getLightsCount() : lights.begin() + i + 50}
-            );
+        const auto& lights = renderQueue.getLights();
+        constexpr auto batchSize = BufferPool::LightsPerBatch;
+        for (size_t i = 0; i < lights.size(); i += batchSize) {
+            const auto count = static_cast<uint32_t>((std::min)(size_t(batchSize), lights.size() - i));
+            const auto* lightBuffer = _pools.lightBuffers.allocate(frameData.transferCmdBuffer, lights.data() + i, count);
             lightBuffers.push_back(lightBuffer);
 
             if (!lightBuffer) {
@@ -248,32 +244,28 @@ bool Forward::render(
             }
 
             // After the first batch of lights we need to re-enable the blend
-            if (i == 50) {
+            if (i == batchSize) {
                 const float blendConstants[4] = {1.0f, 1.0f, 1.0f, 1.0f};
                 frameData.renderCmdBuffer.setBlendConstants(blendConstants);
             }
 
-            for (const auto it : renderQueue.getPrimitiveSets()) {
+            for (const auto& it : renderQueue.getPrimitiveSets()) {
                 // Bind pipeline
                 Resource::SharedPtr<Render::Pipeline> pipeline = _renderer.getPipeline(it.first);
                 frameData.renderCmdBuffer.bindPipeline(pipeline->getPipelineAPI());
 
                 // Display primitive set by primitive set
-                for (const auto primitiveSetInstance : it.second) {
-                    auto& node = *primitiveSetInstance.node;
-                    const auto& primitiveSet = *primitiveSetInstance.primitiveSet;
-                    auto& material = *primitiveSetInstance.material;
-
-                    const Math::Mat4x4f pushConstants[] = {
-                        node.getTransform()
-                    };
+                for (const auto& instance : it.second) {
+                    const auto& primitive = *instance.primitive;
+                    const auto& primitiveSet = *primitive.primitiveSet;
+                    auto& material = *instance.material;
 
                     const API::CommandBuffer::CmdPushConstants cmdPushConstants{
                         /* cmdPushConstants.layout      */ static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout()),
                         /* cmdPushConstants.stageFlags  */ VK_SHADER_STAGE_VERTEX_BIT,
                         /* cmdPushConstants.offset      */ 0,
-                        /* cmdPushConstants.size        */ sizeof(pushConstants),
-                        /* cmdPushConstants.values      */ pushConstants
+                        /* cmdPushConstants.size        */ sizeof(primitive.worldTransform),
+                        /* cmdPushConstants.values      */ &primitive.worldTransform
                     };
                     frameData.renderCmdBuffer.pushConstants(cmdPushConstants);
 
@@ -400,7 +392,7 @@ bool Forward::render(
                         };
 
                         frameData.renderCmdBuffer.drawIndexed(cmdDrawIndexed);
-                        stats.triangles += uint64_t(primitiveSet.getTriangleCount()) * cmdDrawIndexed.instanceCount;
+                        stats.triangles += uint64_t(primitive.triangleCount) * cmdDrawIndexed.instanceCount;
                     } else {
                         const API::CommandBuffer::CmdDraw cmdDraw {
                             /* cmdDrawIndexed.vertexCount   */ primitiveSet.position->buffer.elementsCount,
@@ -408,7 +400,7 @@ bool Forward::render(
                         };
 
                         frameData.renderCmdBuffer.draw(cmdDraw);
-                        stats.triangles += uint64_t(primitiveSet.getTriangleCount()) * cmdDraw.instanceCount;
+                        stats.triangles += uint64_t(primitive.triangleCount) * cmdDraw.instanceCount;
                     }
                     ++stats.sceneDrawCalls;
                 }
@@ -418,7 +410,7 @@ bool Forward::render(
 
     // Render skybox
     {
-        Resource::SharedPtr<Render::SkyBox> skyBox = renderQueue.getSkyBox();
+        const auto& skyBox = renderQueue.getSkyBox();
 
         if (skyBox && skyBox->getBackgroundTexture()) {
             Pipeline::Id pipelineId = Pipeline::getSkyboxBaseId();

@@ -164,13 +164,15 @@ bool Window::render() {
     FrameData& frameData = _framesData[_currentImageIndex];
     const API::Semaphore* ready = &frameData.imageReadySemaphore;
 
+    _frameScenes.beginFrame();
     // Each active view consumes the previous signal and passes its own to the next view.
     for (const auto& renderView : _renderViews) {
         auto& view = static_cast<View&>(*renderView);
-        if (!view.getCamera()) {
+        const auto camera = view.getCamera();
+        if (!camera || !camera->getParent()) {
             continue;
         }
-        if (!view.render(*ready, _currentImageIndex)) {
+        if (!view.render(_frameScenes, *ready, _currentImageIndex)) {
             return false;
         }
         ready = &view.getDrawCompleteSemaphore(_currentImageIndex);

@@ -29,8 +29,8 @@ void RenderScene::extractNode(const Scene::Node& node) {
     }
 
     if (const auto* light = node.getLight()) {
-        _lights.emplace_back();
-        light->getData(_lights.back(), node);
+        _lights.push_back({node.getAbsolutePosition(), light->getDistance(), {}});
+        light->getData(_lights.back().data, node);
     }
 }
 

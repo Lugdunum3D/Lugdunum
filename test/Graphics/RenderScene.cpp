@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <lug/Graphics/Builder/Light.hpp>
+#include <lug/Graphics/Render/FrameScenes.hpp>
 #include <lug/Graphics/Render/RenderScene.hpp>
 #include <lug/Math/Geometry/Transform.hpp>
 #include "SceneTest.hpp"
@@ -48,6 +49,44 @@ TEST_F(RenderScene, ExtractsOnlyAttachedInstancesIncludingRootInQueueOrder) {
     EXPECT_EQ(parts[1].worldBounds.getCenter(), (Math::Vec3f{3, 0, -5}));
 }
 
+TEST_F(RenderScene, ViewsOfTheSameSceneReuseOneExtractionUntilTheNextFrame) {
+    root.attachMeshInstance(&mesh, &material);
+    Render::FrameScenes scenes;
+    scenes.beginFrame();
+    const auto& first = scenes.getOrExtract(*scene);
+    ASSERT_EQ(first.getPrimitives().size(), 1u);
+    root.setPosition({20, 0, 0});
+    const auto& second = scenes.getOrExtract(*scene);
+    EXPECT_EQ(&first, &second);
+    EXPECT_EQ(second.getPrimitives()[0].worldBounds.getCenter().x(), 0.f);
+
+    scenes.beginFrame();
+    const auto& next = scenes.getOrExtract(*scene);
+    ASSERT_EQ(next.getPrimitives().size(), 1u);
+    EXPECT_EQ(next.getPrimitives()[0].worldBounds.getCenter().x(), 20.f);
+}
+
+TEST_F(RenderScene, InterleavedViewsKeepIndependentScenesAndCanChangeOrder) {
+    auto other = Builder::Scene(renderer).build();
+    root.attachMeshInstance(&mesh, &material);
+    other->getRoot().attachLight(Builder::Light(renderer).build());
+    Render::FrameScenes scenes;
+    scenes.beginFrame();
+    const auto& first = scenes.getOrExtract(*scene);
+    const auto* primitive = first.getPrimitives().data();
+    const auto& second = scenes.getOrExtract(*other);
+    EXPECT_NE(&first, &second);
+    EXPECT_TRUE(second.getPrimitives().empty());
+    EXPECT_EQ(second.getLights().size(), 1u);
+    EXPECT_EQ(&first, &scenes.getOrExtract(*scene));
+    EXPECT_EQ(first.getPrimitives().data(), primitive);
+    EXPECT_TRUE(first.getLights().empty());
+
+    scenes.beginFrame();
+    EXPECT_TRUE(scenes.getOrExtract(*other).getPrimitives().empty());
+    EXPECT_EQ(scenes.getOrExtract(*scene).getPrimitives().size(), 1u);
+}
+
 TEST_F(RenderScene, CopiesWorldDataUntilTheNextExtraction) {
     root.attachMeshInstance(&mesh);
     snapshot.extract(*scene);
@@ -86,10 +125,10 @@ TEST_F(RenderScene, CapturesWorldLightsWithoutCameraDistanceFilteringAndReplaces
 
     snapshot.extract(*scene);
     ASSERT_EQ(snapshot.getLights().size(), 2u);
-    EXPECT_EQ(snapshot.getLights()[0].position, point.getAbsolutePosition());
-    EXPECT_EQ(snapshot.getLights()[0].distance, 1.f);
-    EXPECT_EQ(snapshot.getLights()[1].type, static_cast<uint32_t>(Render::Light::Type::Directional));
-    EXPECT_NEAR(snapshot.getLights()[1].direction.x(), 1.f, 1e-5f);
+    EXPECT_EQ(snapshot.getLights()[0].data.position, point.getAbsolutePosition());
+    EXPECT_EQ(snapshot.getLights()[0].data.distance, 1.f);
+    EXPECT_EQ(snapshot.getLights()[1].data.type, static_cast<uint32_t>(Render::Light::Type::Directional));
+    EXPECT_NEAR(snapshot.getLights()[1].data.direction.x(), 1.f, 1e-5f);
     EXPECT_EQ(snapshot.getSkyBox().get(), &sky);
 
     point.setParent(nullptr);

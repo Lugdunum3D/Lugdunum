@@ -3,6 +3,7 @@
 #include <memory>
 
 #include <lug/Graphics/Export.hpp>
+#include <lug/Graphics/Render/FrameScenes.hpp>
 #include <lug/Graphics/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/API/CommandPool.hpp>
 #include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
@@ -100,6 +101,7 @@ private:
     const API::QueueFamily* _presentQueueFamily{nullptr};
     uint32_t _currentImageIndex{0};
 
+    ::lug::Graphics::Render::FrameScenes _frameScenes;
     std::vector<FrameData> _framesData;
 
     std::vector<AcquireImageData> _acquireImageDatas;
