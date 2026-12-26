@@ -64,6 +64,75 @@ TEST_F(VulkanQueue, UsesNodeRangeEvenWhenTheShaderDoesNotNeedIt) {
     EXPECT_EQ(queue.getLights()[0].distance, 0.f);
 }
 
+TEST_F(VulkanQueue, RemapsTheShadowOwnerAfterFilteringAndDoesNotSubstituteAnotherSun) {
+    auto add = [&](const char* name, Render::Light::Type type, float distance) {
+        auto light = Builder::Light(renderer).build();
+        light->setType(type);
+        light->setDistance(distance);
+        Render::DirectionalShadowSettings settings;
+        settings.enabled = true;
+        light->setDirectionalShadowSettings(settings);
+        auto& node = *scene->createSceneNode(name);
+        scene->getRoot().attachChild(node);
+        node.attachLight(light);
+        return light;
+    };
+    add("point", Render::Light::Type::Point, 1.f);
+    auto sun = add("sun", Render::Light::Type::Directional, 5.f);
+    add("other", Render::Light::Type::Directional, 0.f);
+    extract();
+    ASSERT_EQ(snapshot.getShadowLight(), &snapshot.getLights()[1]);
+    queue.build(snapshot, visible, {0, 0, 0}, renderer);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 3), 1);
+    queue.build(snapshot, visible, {2, 0, 0}, renderer);
+    ASSERT_EQ(queue.getLights().size(), 2u);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 2), 0);
+    queue.build(snapshot, visible, {8, 0, 0}, renderer);
+    ASSERT_EQ(queue.getLights().size(), 1u);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 1), -1);
+
+    sun->setDirectionalShadowSettings({});
+    extract();
+    ASSERT_EQ(snapshot.getShadowLight(), &snapshot.getLights()[2]);
+    queue.build(snapshot, visible, {0, 0, 0}, renderer);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 3), 2);
+    queue.clear();
+    EXPECT_EQ(queue.getShadowLightIndex(0, 3), -1);
+}
+
+TEST_F(VulkanQueue, OnlyTheOwningBatchHasAShadowLight) {
+    auto lamp = Builder::Light(renderer).build();
+    lamp->setType(Render::Light::Type::Point);
+    lamp->setDistance(0.f);
+    for (int i = 0; i < 51; ++i) {
+        auto& node = *scene->createSceneNode("lamp");
+        scene->getRoot().attachChild(node);
+        node.attachLight(lamp);
+    }
+    auto sun = Builder::Light(renderer).build();
+    sun->setType(Render::Light::Type::Directional);
+    scene->getRoot().attachLight(sun);
+    extract();
+    EXPECT_EQ(snapshot.getShadowLight(), nullptr);
+    queue.build(snapshot, visible, {0, 0, 0}, renderer);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 50), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(50, 2), -1);
+
+    Render::DirectionalShadowSettings settings;
+    settings.enabled = true;
+    sun->setDirectionalShadowSettings(settings);
+    extract();
+    queue.build(snapshot, visible, {0, 0, 0}, renderer);
+    ASSERT_EQ(queue.getLights().size(), 52u);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 50), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(50, 2), 1);
+    EXPECT_EQ(queue.getShadowLightIndex(50, 1), -1);
+
+    scene->getRoot().attachLight(nullptr);
+    extract();
+    EXPECT_EQ(snapshot.getShadowLight(), nullptr);
+}
+
 TEST_F(VulkanQueue, PreservesDrawOrderAfterCullingAndSkippingMissingMaterials) {
     // Only the pipeline identifier is needed to batch these parts on the CPU.
     struct BatchMesh final : Render::Mesh {

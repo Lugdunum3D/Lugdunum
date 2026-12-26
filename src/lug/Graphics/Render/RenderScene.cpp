@@ -9,6 +9,7 @@ namespace Render {
 void RenderScene::extract(const Scene::Scene& scene) {
     _primitives.clear();
     _lights.clear();
+    _shadowLightIndex = static_cast<std::size_t>(-1);
     _skyBox = scene.getSkyBox();
     extractNode(scene.getRoot());
 }
@@ -32,6 +33,9 @@ void RenderScene::extractNode(const Scene::Node& node) {
     if (const auto* light = node.getLight()) {
         _lights.push_back({node.getAbsolutePosition(), light->getDistance(), {}, light->getDirectionalShadowSettings()});
         light->getData(_lights.back().data, node);
+        if (!getShadowLight() && light->getType() == Light::Type::Directional && _lights.back().shadows.enabled) {
+            _shadowLightIndex = _lights.size() - 1;
+        }
     }
 }
 

@@ -60,6 +60,16 @@ layout(std140, set = 1, binding = 0) uniform lightDataBlock {
     uint lightsNb;
 };
 
+layout(std140, set = 1, binding = 1) uniform shadowBlock {
+    mat4 lightViewProjection;
+    int lightIndex;
+    float splitNear;
+    float splitFar;
+    float depthBias;
+} shadow;
+
+layout(set = 1, binding = 2) uniform sampler2DArray shadowMap;
+
 layout(std140, set = 2, binding = 0) uniform materialBlock {
     Material material;
 };
@@ -181,6 +191,26 @@ vec3 Uncharted2Tonemap(vec3 x) {
 //////////////////////////////////////////////////////////////////////////////
 // MAIN BLOCK
 //////////////////////////////////////////////////////////////////////////////
+
+float sunVisibility(vec3 position) {
+    // The stabilized map can extend beyond the camera slice used to collect casters.
+    const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
+    if (cameraDepth < shadow.splitNear || cameraDepth > shadow.splitFar) {
+        return 1.0;
+    }
+
+    const vec4 clip = shadow.lightViewProjection * vec4(position, 1.0);
+    const vec3 ndc = clip.xyz / clip.w;
+    // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
+    const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))) ||
+        ndc.z < 0.0 || ndc.z > 1.0) {
+        return 1.0;
+    }
+
+    const float closest = textureLod(shadowMap, vec3(uv, 0.0), 0.0).r;
+    return ndc.z - shadow.depthBias <= closest ? 1.0 : 0.0;
+}
 
 void main() {
     outSkyboxColor = vec4(0.0);
@@ -420,7 +450,9 @@ void main() {
                     const float intensity = max(0.0, pow(theta, lights[i].falloffExponent));
                     Lo += lightFinalColor * intensity;
                 }
-            } else { // Direction / Point Light
+            } else if (i == shadow.lightIndex) {
+                Lo += lightFinalColor * sunVisibility(inPositionWorldSpace);
+            } else {
                 Lo += lightFinalColor;
             }
         }

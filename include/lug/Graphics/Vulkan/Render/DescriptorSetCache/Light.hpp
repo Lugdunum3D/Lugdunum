@@ -21,7 +21,8 @@ public:
 
     ~Light() = default;
 
-    const DescriptorSet* allocate(const BufferPool::SubBuffer& subBuffer);
+    const DescriptorSet* allocate(const BufferPool::SubBuffer& lights, const BufferPool::SubBuffer& shadows,
+                                  const VkDescriptorImageInfo& depth);
 };
 
 } // DescriptorSetCache

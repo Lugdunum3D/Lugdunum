@@ -117,7 +117,8 @@ bool Application::initScene() {
     auto ambient = lightBuilder.build();
     lightBuilder.setType(Render::Light::Type::Directional);
     lightBuilder.setColor({2.8f, 2.45f, 2.1f, 1.0f});
-    lightBuilder.setDirection({-0.45f, -1.0f, 0.55f});
+    // Let sunlight reach the atrium floor during the walkthrough. Preserve the benchmark light volume.
+    lightBuilder.setDirection({-0.45f, -1.0f, _benchmark ? 0.55f : 0.12f});
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
     lightBuilder.setDirectionalShadowSettings(shadows);
