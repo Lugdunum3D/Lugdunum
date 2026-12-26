@@ -27,6 +27,7 @@ public:
         std::vector<Resource::SharedPtr<Render::Material>> materials;
         /// One world-space box per primitive set, in mesh order. Invalid means unknown.
         std::vector<Math::Geometry::BoundingBoxf> worldBounds;
+        bool castShadows{true};
     };
 
 public:
@@ -50,6 +51,8 @@ public:
     void attachLight(Resource::SharedPtr<Render::Light> light);
     void attachMeshInstance(Resource::SharedPtr<Render::Mesh> mesh, Resource::SharedPtr<Render::Material> material = nullptr);
     void detachMeshInstance();
+    /// Applies to all primitive sets on this node. Detaching resets the flag to true.
+    void setCastShadows(bool enabled);
     void attachCamera(Resource::SharedPtr<Render::Camera::Camera> camera);
 
     Render::Light* getLight();

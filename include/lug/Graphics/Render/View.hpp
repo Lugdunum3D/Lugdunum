@@ -141,7 +141,7 @@ public:
     /// Maps the frozen clip volume back to world space when isFrustumFrozen().
     const Math::Mat4x4f& getFrozenInverseViewProjection() const;
 
-    /// Receiver volume prepared for the last rendered frame. Invalid without an enabled sun.
+    /// Light volume and caster indices for the last rendered snapshot. Invalid without an enabled sun.
     const ShadowCascade& getShadowCascade() const { return _shadowCascade; }
 
     /**

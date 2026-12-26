@@ -24,7 +24,8 @@ void RenderScene::extractNode(const Scene::Node& node) {
         const auto& parts = instance->mesh->getPrimitiveSets();
         for (std::size_t i = 0; i < parts.size(); ++i) {
             const auto& material = instance->materials[i] ? instance->materials[i] : parts[i].material;
-            _primitives.push_back({&parts[i], material, transform, instance->worldBounds[i], parts[i].getTriangleCount()});
+            _primitives.push_back({&parts[i], material, transform, instance->worldBounds[i],
+                                   parts[i].getTriangleCount(), instance->castShadows});
         }
     }
 

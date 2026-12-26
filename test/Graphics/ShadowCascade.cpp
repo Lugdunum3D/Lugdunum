@@ -221,6 +221,7 @@ TEST_F(DirectionalShadows, CameraAndSunCanQueryTheSameSnapshotIndependently) {
     EXPECT_EQ(camera.primitiveIndices, (std::vector<std::size_t>{0, 3}));
     EXPECT_EQ(light.primitiveIndices, (std::vector<std::size_t>{0, 1, 3}));
     EXPECT_EQ(light.stats.invalidBounds, 1u);
+    EXPECT_EQ(view.getShadowCascade().casters.primitiveIndices, light.primitiveIndices);
     EXPECT_EQ(camera.stats.culledPrimitiveSets, 2u);
 }
 
@@ -281,6 +282,194 @@ TEST_F(DirectionalShadows, ClampsToTheCameraAndRejectsUnsupportedSettings) {
     sun->setDirectionalShadowSettings(settings);
     prepare();
     EXPECT_FALSE(view.getShadowCascade().isValid());
+}
+
+TEST_F(DirectionalShadows, CastShadowsIsCapturedPerInstanceForEveryPrimitive) {
+    using Box = Geometry::BoundingBoxf;
+    TestMesh shared{Box{{-1, -1, -6}, {0, 1, -5}}, Box{{0, -1, -6}, {1, 1, -5}}};
+    auto& root = scene->getRoot();
+    auto& child = *scene->createSceneNode("other instance");
+    root.attachChild(child);
+    root.attachMeshInstance(&shared);
+    child.attachMeshInstance(&shared);
+    ASSERT_TRUE(root.getMeshInstance()->castShadows);
+    child.setCastShadows(false);
+    child.attachMeshInstance(&shared);
+    snapshot.extract(*scene);
+    child.setCastShadows(true);
+    root.setCastShadows(false);
+    view.updateShadowCascade(snapshot);
+
+    const auto& parts = snapshot.getPrimitives();
+    ASSERT_EQ(parts.size(), 4u);
+    EXPECT_EQ(parts[0].primitiveSet, parts[2].primitiveSet);
+    EXPECT_FALSE(parts[0].castShadows);
+    EXPECT_FALSE(parts[1].castShadows);
+    EXPECT_TRUE(parts[2].castShadows);
+    EXPECT_TRUE(parts[3].castShadows);
+    const auto& casters = view.getShadowCascade().casters;
+    EXPECT_EQ(casters.primitiveIndices, (std::vector<std::size_t>{2, 3}));
+    EXPECT_EQ(casters.stats.candidatePrimitiveSets, 2u);
+    Render::Visibility camera;
+    snapshot.computeVisibility(view.getCullingFrustum(), camera);
+    EXPECT_EQ(camera.primitiveIndices, (std::vector<std::size_t>{0, 1, 2, 3}));
+
+    prepare();
+    EXPECT_EQ(casters.primitiveIndices, (std::vector<std::size_t>{0, 1}));
+    root.detachMeshInstance();
+    root.attachMeshInstance(&shared);
+    EXPECT_TRUE(root.getMeshInstance()->castShadows);
+}
+
+TEST_F(DirectionalShadows, ExtendsOnlyDepthForUpstreamCastersOutsideTheCamera) {
+    using Box = Geometry::BoundingBoxf;
+    const auto projection = Geometry::ortho(-2.f, 2.f, -2.f, 2.f, 1.f, 10.f);
+    auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, {0, 0, -1});
+    ASSERT_TRUE(cascade.isValid());
+    const auto original = cascade.projection * cascade.view;
+    TestMesh parts{Box{{-1, -1, 18}, {1, 1, 20}},       // Behind the camera, upstream of the receivers.
+                   Box{{3, 0, 70}, {4, 1, 80}},         // Lateral X miss.
+                   Box{{0, -4, 70}, {1, -3, 80}},       // Lateral Y miss.
+                   Box{{-1, -1, -14}, {1, 1, -11}},     // Entirely downstream.
+                   Box{{2, 0, -13}, {12, 1, -10}},      // Touches the X and far boundaries.
+                   Box{{-1, -1, -6}, {1, 1, -4}}};      // Inside the slice.
+    parts.setVertexCount(0, 12);
+    parts.setVertexCount(1, 6);
+    parts.setVertexCount(3, 9);
+    scene->getRoot().attachMeshInstance(&parts);
+    snapshot.extract(*scene);
+    const auto& upstream = snapshot.getPrimitives()[0].worldBounds;
+    EXPECT_FALSE(cascade.frustum.intersects(upstream));
+    cascade.selectCasters(snapshot);
+
+    ASSERT_TRUE(cascade.isValid());
+    EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0, 4, 5}));
+    EXPECT_EQ(cascade.casters.stats.candidatePrimitiveSets, 6u);
+    EXPECT_EQ(cascade.casters.stats.culledPrimitiveSets, 3u);
+    EXPECT_EQ(cascade.casters.stats.candidateTriangles, 9u);
+    EXPECT_EQ(cascade.casters.stats.culledTriangles, 5u);
+    EXPECT_EQ(cascade.casters.stats.invalidBounds, 0u);
+    EXPECT_TRUE(cascade.frustum.intersects(upstream));
+    EXPECT_FALSE(cascade.frustum.intersects(snapshot.getPrimitives()[3].worldBounds));
+    EXPECT_TRUE(cascade.casterBounds.contains(cascade.view * Vec3f{1, 1, 20}));
+    EXPECT_FLOAT_EQ(cascade.casterBounds.getMax().x(), 12.f);
+    EXPECT_NEAR(cascade.casterBounds.getMax().z(), 21.f, 1e-4f);
+    const auto extended = cascade.projection * cascade.view;
+    for (uint8_t col = 0; col < 4; ++col) {
+        EXPECT_FLOAT_EQ(original(0, col), extended(0, col));
+        EXPECT_FLOAT_EQ(original(1, col), extended(1, col));
+    }
+    const auto nearDepth = (extended * Vec4f{0, 0, 20, 1}).z();
+    EXPECT_GE(nearDepth, 0.f);
+    EXPECT_NEAR(nearDepth, 0.f, 1e-5f);
+    EXPECT_NEAR((extended * Vec4f{0, 0, -10, 1}).z(), 1.f, 1e-5f);
+}
+
+TEST_F(DirectionalShadows, SelectsUpstreamForVerticalHorizontalAndObliqueRays) {
+    using Box = Geometry::BoundingBoxf;
+    const auto projection = Geometry::ortho(-2.f, 2.f, -2.f, 2.f, 1.f, 10.f);
+    const Vec3f center{0, 0, -5};
+    for (const Vec3f& ray : {Vec3f{0, -1, 0}, Vec3f{1, 0, 0}, Vec3f{-0.45f, -1, 0.55f}}) {
+        const Vec3f before = center - ray * 30.f;
+        const Vec3f after = center + ray * 30.f;
+        TestMesh parts{Box{before, before}, Box{after, after}};
+        scene->getRoot().attachMeshInstance(&parts);
+        snapshot.extract(*scene);
+        auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, ray);
+        ASSERT_TRUE(cascade.isValid());
+        EXPECT_FALSE(cascade.frustum.intersects({before, before}));
+        cascade.selectCasters(snapshot);
+        EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0}));
+        EXPECT_TRUE(cascade.frustum.intersects({before, before}));
+        EXPECT_FALSE(cascade.frustum.intersects({after, after}));
+        scene->getRoot().detachMeshInstance();
+    }
+}
+
+TEST_F(DirectionalShadows, RecomputesDepthWhenACasterMovesAndClearsDisabledCascades) {
+    auto& object = *scene->createSceneNode("moving caster");
+    scene->getRoot().attachChild(object);
+    sun->setDirection({0, 0, -1});
+    prepare();
+    const auto& cascade = view.getShadowCascade();
+    ASSERT_TRUE(cascade.isValid());
+    const auto initial = cascade.projection;
+    EXPECT_TRUE(cascade.casters.primitiveIndices.empty());
+    EXPECT_FALSE(cascade.casterBounds.isValid());
+
+    TestMesh mesh{Geometry::BoundingBoxf{{-1, -1, -1}, {1, 1, 1}}};
+    object.attachMeshInstance(&mesh);
+    object.setPosition({0, 0, 55});
+    prepare();
+    EXPECT_NE(initial, cascade.projection);
+    EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0}));
+    EXPECT_TRUE(cascade.casterBounds.isValid());
+    const auto* storage = cascade.casters.primitiveIndices.data();
+
+    object.setPosition({80, 0, 55});
+    prepare();
+    EXPECT_TRUE(cascade.casters.primitiveIndices.empty());
+    EXPECT_FALSE(cascade.casterBounds.isValid());
+    EXPECT_EQ(initial, cascade.projection);
+    object.setPosition({0, 0, -5});
+    prepare();
+    EXPECT_EQ(initial, cascade.projection);
+    ASSERT_EQ(cascade.casters.primitiveIndices.size(), 1u);
+    EXPECT_EQ(storage, cascade.casters.primitiveIndices.data());
+
+    settings.enabled = false;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_FALSE(cascade.isValid());
+    EXPECT_TRUE(cascade.casters.primitiveIndices.empty());
+    EXPECT_EQ(cascade.casters.stats.candidatePrimitiveSets, 0u);
+    EXPECT_FALSE(cascade.casterBounds.isValid());
+}
+
+TEST_F(DirectionalShadows, KeepsUnknownBoundsWithFiniteFallbackAndResetsRepeatedQueries) {
+    const auto projection = Geometry::ortho(-2.f, 2.f, -2.f, 2.f, 1.f, 10.f);
+    auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, {0, 0, -1});
+    const auto initial = cascade.projection;
+    TestMesh unknown{Geometry::BoundingBoxf{}};
+    scene->getRoot().attachMeshInstance(&unknown);
+    snapshot.extract(*scene);
+    cascade.selectCasters(snapshot);
+    ASSERT_TRUE(cascade.isValid());
+    EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0}));
+    EXPECT_EQ(cascade.casters.stats.invalidBounds, 1u);
+    EXPECT_FALSE(cascade.casterBounds.isValid());
+    EXPECT_NEAR(-1.f / cascade.projection(2, 2), 19.f, 1e-4f);
+
+    scene->getRoot().setCastShadows(false);
+    snapshot.extract(*scene);
+    cascade.selectCasters(snapshot);
+    EXPECT_TRUE(cascade.casters.primitiveIndices.empty());
+    EXPECT_EQ(cascade.casters.stats.invalidBounds, 0u);
+    EXPECT_EQ(cascade.casters.stats.candidatePrimitiveSets, 0u);
+    EXPECT_EQ(initial, cascade.projection);
+}
+
+TEST_F(DirectionalShadows, FrozenCameraCullingDoesNotFreezeTheCasterList) {
+    TestMesh mesh{Geometry::BoundingBoxf{{-1, -1, -6}, {1, 1, -4}}};
+    scene->getRoot().attachMeshInstance(&mesh);
+    sun->setDirection({0, 0, -1});
+    prepare();
+    const auto& casters = view.getShadowCascade().casters;
+    ASSERT_EQ(casters.primitiveIndices.size(), 1u);
+    view.setFrustumFrozen(true);
+    view.getCamera()->getParent()->setPosition({100, 0, 0});
+    prepare();
+    Render::Visibility camera;
+    snapshot.computeVisibility(view.getCullingFrustum(), camera);
+    ASSERT_EQ(camera.primitiveIndices.size(), 1u);
+    EXPECT_TRUE(casters.primitiveIndices.empty());
+
+    view.setFrustumCullingEnabled(false);
+    prepare();
+    EXPECT_TRUE(casters.primitiveIndices.empty());
+    view.getCamera()->getParent()->setPosition({0, 0, 0});
+    prepare();
+    EXPECT_EQ(casters.primitiveIndices, (std::vector<std::size_t>{0}));
 }
 
 } // namespace

@@ -1,6 +1,7 @@
 #include <lug/Graphics/Render/View.hpp>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <lug/Graphics/Render/RenderScene.hpp>
 #include <lug/Graphics/Render/Target.hpp>
 #include <lug/Graphics/Scene/Node.hpp>
@@ -36,9 +37,13 @@ void View::updateShadowCascade(const RenderScene& scene) {
                 !std::isfinite(settings.maxDistance) || !std::isfinite(farPlane)) {
                 break;
             }
-            _shadowCascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
-                                                _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
-                                                light.data.direction);
+            auto cascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
+                                              _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
+                                              light.data.direction);
+            // Reuse the per-view index buffer across frames.
+            cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
+            cascade.selectCasters(scene);
+            _shadowCascade = std::move(cascade);
             return;
         }
     }

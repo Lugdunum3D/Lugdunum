@@ -1,11 +1,15 @@
 #pragma once
 
 #include <lug/Graphics/Export.hpp>
+#include <lug/Graphics/Render/Visibility.hpp>
+#include <lug/Math/Geometry/BoundingBox.hpp>
 #include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
 namespace Graphics {
 namespace Render {
+
+class RenderScene;
 
 /// Orthographic light volume covering one slice of the camera frustum.
 /// The split distances are positive depths along the camera's forward axis.
@@ -16,11 +20,22 @@ struct LUG_GRAPHICS_API ShadowCascade {
     float splitNear{0.0f};
     float splitFar{0.0f};
 
+    // Both boxes use the same light view. Only the receiver box determines the XY footprint.
+    Math::Geometry::BoundingBoxf receiverBounds;
+    Math::Geometry::BoundingBoxf casterBounds; // Union of selected, known bounds only.
+    Visibility casters; // Candidates count only primitives with castShadows enabled.
+
     bool isValid() const { return frustum.isValid(); }
 
     /// The world-space direction follows the light rays. Invalid input returns an empty cascade.
     static ShadowCascade fit(const Math::Mat4x4f& cameraToWorld, const Math::Mat4x4f& cameraProjection,
                              float splitNear, float splitFar, const Math::Vec3f& lightDirection);
+
+    /// Query the full snapshot and refit the depth range from scratch, even on repeated calls.
+    void selectCasters(const RenderScene& scene);
+
+private:
+    void updateProjection(float extension);
 };
 
 } // Render

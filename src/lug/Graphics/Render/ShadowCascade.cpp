@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <lug/Graphics/Render/RenderScene.hpp>
 #include <lug/Math/Geometry/Transform.hpp>
 
 namespace lug {
@@ -66,16 +67,77 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
     const float margin = 16.f * std::numeric_limits<float>::epsilon() *
                          (std::max)({1.f, lo.length(), hi.length()});
     result.view(2, 3) = -hi.z() - margin;
-    result.projection = Math::Geometry::ortho(lo.x() - margin, hi.x() + margin,
-                                              lo.y() - margin, hi.y() + margin,
-                                              0.f, hi.z() - lo.z() + 2.f * margin);
-    result.frustum = Math::Geometry::Frustumf::fromViewProjection(result.projection * result.view);
+    result.receiverBounds = {{lo.x() - margin, lo.y() - margin, -(hi.z() - lo.z() + 2.f * margin)},
+                             {hi.x() + margin, hi.y() + margin, 0.f}};
+    result.updateProjection(0.f);
     if (!result.isValid()) {
         return {};
     }
     result.splitNear = splitNear;
     result.splitFar = splitFar;
     return result;
+}
+
+void ShadowCascade::selectCasters(const RenderScene& scene) {
+    casterBounds = {};
+    auto& indices = casters.primitiveIndices;
+    auto& stats = casters.stats;
+    indices.clear();
+    stats = {};
+    if (!isValid()) {
+        return;
+    }
+
+    const auto& lo = receiverBounds.getMin();
+    const auto& hi = receiverBounds.getMax();
+    const auto& primitives = scene.getPrimitives();
+    indices.reserve(primitives.size());
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        const auto& primitive = primitives[i];
+        if (!primitive.castShadows) {
+            continue;
+        }
+        ++stats.candidatePrimitiveSets;
+        stats.candidateTriangles += primitive.triangleCount;
+
+        const auto box = primitive.worldBounds.transformed(view);
+        if (!box.isValid()) {
+            ++stats.invalidBounds;
+            indices.push_back(i);
+            continue;
+        }
+
+        // Rays travel along -Z. A caster can lie arbitrarily far towards the sun (+Z).
+        // Reject only lateral misses and boxes entirely downstream of every receiver.
+        const auto& minPoint = box.getMin();
+        const auto& maxPoint = box.getMax();
+        if (maxPoint.x() < lo.x() || minPoint.x() > hi.x() ||
+            maxPoint.y() < lo.y() || minPoint.y() > hi.y() || maxPoint.z() < lo.z()) {
+            ++stats.culledPrimitiveSets;
+            stats.culledTriangles += primitive.triangleCount;
+            continue;
+        }
+        casterBounds.merge(box);
+        indices.push_back(i);
+    }
+
+    // Unknown bounds stay in the list. Allow one extra shadow distance upstream for them.
+    float extension = stats.invalidBounds ? splitFar : 0.f;
+    if (casterBounds.isValid()) {
+        extension = (std::max)(extension, casterBounds.getMax().z());
+    }
+    if (extension > 0.f) {
+        extension += 16.f * std::numeric_limits<float>::epsilon() * (std::max)(1.f, extension);
+    }
+    updateProjection(extension);
+}
+
+void ShadowCascade::updateProjection(float extension) {
+    const auto& lo = receiverBounds.getMin();
+    const auto& hi = receiverBounds.getMax();
+    // Move only the orthographic near plane. Keep the receiver far plane and light view fixed.
+    projection = Math::Geometry::ortho(lo.x(), hi.x(), lo.y(), hi.y(), -extension, -lo.z());
+    frustum = Math::Geometry::Frustumf::fromViewProjection(projection * view);
 }
 
 } // Render

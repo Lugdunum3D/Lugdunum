@@ -28,6 +28,7 @@ public:
         Math::Mat4x4f worldTransform;
         Math::Geometry::BoundingBoxf worldBounds;
         uint32_t triangleCount;
+        bool castShadows{true};
     };
 
     // The scene's distance filter applies to every light type. Shader data only

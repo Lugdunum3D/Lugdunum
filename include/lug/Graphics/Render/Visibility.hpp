@@ -8,7 +8,7 @@ namespace lug {
 namespace Graphics {
 namespace Render {
 
-/// One frustum query. Indices refer to the current extraction, in scene order.
+/// One visibility query. Indices refer to the current extraction, in scene order.
 /// Visibility precedes material filtering and queue construction.
 struct Visibility {
     std::vector<std::size_t> primitiveIndices;
