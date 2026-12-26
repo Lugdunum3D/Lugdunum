@@ -187,7 +187,7 @@ function(lug_compile_sample_shaders)
     foreach(shader IN ITEMS
         gui.frag gui.vert skybox.vert skybox.frag filtercube.vert
         irradiance.frag prefiltered.frag genbrdflut.vert genbrdflut.frag
-        fullscreen-quad.vert hdr.frag blur.frag blur-blend.frag
+        fullscreen-quad.vert hdr.frag blur.frag blur-blend.frag shadow-depth.vert
     )
         set(input "${PROJECT_SOURCE_DIR}/resources/shaders/${shader}")
         set(output "${shader_dir}/${shader}.spv")

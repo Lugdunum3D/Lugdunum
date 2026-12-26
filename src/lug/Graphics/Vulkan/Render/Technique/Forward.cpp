@@ -64,12 +64,13 @@ bool Forward::updateShadowMap(uint32_t resolution) {
     // Keep rendering without shadows on failure. Retry when the setting changes.
     _requestedShadowResolution = resolution;
     if (resolution) {
-        _shadowMapPass = ShadowMapPass::create(_renderer.getDevice(), resolution, _framesData.size());
+        _shadowMapPass = ShadowMapPass::create(_renderer, resolution, _framesData.size());
     }
     return true;
 }
 
 bool Forward::render(
+    const ::lug::Graphics::Render::RenderScene& scene,
     const Render::Queue& renderQueue,
     const API::Semaphore& imageReadySemaphore,
     const API::Semaphore& drawCompleteSemaphore,
@@ -120,6 +121,11 @@ bool Forward::render(
 
     if (!frameData.renderCmdBuffer.reset() || !frameData.renderCmdBuffer.begin()) {
         return false;
+    }
+
+    if (_shadowMapPass) {
+        stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene,
+                                                       _renderView.getShadowCascade());
     }
 
     auto basePipelineId = Pipeline::getModelBaseId();

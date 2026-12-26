@@ -614,8 +614,8 @@ bool Renderer::endFrame() {
     }
 
     _currentFrameStats.frameNumber = _renderStats.frame.frameNumber + 1;
-    _currentFrameStats.drawCalls = _currentFrameStats.sceneDrawCalls + _currentFrameStats.skyBoxDrawCalls
-        + _currentFrameStats.postProcessDrawCalls + _currentFrameStats.guiDrawCalls;
+    _currentFrameStats.drawCalls = _currentFrameStats.sceneDrawCalls + _currentFrameStats.shadowDrawCalls
+        + _currentFrameStats.skyBoxDrawCalls + _currentFrameStats.postProcessDrawCalls + _currentFrameStats.guiDrawCalls;
     _renderStats.frame = _currentFrameStats;
     _renderStats.resources = _descriptorSetAllocator.getStats();
     return true;

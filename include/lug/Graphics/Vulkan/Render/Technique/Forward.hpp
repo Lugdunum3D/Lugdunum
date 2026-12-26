@@ -114,6 +114,7 @@ public:
     ~Forward();
 
     bool render(
+        const ::lug::Graphics::Render::RenderScene& scene,
         const Render::Queue& renderQueue,
         const API::Semaphore& imageReadySemaphore,
         const API::Semaphore& drawCompleteSemaphore,

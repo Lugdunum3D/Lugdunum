@@ -140,6 +140,9 @@ void RenderStatsOverlay::draw(lug::Graphics::Render::View& view) const {
         counter("Draw calls", frame.drawCalls);
         ImGui::Indent();
         counter("Scene", frame.sceneDrawCalls);
+        if (frame.shadowDrawCalls) {
+            counter("Shadows", frame.shadowDrawCalls);
+        }
         counter("Skybox", frame.skyBoxDrawCalls);
         counter("Post-processing", frame.postProcessDrawCalls);
         counter("ImGui", frame.guiDrawCalls);
