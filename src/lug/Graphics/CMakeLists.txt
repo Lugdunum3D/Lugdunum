@@ -28,6 +28,7 @@ set(SRC
     ${SRCROOT}/Render/Material.cpp
     ${SRCROOT}/Render/Mesh.cpp
     ${SRCROOT}/Render/Queue.cpp
+    ${SRCROOT}/Render/RenderScene.cpp
     ${SRCROOT}/Render/SkyBox.cpp
     ${SRCROOT}/Render/Texture.cpp
     ${SRCROOT}/Render/View.cpp
@@ -187,6 +188,7 @@ set(INC
     ${INCROOT}/Render/Mesh.hpp
     ${INCROOT}/Render/Mesh.inl
     ${INCROOT}/Render/Queue.hpp
+    ${INCROOT}/Render/RenderScene.hpp
     ${INCROOT}/Render/SkyBox.hpp
     ${INCROOT}/Render/SkyBox.inl
     ${INCROOT}/Render/Target.hpp
@@ -195,6 +197,7 @@ set(INC
     ${INCROOT}/Render/Texture.hpp
     ${INCROOT}/Render/View.hpp
     ${INCROOT}/Render/View.inl
+    ${INCROOT}/Render/Visibility.hpp
     ${INCROOT}/Render/Window.hpp
 
     ${INCROOT}/Renderer.hpp

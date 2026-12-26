@@ -176,7 +176,7 @@ public:
      * @param      lightData  The light data
      * @param      node       The node
      */
-    void getData(Light::Data& lightData, Scene::Node& node);
+    void getData(Light::Data& lightData, const Scene::Node& node) const;
 
 private:
     /**

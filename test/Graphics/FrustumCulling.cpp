@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <lug/Graphics/Builder/Camera.hpp>
 #include <lug/Graphics/Builder/Light.hpp>
+#include <lug/Graphics/Render/RenderScene.hpp>
 #include <lug/Graphics/Render/Target.hpp>
 #include "SceneTest.hpp"
 
@@ -302,6 +303,67 @@ TEST_F(FrustumCulling, DisablingOrReplacingTheCameraReleasesTheFrozenVolume) {
     view.attachCamera(nullptr);
     EXPECT_FALSE(view.isFrustumFrozen());
     EXPECT_FALSE(view.getCullingFrustum().isValid());
+}
+
+TEST_F(FrustumCulling, ExtractedVisibilityMatchesQueueOrderMaterialsAndCounters) {
+    TestMesh parts{outside, inside, inside, Box{}};
+    parts.setVertexCount(0, 9);
+    parts.setVertexCount(1, 6);
+    parts.setVertexCount(2, 3);
+    Render::Material other{"override"};
+    child("parts").attachMeshInstance(&parts);
+    // Material 1 falls back to the mesh, material 2 stays missing.
+    parts.setMaterial(1, material);
+    parts.setMaterial(3, material);
+    child("instance").attachMeshInstance(&mesh, &other);
+    Render::RenderScene snapshot;
+    snapshot.extract(*scene);
+    Render::Visibility visible;
+    for (bool enabled : {true, false}) {
+        view.setFrustumCullingEnabled(enabled);
+        const auto expected = collect(view);
+        snapshot.computeVisibility(view.getCullingFrustum(), visible);
+        EXPECT_EQ(visible.stats.candidatePrimitiveSets, expected.candidatePrimitiveSets);
+        EXPECT_EQ(visible.stats.culledPrimitiveSets, expected.culledPrimitiveSets);
+        EXPECT_EQ(visible.stats.candidateTriangles, expected.candidateTriangles);
+        EXPECT_EQ(visible.stats.culledTriangles, expected.culledTriangles);
+        EXPECT_EQ(visible.stats.invalidBounds, expected.invalidBounds);
+        EXPECT_EQ(visible.primitiveIndices.size(), expected.candidatePrimitiveSets - expected.culledPrimitiveSets);
+
+        std::size_t draw = 0;
+        for (auto index : visible.primitiveIndices) {
+            ASSERT_LT(index, snapshot.getPrimitives().size());
+            const auto& part = snapshot.getPrimitives()[index];
+            if (part.material) {
+                ASSERT_LT(draw, queue.draws.size());
+                EXPECT_EQ(part.primitiveSet, queue.draws[draw].primitive);
+                EXPECT_EQ(part.material.get(), queue.draws[draw].material);
+                EXPECT_EQ(part.worldTransform, queue.draws[draw].node->getTransform());
+                ++draw;
+            }
+        }
+        EXPECT_EQ(draw, queue.draws.size());
+    }
+}
+
+TEST_F(FrustumCulling, FrozenQueryUsesFreshObjectBoundsAcrossExtractions) {
+    auto& object = child("moving");
+    object.attachMeshInstance(&mesh);
+    Render::RenderScene snapshot;
+    Render::Visibility visible;
+    view.setFrustumFrozen(true);
+    view.getCamera()->getParent()->setPosition({20, 0, 0});
+    snapshot.extract(*scene);
+    snapshot.computeVisibility(view.getCullingFrustum(), visible);
+    EXPECT_EQ(visible.primitiveIndices.size(), 1u);
+
+    object.setPosition({20, 0, 0});
+    snapshot.extract(*scene);
+    snapshot.computeVisibility(view.getCullingFrustum(), visible);
+    EXPECT_TRUE(visible.primitiveIndices.empty());
+    view.setFrustumFrozen(false);
+    snapshot.computeVisibility(view.getCullingFrustum(), visible);
+    EXPECT_EQ(visible.primitiveIndices.size(), 1u);
 }
 
 TEST(PrimitiveTriangles, CountsIndicesOrVerticesByTopology) {

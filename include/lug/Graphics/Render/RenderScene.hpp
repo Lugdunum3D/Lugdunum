@@ -1,0 +1,53 @@
+#pragma once
+
+#include <vector>
+#include <lug/Graphics/Export.hpp>
+#include <lug/Graphics/Render/Light.hpp>
+#include <lug/Graphics/Render/Mesh.hpp>
+#include <lug/Graphics/Render/SkyBox.hpp>
+#include <lug/Graphics/Render/Visibility.hpp>
+#include <lug/Math/Geometry/Frustum.hpp>
+
+namespace lug {
+namespace Graphics {
+
+namespace Scene {
+class Node;
+class Scene;
+} // Scene
+
+namespace Render {
+
+/// Camera-independent snapshot for one frame. Meshes, materials and the skybox
+/// must remain alive and unchanged while the snapshot is in use.
+class LUG_GRAPHICS_API RenderScene {
+public:
+    struct Primitive {
+        const Mesh::PrimitiveSet* primitiveSet;
+        Resource::SharedPtr<Material> material;
+        Math::Mat4x4f worldTransform;
+        Math::Geometry::BoundingBoxf worldBounds;
+        uint32_t triangleCount;
+    };
+
+    /// Replace the snapshot and invalidate all previous visibility indices.
+    void extract(const Scene::Scene& scene);
+
+    /// Reuse the output storage. A default frustum keeps every primitive.
+    void computeVisibility(const Math::Geometry::Frustumf& frustum, Visibility& output) const;
+
+    const std::vector<Primitive>& getPrimitives() const { return _primitives; }
+    const std::vector<Light::Data>& getLights() const { return _lights; }
+    const Resource::SharedPtr<SkyBox>& getSkyBox() const { return _skyBox; }
+
+private:
+    void extractNode(const Scene::Node& node);
+
+    std::vector<Primitive> _primitives;
+    std::vector<Light::Data> _lights;
+    Resource::SharedPtr<SkyBox> _skyBox;
+};
+
+} // Render
+} // Graphics
+} // lug
