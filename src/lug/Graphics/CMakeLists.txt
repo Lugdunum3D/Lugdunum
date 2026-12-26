@@ -97,6 +97,7 @@ set(SRC
     ${SRCROOT}/Vulkan/Builder/SkyBox.cpp
 
     ${SRCROOT}/Vulkan/Render/BloomPass.cpp
+    ${SRCROOT}/Vulkan/Render/ShadowMapPass.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Bloom.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Camera.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Light.cpp
@@ -299,6 +300,7 @@ set(INC
     ${INCROOT}/Vulkan/Builder/Texture.hpp
 
     ${INCROOT}/Vulkan/Render/BloomPass.hpp
+    ${INCROOT}/Vulkan/Render/ShadowMapPass.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/BufferPool.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/BufferPool.inl
     ${INCROOT}/Vulkan/Render/BufferPool/Bloom.hpp

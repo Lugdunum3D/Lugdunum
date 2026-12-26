@@ -301,6 +301,32 @@ TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     EXPECT_FALSE(view.getShadowCascade().isValid());
 }
 
+TEST_F(DirectionalShadows, RequestsDepthStorageOnlyForValidCascadesEvenWithoutStabilization) {
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 1024u);
+
+    settings.stabilize = false;
+    settings.resolution = 2048;
+    sun->setDirectionalShadowSettings(settings);
+    view.updateShadowCascade(snapshot);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 1024u);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 2048u);
+
+    settings.maxDistance = 0.f;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+    settings.maxDistance = 30.f;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 2048u);
+    sun->setDirectionalShadowSettings({});
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+}
+
 TEST_F(DirectionalShadows, StabilizationUsesSnapshotSettingsAndExtendsOnlyDepth) {
     sun->setDirection({0, 0, -1});
     auto* eye = view.getCamera()->getParent();
@@ -406,6 +432,7 @@ TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
     other->setType(Render::Light::Type::Directional);
     other->setDirection({1, 0, 0});
     settings.maxDistance = 8.f;
+    settings.resolution = 512;
     other->setDirectionalShadowSettings(settings);
     scene->getRoot().attachLight(other);
     prepare();
@@ -424,12 +451,15 @@ TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
     closeView.updateShadowCascade(snapshot);
     ASSERT_TRUE(closeView.getShadowCascade().isValid());
     EXPECT_FLOAT_EQ(closeView.getShadowCascade().splitFar, 5.f);
+    EXPECT_EQ(closeView.getShadowCascade().mapResolution, 1024u);
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 30.f);
 
     sun->setDirectionalShadowSettings({});
     prepare();
     ASSERT_TRUE(view.getShadowCascade().isValid());
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 8.f);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 512u);
+    EXPECT_EQ(closeView.getShadowCascade().mapResolution, 1024u);
     EXPECT_FLOAT_EQ(view.getShadowCascade().view(2, 0), -1.f);
 }
 

@@ -32,6 +32,7 @@ class Queue;
 namespace Render {
 
 class BloomPass;
+class ShadowMapPass;
 
 namespace Technique {
 
@@ -130,6 +131,7 @@ public:
     const API::ImageView& getSceneOffscreenImageView(uint32_t currentImageIndex) const;
 
 private:
+    bool updateShadowMap(uint32_t resolution);
     bool initAttachments(uint32_t nb);
     bool buildFramebuffer(FrameData& frameData);
 
@@ -144,6 +146,8 @@ private:
 
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
+    std::unique_ptr<ShadowMapPass> _shadowMapPass;
+    uint32_t _requestedShadowResolution{0};
 };
 
 } // Technique

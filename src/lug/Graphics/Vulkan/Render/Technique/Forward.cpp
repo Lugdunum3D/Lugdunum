@@ -20,6 +20,7 @@
 #include <lug/Graphics/Vulkan/Render/Material.hpp>
 #include <lug/Graphics/Vulkan/Render/Mesh.hpp>
 #include <lug/Graphics/Vulkan/Render/Queue.hpp>
+#include <lug/Graphics/Vulkan/Render/ShadowMapPass.hpp>
 #include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
@@ -45,12 +46,39 @@ Forward::~Forward() {
     destroy();
 }
 
+bool Forward::updateShadowMap(uint32_t resolution) {
+    if (resolution == _requestedShadowResolution) {
+        return true;
+    }
+
+    // Only reconfiguration retires the whole set. Wait before resetting any frame fence.
+    if (_shadowMapPass) {
+        for (const auto& frame : _framesData) {
+            if (!frame.renderFence.wait()) {
+                return false;
+            }
+        }
+        _shadowMapPass.reset();
+    }
+
+    // Keep rendering without shadows on failure. Retry when the setting changes.
+    _requestedShadowResolution = resolution;
+    if (resolution) {
+        _shadowMapPass = ShadowMapPass::create(_renderer.getDevice(), resolution, _framesData.size());
+    }
+    return true;
+}
+
 bool Forward::render(
     const Render::Queue& renderQueue,
     const API::Semaphore& imageReadySemaphore,
     const API::Semaphore& drawCompleteSemaphore,
     uint32_t currentImageIndex
 ) {
+    if (!updateShadowMap(_renderView.getShadowCascade().mapResolution)) {
+        return false;
+    }
+
     FrameData& frameData = _framesData[currentImageIndex];
     auto& stats = _renderer.getCurrentFrameStats();
 
@@ -746,6 +774,8 @@ void Forward::destroy() {
         _transferQueue = nullptr;
     }
 
+    _shadowMapPass.reset();
+    _requestedShadowResolution = 0;
     _bloomPass.reset();
     for (const auto& frame : _framesData) {
         _pools.cameraSets.free(frame.cameraDescriptorSet);

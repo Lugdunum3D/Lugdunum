@@ -50,7 +50,7 @@ public:
 
     void destroy();
 
-    void bindMemory(const DeviceMemory& deviceMemory, VkDeviceSize memoryOffset = 0);
+    VkResult bindMemory(const DeviceMemory& deviceMemory, VkDeviceSize memoryOffset = 0);
 
     const VkMemoryRequirements& getRequirements() const;
     const DeviceMemory* getDeviceMemory() const;
