@@ -9,6 +9,8 @@
 #include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Render/Material.hpp>
 #include <lug/Graphics/Render/Mesh.hpp>
+#include <lug/Graphics/RenderStats.hpp>
+#include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -16,7 +18,6 @@ namespace Graphics {
 namespace Render {
 
 class Queue;
-class View;
 
 } // Render
 
@@ -31,6 +32,8 @@ public:
     struct MeshInstance {
         Resource::SharedPtr<Render::Mesh> mesh{nullptr};
         std::vector<Resource::SharedPtr<Render::Material>> materials;
+        /// One world-space box per primitive set, in mesh order. Invalid means unknown.
+        std::vector<Math::Geometry::BoundingBoxf> worldBounds;
     };
 
 public:
@@ -59,12 +62,15 @@ public:
     Render::Light* getLight();
     const Render::Light* getLight() const;
 
+    /// Refreshes worldBounds on demand. Reacquire after a mesh or transform change.
     const MeshInstance* getMeshInstance() const;
 
     Render::Camera::Camera* getCamera();
     const Render::Camera::Camera* getCamera() const;
 
-    void fetchVisibleObjects(const Renderer& renderer, const Render::View& renderView, const Render::Camera::Camera& camera, Render::Queue& renderQueue) const;
+    void fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
+                             const Render::Camera::Camera& camera, Render::Queue& renderQueue,
+                             RenderStats::Culling& stats) const;
 
     virtual void needUpdate() override;
 
@@ -72,7 +78,8 @@ private:
     Scene &_scene;
 
     Resource::SharedPtr<Render::Light> _light{nullptr};
-    MeshInstance _meshInstance;
+    mutable MeshInstance _meshInstance;
+    mutable bool _worldBoundsDirty{true};
     Resource::SharedPtr<Render::Camera::Camera> _camera{nullptr};
 };
 

@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <fstream>
+#include <string>
 #include <imgui.h>
 #include <lug/Graphics/Builder/Camera.hpp>
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Renderer.hpp>
+#include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
@@ -21,14 +23,48 @@ Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
-    if (!lug::Core::Application::init(argc, argv)) {
+    if (argc == 2 && std::string(argv[1]) == "--bounds") {
+        _bounds.toggle();
+    } else if (argc > 1) {
+        SampleBenchmark::Options options;
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || !options.culling) {
+            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling | --benchmark-culling-quick) [--vsync]]");
+            return false;
+        }
+        _benchmark = std::make_unique<SampleBenchmark>(options);
+    }
+
+    if (!beginInit(argc, argv)) {
         return false;
+    }
+    auto& renderer = static_cast<lug::Graphics::Vulkan::Renderer&>(*_graphics.getRenderer());
+    if (_benchmark) {
+        _benchmark->configurePresentation(renderer);
+    }
+    if (!finishInit() || !initScene()) {
+        LUG_LOG.error("Sponza: failed to initialize the atrium");
+        return false;
+    }
+    if (_benchmark) {
+        const auto pair = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
+            _benchmark->addCullingPair({name, false, [this, eye, target]() {
+                using Space = lug::Graphics::Node::TransformSpace;
+                _camera->setPosition(eye, Space::Parent);
+                _camera->getCamera()->lookAt(target, {0.0f, 1.0f, 0.0f}, Space::World);
+                return true;
+            }});
+        };
+        pair("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
+        pair("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
+        pair("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
+        return _benchmark->start(renderer, "sponza");
     }
 
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
     _resetCamera = actions.registerAction("Camera.Reset");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
+    _toggleBounds = actions.registerAction("Debug.ToggleBounds");
     if (!actions.loadFromFile("config/sponza.ini")) {
         return false;
     }
@@ -37,10 +73,6 @@ bool Application::init(int argc, char* argv[]) {
         actions.loadOverridesFromFile(local);
     }
 
-    if (!initScene()) {
-        LUG_LOG.error("Sponza: failed to initialize the atrium");
-        return false;
-    }
     return static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow())->initGui();
 }
 
@@ -105,6 +137,12 @@ void Application::onEvent(const lug::Window::Event& event) {
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
     const auto& stats = _graphics.getRenderer()->getRenderStats();
+    if (_benchmark) {
+        if (!_benchmark->tick(stats, elapsedTime.getMilliseconds<double>())) {
+            close();
+        }
+        return;
+    }
     if (stats.frame.frameNumber == 1) {
         LUG_LOG.info("Sponza: first frame, {} scene draws, {} triangles",
                      stats.frame.sceneDrawCalls, stats.frame.triangles);
@@ -112,6 +150,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     _overlay.record(stats);
 
     const auto& input = getInput();
+    if (input.wasPressed(_toggleBounds)) {
+        _bounds.toggle();
+    }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;
     }
@@ -122,6 +163,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (_showGui) {
         drawOverlay();
     }
+    _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
 
 void Application::drawOverlay() {
@@ -131,14 +173,17 @@ void Application::drawOverlay() {
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (ImGui::Begin("Lugdunum  /  Sponza", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextDisabled("Vulkan   %.0f x %.0f", size.x, size.y);
-        _overlay.draw();
+        auto& view = *getWindow()->getRenderViews().front();
+        _overlay.draw(view);
+        _bounds.drawControls(view);
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextDisabled("Default bindings");
             ImGui::TextUnformatted("Arrows          Move camera\n"
                                    "Space / LShift  Up / down\n"
                                    "C / LAlt        Capture / release\n"
                                    "Home            Reset camera\n"
-                                   "F3              Toggle overlay");
+                                   "F3              Toggle overlay\n"
+                                   "F4              Toggle bounds");
         }
     }
     ImGui::End();

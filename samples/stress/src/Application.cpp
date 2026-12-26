@@ -1,6 +1,7 @@
 #include "Application.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <string>
@@ -14,26 +15,11 @@
 #include <lug/System/Logger/Logger.hpp>
 
 namespace {
-using stress::gridSizes;
+constexpr std::array<std::size_t, 6> gridSizes{{1, 4, 8, 10, 20, 32}};
+constexpr const char* modeNames[] = {"Shared Material", "Unique Materials", "Unique Textures"};
 constexpr float spacing = 2.25f;
 constexpr float fovY = 45.0f;
 using Space = lug::Graphics::Node::TransformSpace;
-
-bool parseBenchmarkOptions(int argc, char* argv[], stress::Benchmark::Options& options) {
-    bool hasProfile = false;
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (!hasProfile && (arg == "--benchmark" || arg == "--benchmark-quick")) {
-            hasProfile = true;
-            options.quick = arg == "--benchmark-quick";
-        } else if (arg == "--vsync" && !options.vsync) {
-            options.vsync = true;
-        } else {
-            return false;
-        }
-    }
-    return hasProfile;
-}
 } // namespace
 
 Application::Application() : lug::Core::Application{{"stress", {0, 1, 0}}} {
@@ -47,12 +33,13 @@ Application::Application() : lug::Core::Application{{"stress", {0, 1, 0}}} {
 
 bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
-        stress::Benchmark::Options options;
-        if (!parseBenchmarkOptions(argc, argv, options)) {
-            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick) [--vsync]]");
+        SampleBenchmark::Options options;
+        if (!SampleBenchmark::parseOptions(argc, argv, options)) {
+            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick) [--vsync]]");
             return false;
         }
-        _benchmark = std::make_unique<stress::Benchmark>(options);
+        _benchmark = std::make_unique<SampleBenchmark>(options);
+        configureBenchmarks(options.culling);
     }
 
     if (!beginInit(argc, argv)) {
@@ -72,14 +59,7 @@ bool Application::init(int argc, char* argv[]) {
     }
 
     if (_benchmark) {
-        return _benchmark->start(renderer, [this](const stress::Scenario& scenario) {
-            _preset = scenario.preset;
-            _materialMode = scenario.mode;
-            _graphics.getRenderer()->isBloomEnabled(scenario.bloom);
-            updateGrid();
-            // The interactive fallback to shared materials would invalidate this measurement.
-            return _materialMode == scenario.mode;
-        });
+        return _benchmark->start(renderer, "stress");
     }
 
     _cameraMover.setEventSource(*getWindow(), getInput());
@@ -89,6 +69,7 @@ bool Application::init(int argc, char* argv[]) {
     _resetCamera = actions.registerAction("Stress.ResetCamera");
     _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
+    _toggleBounds = actions.registerAction("Debug.ToggleBounds");
     if (!actions.loadFromFile("config/stress.ini")) {
         return false;
     }
@@ -99,6 +80,44 @@ bool Application::init(int argc, char* argv[]) {
 
     updateGrid();
     return static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow())->initGui();
+}
+
+void Application::configureBenchmarks(bool culling) {
+    for (std::size_t preset = 0; preset < gridSizes.size(); ++preset) {
+        const auto side = gridSizes[preset];
+        if (culling) {
+            if (side < 10) {
+                continue;
+            }
+            const auto pair = [this, preset, side](const char* view, std::size_t rows) {
+                _benchmark->addCullingPair({view, false, [this, preset, rows]() {
+                    _preset = preset;
+                    _materialMode = MaterialMode::Shared;
+                    _graphics.getRenderer()->isBloomEnabled(false);
+                    updateGrid();
+                    positionCamera(rows);
+                    return true;
+                }, side, modeNames[0], false});
+            };
+            pair("full", side);
+            pair("partial", side / 2);
+            pair("low", (side + 5) / 10);
+            continue;
+        }
+
+        for (auto mode : {MaterialMode::Shared, MaterialMode::UniqueMaterials, MaterialMode::UniqueTextures}) {
+            for (bool bloom : {false, true}) {
+                _benchmark->add({"full", true, [this, preset, mode, bloom]() {
+                    _preset = preset;
+                    _materialMode = mode;
+                    _graphics.getRenderer()->isBloomEnabled(bloom);
+                    updateGrid();
+                    // A fallback to shared materials would invalidate this measurement.
+                    return _materialMode == mode;
+                }, side, modeNames[static_cast<int>(mode)], bloom});
+            }
+        }
+    }
 }
 
 bool Application::initScene() {
@@ -228,11 +247,20 @@ void Application::applyMaterials() {
 }
 
 void Application::resetCamera() {
-    // Fit the grid vertically and leave room for the front of the helmets.
+    positionCamera(gridSizes[_preset]);
+}
+
+void Application::positionCamera(std::size_t visibleRows) {
+    // Translate parallel to the grid so distance, orientation and projected size stay fixed.
     const float halfHeight = spacing * static_cast<float>(gridSizes[_preset]) * 0.5f;
-    const float distance = 1.5f + halfHeight / std::tan(lug::Math::Geometry::radians(fovY * 0.5f));
-    _camera->setPosition({distance, 0.0f, 0.0f}, Space::Parent);
-    _camera->getCamera()->lookAt({0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, Space::World);
+    const float slope = std::tan(lug::Math::Geometry::radians(fovY * 0.5f));
+    const float distance = 1.5f + halfHeight / slope;
+    // At the far face of the helmet bounds (one unit behind the centre), place
+    // the bottom plane halfway between the last retained row and the first rejected row.
+    const float y = visibleRows == gridSizes[_preset] ? 0.0f :
+        (distance + 1.0f) * slope + halfHeight - static_cast<float>(visibleRows) * spacing;
+    _camera->setPosition({distance, y, 0.0f}, Space::Parent);
+    _camera->getCamera()->lookAt({0.0f, y, 0.0f}, {0.0f, 1.0f, 0.0f}, Space::World);
 }
 
 void Application::onEvent(const lug::Window::Event& event) {
@@ -253,6 +281,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     _overlay.record(renderer->getRenderStats());
 
     const auto& input = getInput();
+    if (input.wasPressed(_toggleBounds)) {
+        _bounds.toggle();
+    }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;
     }
@@ -272,6 +303,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
         drawOverlay();
     }
     _cameraMover.onFrame(elapsedTime);
+    _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
 
 void Application::drawOverlay() {
@@ -283,7 +315,8 @@ void Application::drawOverlay() {
     if (ImGui::Begin("Lugdunum  /  Stress", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const auto samples = 1u << static_cast<unsigned>(renderer->getAntialiasing());
         ImGui::TextDisabled("Vulkan   %.0f x %.0f   MSAA %ux", size.x, size.y, samples);
-        _overlay.draw();
+        auto& view = *getWindow()->getRenderViews().front();
+        _overlay.draw(view);
 
         if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
             const auto side = gridSizes[_preset];
@@ -310,7 +343,7 @@ void Application::drawOverlay() {
 
             int mode = static_cast<int>(_materialMode);
             ImGui::SetNextItemWidth(178.0f);
-            if (ImGui::Combo("Mode", &mode, stress::modeNames, IM_ARRAYSIZE(stress::modeNames))) {
+            if (ImGui::Combo("Mode", &mode, modeNames, IM_ARRAYSIZE(modeNames))) {
                 _materialMode = static_cast<MaterialMode>(mode);
                 applyMaterials();
             }
@@ -334,12 +367,14 @@ void Application::drawOverlay() {
                 resetCamera();
             }
         }
+        _bounds.drawControls(view);
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextDisabled("Default bindings");
             ImGui::TextUnformatted("Page Up / Down    Grid size\n"
                                    "Home              Reset camera\n"
                                    "B                 Bloom\n"
                                    "F3                Toggle overlay\n"
+                                   "F4                Toggle bounds\n"
                                    "Arrows            Move camera\n"
                                    "Space / LShift    Up / down\n"
                                    "C / LAlt          Capture / release");

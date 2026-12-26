@@ -3,13 +3,14 @@
 #include <array>
 #include <cstdint>
 #include <lug/Graphics/RenderStats.hpp>
+#include <lug/Graphics/Render/View.hpp>
 
 // Record once per frame, even when the sample hides its ImGui window.
 class RenderStatsOverlay {
 public:
     void record(const lug::Graphics::RenderStats& stats);
     void reset();
-    void draw() const;
+    void draw(lug::Graphics::Render::View& view) const;
 
 private:
     struct CacheSample {

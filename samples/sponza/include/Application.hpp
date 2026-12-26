@@ -1,6 +1,9 @@
 #pragma once
 
+#include "BoundsOverlay.hpp"
 #include "RenderStatsOverlay.hpp"
+#include "SampleBenchmark.hpp"
+#include <memory>
 #include <lug/Core/Application.hpp>
 #include <lug/Core/FreeMovement.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
@@ -9,6 +12,7 @@ class Application final : public lug::Core::Application {
 public:
     Application();
     bool init(int argc, char* argv[]);
+    bool benchmarkComplete() const { return !_benchmark || _benchmark->complete(); }
 
     void onEvent(const lug::Window::Event& event) override;
     void onFrame(const lug::System::Time& elapsedTime) override;
@@ -23,6 +27,9 @@ private:
     lug::Core::FreeMovement _cameraMover;
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleGui;
+    lug::Core::Input::ActionId _toggleBounds;
+    std::unique_ptr<SampleBenchmark> _benchmark;
+    BoundsOverlay _bounds;
     RenderStatsOverlay _overlay;
     bool _showGui{true};
 };

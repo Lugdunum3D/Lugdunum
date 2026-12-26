@@ -1,4 +1,5 @@
 #include <lug/Graphics/Node.hpp>
+#include <algorithm>
 #include <lug/Math/Geometry/Transform.hpp>
 
 namespace lug {
@@ -38,9 +39,32 @@ const Node* Node::getNode(const std::string& name) const {
     return nullptr;
 }
 
+void Node::setParent(Node* parent) {
+    if (_parent == parent) {
+        return;
+    }
+
+    // Reject cycles before changing either side of the hierarchy.
+    for (auto* ancestor = parent; ancestor; ancestor = ancestor->_parent) {
+        if (ancestor == this) {
+            return;
+        }
+    }
+
+    if (parent) {
+        parent->_children.push_back(this);
+    }
+    if (_parent) {
+        auto& siblings = _parent->_children;
+        siblings.erase(std::remove(siblings.begin(), siblings.end(), this), siblings.end());
+    }
+
+    _parent = parent;
+    needUpdate();
+}
+
 void Node::attachChild(Node& child) {
-    child._parent = this;
-    _children.push_back(&child);
+    child.setParent(this);
 }
 
 void Node::translate(const Math::Vec3f& direction, TransformSpace space) {
@@ -173,7 +197,7 @@ void Node::needUpdate() {
     }
 }
 
-void Node::update() {
+void Node::update() const {
     if (_parent) {
         _absolutePosition = _parent->getAbsoluteRotation().transform() * (_parent->getAbsoluteScale() * _position) + _parent->getAbsolutePosition();
         _absoluteRotation = _parent->getAbsoluteRotation() * _rotation;

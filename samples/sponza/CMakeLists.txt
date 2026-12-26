@@ -7,8 +7,12 @@ if(NOT EXISTS "${LUG_SPONZA_DIR}/Sponza.gltf" OR NOT EXISTS "${LUG_SPONZA_DIR}/S
 endif()
 
 lug_add_desktop_sample(sponza config/sponza.ini)
-target_sources(sponza PRIVATE ../common/RenderStatsOverlay.cpp ../common/RenderStatsOverlay.hpp)
+target_sources(sponza PRIVATE
+    ../common/RenderStatsOverlay.cpp ../common/RenderStatsOverlay.hpp
+    ../common/BoundsOverlay.cpp ../common/BoundsOverlay.hpp ../common/BoundsProjection.hpp
+)
 target_include_directories(sponza PRIVATE ../common)
+lug_add_sample_benchmark(sponza)
 
 # Keep the external glTF resources together and resolve their URIs from the sample directory.
 file(GLOB textures RELATIVE "${LUG_SPONZA_DIR}" CONFIGURE_DEPENDS

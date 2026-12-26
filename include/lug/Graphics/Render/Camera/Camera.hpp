@@ -4,6 +4,7 @@
 #include <lug/Graphics/Node.hpp>
 #include <lug/Graphics/Render/DirtyObject.hpp>
 #include <lug/Graphics/Render/Queue.hpp>
+#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Graphics/Resource.hpp>
 #include <lug/Math/Matrix.hpp>
 
@@ -89,7 +90,7 @@ public:
      * @param[in]  renderView  The render view
      * @param[in]  renderQueue The render queue
      */
-    void update(const Renderer& renderer, const View& renderView, Queue& renderQueue);
+    RenderStats::Culling update(const Renderer& renderer, const View& renderView, Queue& renderQueue);
 
     /**
      * @brief      Set the render view

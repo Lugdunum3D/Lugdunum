@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -17,30 +16,30 @@ class Renderer;
 }
 }
 
-namespace stress {
-
-constexpr std::array<std::size_t, 6> gridSizes{{1, 4, 8, 10, 20, 32}};
-enum class MaterialMode { Shared, UniqueMaterials, UniqueTextures };
-constexpr const char* modeNames[] = {"Shared Material", "Unique Materials", "Unique Textures"};
-
-struct Scenario {
-    std::size_t preset;
-    MaterialMode mode;
-    bool bloom;
-};
-
-class Benchmark {
+class SampleBenchmark {
 public:
-    using Configure = std::function<bool(const Scenario&)>;
-
     struct Options {
         bool quick{false};
         bool vsync{false};
+        bool culling{false};
     };
 
-    explicit Benchmark(Options options);
+    struct Scenario {
+        const char* view;
+        bool culling;
+        std::function<bool()> configure;
+        // Keep the existing Stress CSV columns. Sponza leaves the grid fields empty.
+        std::size_t gridSide{0};
+        const char* mode{""};
+        bool bloom{false};
+    };
+
+    static bool parseOptions(int argc, char* argv[], Options& options);
+    explicit SampleBenchmark(Options options) : _options{options} {}
     void configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const;
-    bool start(lug::Graphics::Vulkan::Renderer& renderer, Configure configure);
+    void add(Scenario scenario);
+    void addCullingPair(Scenario scenario);
+    bool start(lug::Graphics::Vulkan::Renderer& renderer, const char* sample);
     // Returns false when the application should stop, including on an export error.
     bool tick(const lug::Graphics::RenderStats& stats, double elapsedMs);
     bool complete() const { return _index == _scenarios.size() && !_csv.fail(); }
@@ -52,7 +51,10 @@ private:
     const Options _options;
     std::vector<Scenario> _scenarios;
     std::size_t _index{0};
-    Configure _configure;
+    lug::Graphics::Vulkan::Renderer* _renderer{nullptr};
+    uint32_t _width{0};
+    uint32_t _height{0};
+    double _queueBuildMs{0};
     std::ofstream _csv;
     std::string _metadata;
 
@@ -66,5 +68,3 @@ private:
     uint64_t _hits{0};
     uint64_t _misses{0};
 };
-
-} // namespace stress

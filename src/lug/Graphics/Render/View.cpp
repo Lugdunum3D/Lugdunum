@@ -7,6 +7,32 @@ namespace Render {
 
 View::View(const Target* renderTarget) : _renderTarget{renderTarget} {}
 
+Math::Geometry::Frustumf View::getCullingFrustum() const {
+    if (!_frustumCullingEnabled || !_camera || !_camera->getParent()) {
+        return {};
+    }
+    if (isFrustumFrozen()) {
+        return _frozenFrustum;
+    }
+    return Math::Geometry::Frustumf::fromViewProjection(_camera->getProjectionMatrix() * _camera->getViewMatrix());
+}
+
+void View::setFrustumFrozen(bool frozen) {
+    if (!frozen) {
+        _frozenFrustum = {};
+        return;
+    }
+    if (isFrustumFrozen() || !_frustumCullingEnabled || !_camera || !_camera->getParent()) {
+        return;
+    }
+
+    const auto matrix = _camera->getProjectionMatrix() * _camera->getViewMatrix();
+    _frozenFrustum = Math::Geometry::Frustumf::fromViewProjection(matrix);
+    if (_frozenFrustum.isValid()) {
+        _frozenInverseViewProjection = matrix.inverse();
+    }
+}
+
 void View::update() {
     _viewport = {
         {                                                               // offset
@@ -42,7 +68,7 @@ void View::update() {
 
 void View::init(View::InitInfo& initInfo) {
     _info = std::move(initInfo);
-    _camera = std::move(_info.camera);
+    attachCamera(std::move(_info.camera));
 
     update();
 }

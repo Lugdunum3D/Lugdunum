@@ -1,5 +1,5 @@
-#include "Benchmark.hpp"
-#include "StressRevision.hpp"
+#include "SampleBenchmark.hpp"
+#include "SampleRevision.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -18,10 +18,9 @@
 #include <sys/stat.h>
 #endif
 
-namespace stress {
 namespace {
 
-std::string outputPath() {
+std::string outputPath(const char* sample, bool culling) {
     const auto now = std::chrono::system_clock::now();
     const auto seconds = std::chrono::system_clock::to_time_t(now);
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
@@ -38,7 +37,7 @@ std::string outputPath() {
     localtime_r(&seconds, &local);
 #endif
     std::ostringstream path;
-    path << "benchmarks/stress-" << std::put_time(&local, "%Y%m%d-%H%M%S")
+    path << "benchmarks/" << sample << (culling ? "-culling-" : "-") << std::put_time(&local, "%Y%m%d-%H%M%S")
          << '-' << std::setfill('0') << std::setw(3) << ms % 1000 << ".csv";
     return path.str();
 }
@@ -62,7 +61,7 @@ std::string metadata(lug::Graphics::Vulkan::Renderer& renderer, bool vsyncReques
     const auto extent = window->getSwapchain().getExtent();
     std::ostringstream row;
     row.imbue(std::locale::classic());
-    row << STRESS_REVISION << ',' << STRESS_BUILD_TYPE << ','
+    row << SAMPLE_REVISION << ',' << SAMPLE_BUILD_TYPE << ','
         << std::quoted(device.properties.deviceName, '"', '"') << ',' << device.properties.driverVersion << ','
         << (vsyncRequested ? 1 : 0) << ',' << presentMode << ',' << extent.width << ',' << extent.height << ','
         << (1u << static_cast<unsigned>(renderer.getAntialiasing()));
@@ -71,16 +70,37 @@ std::string metadata(lug::Graphics::Vulkan::Renderer& renderer, bool vsyncReques
 
 } // namespace
 
-Benchmark::Benchmark(Options options) : _options{options} {
-    for (std::size_t preset = 0; preset < gridSizes.size(); ++preset) {
-        for (auto mode : {MaterialMode::Shared, MaterialMode::UniqueMaterials, MaterialMode::UniqueTextures}) {
-            _scenarios.push_back({preset, mode, false});
-            _scenarios.push_back({preset, mode, true});
+bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
+    bool hasProfile = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--vsync" && !options.vsync) {
+            options.vsync = true;
+        } else if (!hasProfile && (arg == "--benchmark" || arg == "--benchmark-quick" ||
+                                   arg == "--benchmark-culling" || arg == "--benchmark-culling-quick")) {
+            hasProfile = true;
+            options.quick = arg == "--benchmark-quick" || arg == "--benchmark-culling-quick";
+            options.culling = arg == "--benchmark-culling" || arg == "--benchmark-culling-quick";
+        } else {
+            return false;
         }
     }
+    return hasProfile;
 }
 
-void Benchmark::configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const {
+void SampleBenchmark::add(Scenario scenario) {
+    _scenarios.push_back(std::move(scenario));
+}
+
+void SampleBenchmark::addCullingPair(Scenario scenario) {
+    // Alternate which state runs first to limit order bias across pairs.
+    scenario.culling = (_scenarios.size() / 2) % 2 != 0;
+    add(scenario);
+    scenario.culling = !scenario.culling;
+    add(std::move(scenario));
+}
+
+void SampleBenchmark::configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const {
     auto& modes = renderer.getPreferences().swapchain.presentModes;
     modes.clear();
     if (!_options.vsync) {
@@ -89,10 +109,16 @@ void Benchmark::configurePresentation(lug::Graphics::Vulkan::Renderer& renderer)
     modes.push_back(VK_PRESENT_MODE_FIFO_KHR);
 }
 
-bool Benchmark::start(lug::Graphics::Vulkan::Renderer& renderer, Configure configure) {
-    _configure = std::move(configure);
+bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const char* sample) {
+    if (_scenarios.empty() || renderer.getWindow()->getRenderViews().empty()) {
+        return false;
+    }
+    _renderer = &renderer;
+    const auto extent = static_cast<lug::Graphics::Vulkan::Render::Window*>(renderer.getWindow())->getSwapchain().getExtent();
+    _width = extent.width;
+    _height = extent.height;
     _metadata = metadata(renderer, _options.vsync);
-    const auto path = outputPath();
+    const auto path = outputPath(sample, _options.culling);
     if (path.empty()) {
         LUG_LOG.error("Benchmark: cannot create benchmarks directory");
         return false;
@@ -103,8 +129,12 @@ bool Benchmark::start(lug::Graphics::Vulkan::Renderer& renderer, Configure confi
             "scenario,grid_side,helmets,mode,bloom,setup_ms,warmup_frames,warmup_ms,frames,measured_ms,"
             "fps,mean_ms,median_ms,p95_ms,p99_ms,max_ms,draw_calls,scene_draw_calls,skybox_draw_calls,"
             "post_process_draw_calls,gui_draw_calls,triangles,descriptor_sets,descriptor_pools,"
-            "descriptor_capacity,cache_hits,cache_misses,cache_hit_pct\n"
-         << std::fixed << std::setprecision(4) << std::flush;
+            "descriptor_capacity,cache_hits,cache_misses,cache_hit_pct";
+    if (_options.culling) {
+        _csv << ",view,culling,candidate_primitives,kept_primitives,culled_primitives,"
+                "candidate_triangles,culled_triangles,invalid_bounds,mean_queue_build_ms";
+    }
+    _csv << '\n' << std::fixed << std::setprecision(4) << std::flush;
     if (!_csv) {
         LUG_LOG.error("Benchmark: cannot write {}", path);
         return false;
@@ -114,14 +144,18 @@ bool Benchmark::start(lug::Graphics::Vulkan::Renderer& renderer, Configure confi
     return prepare();
 }
 
-bool Benchmark::prepare() {
+bool SampleBenchmark::prepare() {
     const auto& scenario = _scenarios[_index];
-    const auto side = gridSizes[scenario.preset];
-    LUG_LOG.info("Benchmark [{}/{}] {}x{}, {}, bloom {}", _index + 1, _scenarios.size(), side, side,
-                 modeNames[static_cast<int>(scenario.mode)], scenario.bloom ? "on" : "off");
+    LUG_LOG.info("Benchmark [{}/{}] {}, culling {}", _index + 1, _scenarios.size(), scenario.view,
+                 scenario.culling ? "on" : "off");
+    if (scenario.gridSide) {
+        LUG_LOG.info("Grid {}x{}, {}, bloom {}", scenario.gridSide, scenario.gridSide,
+                     scenario.mode, scenario.bloom ? "on" : "off");
+    }
 
     const auto start = std::chrono::steady_clock::now();
-    if (!_configure(scenario)) {
+    _renderer->getWindow()->getRenderViews().front()->setFrustumCullingEnabled(scenario.culling);
+    if (!scenario.configure()) {
         LUG_LOG.error("Benchmark: failed to configure scenario {}", _index + 1);
         return false;
     }
@@ -131,14 +165,21 @@ bool Benchmark::prepare() {
     _warmupMs = _measuredMs = 0;
     _times.clear();
     _hits = _misses = 0;
+    _queueBuildMs = 0;
     return true;
 }
 
-bool Benchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) {
+bool SampleBenchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) {
     if (stats.frame.frameNumber == _lastFrame) {
         return true;
     }
     _lastFrame = stats.frame.frameNumber;
+    const auto* window = static_cast<lug::Graphics::Vulkan::Render::Window*>(_renderer->getWindow());
+    const auto extent = window->getSwapchain().getExtent();
+    if (extent.width != _width || extent.height != _height) {
+        LUG_LOG.error("Benchmark: window resized during measurement");
+        return false;
+    }
 
     // The first interval may include the previous CSV write and all scene setup.
     if (_discardFirst) {
@@ -153,6 +194,7 @@ bool Benchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) 
 
     _times.push_back(elapsedMs);
     _measuredMs += elapsedMs;
+    _queueBuildMs += stats.frame.culling.queueBuildTimeMs;
     _hits += stats.frame.descriptorCacheHits;
     _misses += stats.frame.descriptorCacheMisses;
     if (_times.size() < 10 || _measuredMs < (_options.quick ? 1000.0 : 10000.0)) {
@@ -173,9 +215,9 @@ bool Benchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) 
     return prepare();
 }
 
-bool Benchmark::writeResult(const lug::Graphics::RenderStats& stats) {
+bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
     const auto& scenario = _scenarios[_index];
-    const auto side = gridSizes[scenario.preset];
+    const auto side = scenario.gridSide;
     const auto& frame = stats.frame;
     const auto& resources = stats.resources;
     std::sort(_times.begin(), _times.end());
@@ -186,8 +228,13 @@ bool Benchmark::writeResult(const lug::Graphics::RenderStats& stats) {
     const auto percentile = [&](std::size_t p) { return _times[(p * n - 1) / 100]; };
 
     // Geometry and resource counts describe the last measured frame. Cache totals span the run.
-    _csv << (_options.quick ? "quick" : "full") << ',' << _metadata << ',' << _index + 1 << ',' << side << ','
-         << side * side << ',' << modeNames[static_cast<int>(scenario.mode)] << ',' << (scenario.bloom ? 1 : 0)
+    _csv << (_options.quick ? "quick" : "full") << ',' << _metadata << ',' << _index + 1 << ',';
+    if (side) {
+        _csv << side << ',' << side * side;
+    } else {
+        _csv << ',';
+    }
+    _csv << ',' << scenario.mode << ',' << (scenario.bloom ? 1 : 0)
          << ',' << _setupMs << ',' << _warmupFrames << ',' << _warmupMs << ',' << n << ',' << _measuredMs
          << ',' << 1000.0 / mean << ',' << mean << ',' << median << ',' << percentile(95) << ',' << percentile(99)
          << ',' << _times.back() << ',' << frame.drawCalls << ',' << frame.sceneDrawCalls << ','
@@ -196,6 +243,13 @@ bool Benchmark::writeResult(const lug::Graphics::RenderStats& stats) {
          << ',' << resources.descriptorSetCapacity << ',' << _hits << ',' << _misses << ',';
     if (_hits + _misses > 0) {
         _csv << 100.0 * _hits / (_hits + _misses);
+    }
+    if (_options.culling) {
+        const auto& c = frame.culling;
+        _csv << ',' << scenario.view << ',' << (scenario.culling ? 1 : 0) << ',' << c.candidatePrimitiveSets
+             << ',' << c.candidatePrimitiveSets - c.culledPrimitiveSets << ',' << c.culledPrimitiveSets
+             << ',' << c.candidateTriangles << ',' << c.culledTriangles << ',' << c.invalidBounds
+             << ',' << std::setprecision(6) << _queueBuildMs / n << std::setprecision(4);
     }
     _csv << '\n' << std::flush;
     if (!_csv) {
@@ -206,5 +260,3 @@ bool Benchmark::writeResult(const lug::Graphics::RenderStats& stats) {
                  n, 1000.0 / mean, mean, percentile(99));
     return true;
 }
-
-} // namespace stress

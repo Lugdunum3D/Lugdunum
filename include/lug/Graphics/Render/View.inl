@@ -23,23 +23,39 @@ inline void View::setClearColor(const Math::Vec3f& color) {
 }
 
 inline void View::attachCamera(Resource::SharedPtr<Camera::Camera> camera) {
-    if (!camera) {
-        _camera = nullptr;
-        return;
-    }
-
+    setFrustumFrozen(false);
     if (_camera) {
         _camera->setRenderView(nullptr);
     }
 
     _camera = std::move(camera);
-    _camera->setRenderView(this);
+    if (_camera) {
+        _camera->setRenderView(this);
+    }
 }
 
 inline Resource::SharedPtr<Camera::Camera> View::getCamera() const {
     return _camera;
 }
 
+inline void View::setFrustumCullingEnabled(bool enabled) {
+    _frustumCullingEnabled = enabled;
+    if (!enabled) {
+        setFrustumFrozen(false);
+    }
+}
+
+inline bool View::isFrustumCullingEnabled() const {
+    return _frustumCullingEnabled;
+}
+
+inline bool View::isFrustumFrozen() const {
+    return _frozenFrustum.isValid();
+}
+
+inline const Math::Mat4x4f& View::getFrozenInverseViewProjection() const {
+    return _frozenInverseViewProjection;
+}
 
 inline float View::Viewport::getRatio() const {
     return extent.width / extent.height;

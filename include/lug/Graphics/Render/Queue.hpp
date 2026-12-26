@@ -1,5 +1,6 @@
 #pragma once
 
+#include <lug/Graphics/Render/Mesh.hpp>
 #include <lug/Graphics/Render/SkyBox.hpp>
 #include <lug/Graphics/Resource.hpp>
 
@@ -26,13 +27,9 @@ public:
 
     ~Queue() = default;
 
-    /**
-     * @brief      Adds a mesh instance to the queue.
-     *
-     * @param      node      The mesh node
-     * @param[in]  renderer  The renderer
-     */
-    virtual void addMeshInstance(Scene::Node& node, const Renderer& renderer) = 0;
+    /// Submit a visible primitive with the material selected for this instance.
+    virtual void addPrimitiveSet(const Scene::Node& node, const Mesh::PrimitiveSet& primitiveSet,
+                                 const Resource::SharedPtr<Material>& material, const Renderer& renderer) = 0;
     /**
      * @brief      Adds a light node to the queue.
      *

@@ -1,8 +1,3 @@
-inline void Node::setParent(Node *parent) {
-    _parent = parent;
-    needUpdate();
-}
-
 inline Node* Node::getParent() const {
     return _parent;
 }
@@ -11,7 +6,7 @@ inline const std::string& Node::getName() const {
     return _name;
 }
 
-inline const Math::Vec3f& Node::getAbsolutePosition() {
+inline const Math::Vec3f& Node::getAbsolutePosition() const {
     if (_needUpdate) {
         update();
     }
@@ -19,7 +14,7 @@ inline const Math::Vec3f& Node::getAbsolutePosition() {
     return _absolutePosition;
 }
 
-inline const Math::Quatf& Node::getAbsoluteRotation() {
+inline const Math::Quatf& Node::getAbsoluteRotation() const {
     if (_needUpdate) {
         update();
     }
@@ -27,7 +22,7 @@ inline const Math::Quatf& Node::getAbsoluteRotation() {
     return _absoluteRotation;
 }
 
-inline const Math::Vec3f& Node::getAbsoluteScale() {
+inline const Math::Vec3f& Node::getAbsoluteScale() const {
     if (_needUpdate) {
         update();
     }
@@ -35,7 +30,7 @@ inline const Math::Vec3f& Node::getAbsoluteScale() {
     return _absoluteScale;
 }
 
-inline const Math::Mat4x4f& Node::getTransform() {
+inline const Math::Mat4x4f& Node::getTransform() const {
     if (_needUpdate) {
         update();
     }
