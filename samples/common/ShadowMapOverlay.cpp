@@ -88,7 +88,7 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
         }
     }
 
-    if (ImGui::IsItemVisible()) {
+    if (_showImage && ImGui::IsItemVisible()) {
         const auto& uv = _viewport.origin();
         const float span = _viewport.span();
         ImGui::GetWindowDrawList()->AddImage(window.getShadowMapTextureId(view, _display), lo, hi,

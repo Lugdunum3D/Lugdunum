@@ -27,8 +27,8 @@ bool Application::init(int argc, char* argv[]) {
         _bounds.toggle();
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || !options.culling) {
-            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling | --benchmark-culling-quick) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
@@ -46,17 +46,22 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
     if (_benchmark) {
-        const auto pair = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
-            _benchmark->addCullingPair({name, false, [this, eye, target]() {
+        const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
+            SampleBenchmark::Scenario scenario{name, true, [this, eye, target]() {
                 using Space = lug::Graphics::Node::TransformSpace;
                 _camera->setPosition(eye, Space::Parent);
                 _camera->getCamera()->lookAt(target, {0.0f, 1.0f, 0.0f}, Space::World);
                 return true;
-            }});
+            }};
+            if (_benchmark->isInspector()) {
+                _benchmark->addInspectorCases(scenario);
+            } else {
+                _benchmark->addCullingPair(scenario);
+            }
         };
-        pair("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
-        pair("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
-        pair("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
+        addView("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
+        addView("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
+        addView("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
         return _benchmark->start(renderer, "sponza");
     }
 
