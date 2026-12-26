@@ -286,7 +286,7 @@ protected:
 TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     const auto defaults = Builder::Light(renderer).build()->getDirectionalShadowSettings();
     EXPECT_FALSE(defaults.enabled);
-    EXPECT_EQ(defaults.resolution, 1024u);
+    EXPECT_EQ(defaults.resolution, 2048u);
     EXPECT_EQ(defaults.cascadeCount, 1u);
     EXPECT_TRUE(defaults.stabilize);
     EXPECT_FLOAT_EQ(defaults.maxDistance, 30.f);
@@ -326,7 +326,7 @@ TEST_F(DirectionalShadows, BiasFollowsTheSnapshotAndCanBeBypassedWithoutDisablin
     sun->setDirectionalShadowSettings(settings);
     prepare();
     EXPECT_EQ(cascade.projection, projection);
-    EXPECT_EQ(cascade.mapResolution, 1024u);
+    EXPECT_EQ(cascade.mapResolution, settings.resolution);
     EXPECT_FLOAT_EQ(cascade.getNormalizedDepthBias(), 0.f);
     EXPECT_FLOAT_EQ(cascade.slopeBias, 0.f);
     settings.biasEnabled = true;
@@ -382,17 +382,18 @@ TEST_F(DirectionalShadows, RejectsInvalidBiasTermsIndependently) {
 }
 
 TEST_F(DirectionalShadows, RequestsDepthStorageOnlyForValidCascadesEvenWithoutStabilization) {
+    const auto initialResolution = settings.resolution;
     EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
     prepare();
-    EXPECT_EQ(view.getShadowCascade().mapResolution, 1024u);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, initialResolution);
 
     settings.stabilize = false;
-    settings.resolution = 2048;
+    settings.resolution = 1024;
     sun->setDirectionalShadowSettings(settings);
     view.updateShadowCascade(snapshot);
-    EXPECT_EQ(view.getShadowCascade().mapResolution, 1024u);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, initialResolution);
     prepare();
-    EXPECT_EQ(view.getShadowCascade().mapResolution, 2048u);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, settings.resolution);
 
     settings.maxDistance = 0.f;
     sun->setDirectionalShadowSettings(settings);
@@ -401,7 +402,7 @@ TEST_F(DirectionalShadows, RequestsDepthStorageOnlyForValidCascadesEvenWithoutSt
     settings.maxDistance = 30.f;
     sun->setDirectionalShadowSettings(settings);
     prepare();
-    EXPECT_EQ(view.getShadowCascade().mapResolution, 2048u);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, settings.resolution);
     sun->setDirectionalShadowSettings({});
     prepare();
     EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
@@ -508,6 +509,7 @@ TEST_F(DirectionalShadows, CameraAndSunCanQueryTheSameSnapshotIndependently) {
 }
 
 TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
+    const auto firstResolution = settings.resolution;
     auto other = Builder::Light(renderer).build();
     other->setType(Render::Light::Type::Directional);
     other->setDirection({1, 0, 0});
@@ -531,7 +533,7 @@ TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
     closeView.updateShadowCascade(snapshot);
     ASSERT_TRUE(closeView.getShadowCascade().isValid());
     EXPECT_FLOAT_EQ(closeView.getShadowCascade().splitFar, 5.f);
-    EXPECT_EQ(closeView.getShadowCascade().mapResolution, 1024u);
+    EXPECT_EQ(closeView.getShadowCascade().mapResolution, firstResolution);
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 30.f);
 
     sun->setDirectionalShadowSettings({});
@@ -539,7 +541,7 @@ TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
     ASSERT_TRUE(view.getShadowCascade().isValid());
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 8.f);
     EXPECT_EQ(view.getShadowCascade().mapResolution, 512u);
-    EXPECT_EQ(closeView.getShadowCascade().mapResolution, 1024u);
+    EXPECT_EQ(closeView.getShadowCascade().mapResolution, firstResolution);
     EXPECT_FLOAT_EQ(view.getShadowCascade().view(2, 0), -1.f);
 }
 
