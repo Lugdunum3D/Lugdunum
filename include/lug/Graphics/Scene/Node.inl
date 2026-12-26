@@ -22,6 +22,13 @@ inline const Render::Light* Node::getLight() const {
     return _light.get();
 }
 
+inline void Node::setCastShadows(bool enabled) {
+    if (_meshInstance.castShadows != enabled) {
+        _meshInstance.castShadows = enabled;
+        Render::DirtyObject::setDirty();
+    }
+}
+
 inline Render::Camera::Camera* Node::getCamera() {
     return _camera.get();
 }

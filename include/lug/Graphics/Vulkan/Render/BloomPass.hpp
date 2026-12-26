@@ -72,8 +72,6 @@ private:
 
         API::Framebuffer hdrFramebuffer;
 
-        bool freeDescriptorSets{false};
-
         std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
     };
 
@@ -104,10 +102,11 @@ public:
     const Vulkan::API::Semaphore& getBloomSemaphore(uint32_t currentImageIndex) const;
     const Vulkan::API::Semaphore& getHdrSemaphore(uint32_t currentImageIndex) const;
 
-    bool initBlurPass();
-    bool buildEndCommandBuffer();
+    bool onSwapchainRecreated(bool rebuildOffscreen);
 
 private:
+    bool initBlurPass();
+    bool buildEndCommandBuffer();
     bool renderBlurPass(uint32_t currentImageIndex);
     bool initHdrPipeline();
     bool initBlendPipeline();

@@ -48,8 +48,8 @@ public:
     virtual bool init(const std::vector<API::ImageView>& imageViews) = 0;
     virtual void destroy() = 0;
 
-    virtual bool setSwapchainImageViews(const std::vector<API::ImageView>& imageViews) = 0;
-    virtual bool initFrameDatas(const std::vector<API::ImageView>& imageViews) = 0;
+    /// Called with the device idle and fresh image views, even if the extent is unchanged.
+    virtual bool onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) = 0;
 
 protected:
     Renderer& _renderer;

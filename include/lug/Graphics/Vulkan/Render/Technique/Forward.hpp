@@ -122,8 +122,7 @@ public:
     bool init(const std::vector<API::ImageView>& imageViews) override final;
     void destroy() override final;
 
-    bool setSwapchainImageViews(const std::vector<API::ImageView>& imageViews) override final;
-    bool initFrameDatas(const std::vector<API::ImageView>& imageViews) override final;
+    bool onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) override final;
 
     const API::Image& getGlowOffscreenImage(uint32_t currentImageIndex) const;
     const API::ImageView& getGlowOffscreenImageView(uint32_t currentImageIndex) const;
@@ -131,7 +130,8 @@ public:
     const API::ImageView& getSceneOffscreenImageView(uint32_t currentImageIndex) const;
 
 private:
-    bool initFramedata(uint32_t nb, const API::ImageView& swapchainImageView);
+    bool initAttachments(uint32_t nb);
+    bool buildFramebuffer(FrameData& frameData);
 
 private:
     std::vector<FrameData> _framesData;

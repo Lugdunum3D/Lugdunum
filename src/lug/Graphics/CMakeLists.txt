@@ -28,6 +28,7 @@ set(SRC
     ${SRCROOT}/Render/Material.cpp
     ${SRCROOT}/Render/Mesh.cpp
     ${SRCROOT}/Render/RenderScene.cpp
+    ${SRCROOT}/Render/ShadowCascade.cpp
     ${SRCROOT}/Render/SkyBox.cpp
     ${SRCROOT}/Render/Texture.cpp
     ${SRCROOT}/Render/View.cpp
@@ -188,6 +189,7 @@ set(INC
     ${INCROOT}/Render/Mesh.hpp
     ${INCROOT}/Render/Mesh.inl
     ${INCROOT}/Render/RenderScene.hpp
+    ${INCROOT}/Render/ShadowCascade.hpp
     ${INCROOT}/Render/SkyBox.hpp
     ${INCROOT}/Render/SkyBox.inl
     ${INCROOT}/Render/Target.hpp

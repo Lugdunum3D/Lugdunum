@@ -13,6 +13,15 @@ inline void Light::setDirection(const Math::Vec3f& direction) {
     _direction = direction;
 }
 
+inline void Light::setDirectionalShadowSettings(const DirectionalShadowSettings& settings) {
+    ::lug::Graphics::Render::DirtyObject::setDirty();
+    _directionalShadows = settings;
+}
+
+inline const DirectionalShadowSettings& Light::getDirectionalShadowSettings() const {
+    return _directionalShadows;
+}
+
 inline void Light::setConstantAttenuation(float constantAttenuation) {
     ::lug::Graphics::Render::DirtyObject::setDirty();
     _constantAttenuation = constantAttenuation;

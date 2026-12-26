@@ -359,14 +359,6 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
     }
     frameData.fence.reset();
 
-    if (frameData.freeDescriptorSets) {
-        for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetCache->free(descriptorSet);
-        }
-        frameData.freeDescriptorSets = false;
-        frameData.texturesDescriptorSets.clear();
-    }
-
     frameData.graphicsCmdBuffer.reset();
     frameData.graphicsCmdBuffer.begin();
 
@@ -1209,17 +1201,48 @@ bool BloomPass::initPipelines() {
     return initBlurPipeline(_horizontalPipeline, 1) && initBlurPipeline(_verticalPipeline, 0) && initBlendPipeline() && initHdrPipeline();
 }
 
+bool BloomPass::onSwapchainRecreated(bool rebuildOffscreen) {
+    if (rebuildOffscreen) {
+        // The device is idle. Drop cached bindings before the new images can reuse old handles.
+        for (auto& frame : _framesData) {
+            for (auto* bindings : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
+                for (const auto* descriptor : *bindings) {
+                    _texturesDescriptorSetCache->free(descriptor);
+                }
+                bindings->clear();
+            }
+            frame.blurPasses.clear();
+            frame.blendPass = {};
+        }
+        if (!initBlurPass() || !buildEndCommandBuffer()) {
+            return false;
+        }
+    }
+
+    // Only the final HDR pass targets the swapchain, including when bloom is disabled.
+    const auto& swapchain = _window.getSwapchain();
+    for (size_t i = 0; i < _framesData.size(); ++i) {
+        API::Builder::Framebuffer builder(_renderer.getDevice());
+        builder.setRenderPass(_hdrPipeline.getRenderPass());
+        builder.addAttachment(&swapchain.getImagesViews()[i]);
+        builder.setWidth(swapchain.getExtent().width);
+        builder.setHeight(swapchain.getExtent().height);
+
+        VkResult result{VK_SUCCESS};
+        if (!builder.build(_framesData[i].hdrFramebuffer, &result)) {
+            LUG_LOG.error("BloomPass::onSwapchainRecreated: Can't create HDR framebuffer: {}", result);
+            return false;
+        }
+    }
+    return true;
+}
+
 bool BloomPass::initBlurPass() {
     uint32_t frameDataSize = (uint32_t)_window.getSwapchain().getImages().size();
     API::Device& device = _renderer.getDevice();
 
     API::Builder::DeviceMemory deviceMemoryBuilder(device);
     deviceMemoryBuilder.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-
-    // Free all descriptor sets after next frameData.fence.wait()
-    for (auto& frameData: _framesData) {
-        frameData.freeDescriptorSets = true;
-    }
 
     // Create images
     {
@@ -1507,22 +1530,6 @@ bool BloomPass::initBlurPass() {
                 }
             }
 
-            // Hdr framebuffer
-            {
-                const API::RenderPass* renderPass = _hdrPipeline.getRenderPass();
-
-                API::Builder::Framebuffer framebufferBuilder(_renderer.getDevice());
-                framebufferBuilder.setRenderPass(renderPass);
-                framebufferBuilder.addAttachment(&_window.getSwapchain().getImagesViews()[i]);
-                framebufferBuilder.setWidth(_window.getSwapchain().getImages()[i].getExtent().width);
-                framebufferBuilder.setHeight(_window.getSwapchain().getImages()[i].getExtent().height);
-
-                VkResult result{VK_SUCCESS};
-                if (!framebufferBuilder.build(_framesData[i].hdrFramebuffer, &result)) {
-                    LUG_LOG.error("BloomPass::initBlurPass: Can't create hdr framebuffer: {}", result);
-                    return false;
-                }
-            }
         }
     }
 

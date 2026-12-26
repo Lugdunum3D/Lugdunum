@@ -1,5 +1,10 @@
 #include <lug/Graphics/Render/View.hpp>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <lug/Graphics/Render/RenderScene.hpp>
 #include <lug/Graphics/Render/Target.hpp>
+#include <lug/Graphics/Scene/Node.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -15,6 +20,34 @@ Math::Geometry::Frustumf View::getCullingFrustum() const {
         return _frozenFrustum;
     }
     return Math::Geometry::Frustumf::fromViewProjection(_camera->getProjectionMatrix() * _camera->getViewMatrix());
+}
+
+void View::updateShadowCascade(const RenderScene& scene) {
+    // Follow the live camera even when its visibility query is frozen or disabled.
+    if (_camera && _camera->getParent()) {
+        for (const auto& light : scene.getLights()) {
+            if (light.data.type != static_cast<uint32_t>(Light::Type::Directional) || !light.shadows.enabled) {
+                continue;
+            }
+
+            // The first enabled directional light in scene order owns the single cascade.
+            const auto& settings = light.shadows;
+            const float farPlane = _camera->getZFar();
+            if (settings.cascadeCount != 1 || settings.resolution == 0 ||
+                !std::isfinite(settings.maxDistance) || !std::isfinite(farPlane)) {
+                break;
+            }
+            auto cascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
+                                              _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
+                                              light.data.direction, settings.stabilize ? settings.resolution : 0);
+            // Reuse the per-view index buffer across frames.
+            cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
+            cascade.selectCasters(scene);
+            _shadowCascade = std::move(cascade);
+            return;
+        }
+    }
+    _shadowCascade = {};
 }
 
 void View::setFrustumFrozen(bool frozen) {
