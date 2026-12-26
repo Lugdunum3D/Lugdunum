@@ -34,6 +34,7 @@ bool Application::init(int argc, char* argv[]) {
         _benchmark = std::make_unique<SampleBenchmark>(options);
     }
 
+    getGraphicsInfo().rendererInitInfo.gpuProfiling = !_benchmark;
     if (!beginInit(argc, argv)) {
         return false;
     }

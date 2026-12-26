@@ -83,6 +83,11 @@
     macro(vkGetDeviceQueue)                             \
     macro(vkDeviceWaitIdle)                             \
     macro(vkDestroyDevice)                              \
+    macro(vkCreateQueryPool)                            \
+    macro(vkDestroyQueryPool)                           \
+    macro(vkGetQueryPoolResults)                        \
+    macro(vkCmdResetQueryPool)                          \
+    macro(vkCmdWriteTimestamp)                          \
     macro(vkCreateSemaphore)                            \
     macro(vkCreateCommandPool)                          \
     macro(vkAllocateCommandBuffers)                     \

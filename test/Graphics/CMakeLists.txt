@@ -9,6 +9,7 @@ set(SRC
     ${SRC_ROOT}/ShadowCascade.cpp
     ${SRC_ROOT}/ShadowMapViewport.cpp
     ${SRC_ROOT}/WorldBounds.cpp
+    ${SRC_ROOT}/Vulkan/GpuProfiler.cpp
     ${SRC_ROOT}/Vulkan/Queue.cpp
     ${SRC_ROOT}/Vulkan/Shaders.cpp
 )

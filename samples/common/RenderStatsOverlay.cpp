@@ -135,6 +135,19 @@ void RenderStatsOverlay::draw(lug::Graphics::Render::View& view) const {
     }
 
     const auto& frame = _latest.frame;
+    const auto& gpu = frame.gpu;
+    if (gpu.frameNumber && ImGui::CollapsingHeader("GPU timings", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextColored(accent, "Forward       %7.3f ms", gpu.forwardMs);
+        ImGui::SetItemTooltip("Graphics queue only. Excludes HDR, bloom and ImGui. Pass timings can overlap.");
+        if (gpu.shadowPasses) {
+            ImGui::Text("Shadow map    %7.3f ms", gpu.shadowMs);
+        } else {
+            ImGui::TextDisabled("Shadow map          off");
+        }
+        ImGui::Text("Scene         %7.3f ms", gpu.sceneMs);
+        ImGui::TextDisabled("GPU frame %llu   |   %u view%s", static_cast<unsigned long long>(gpu.frameNumber),
+                            gpu.viewCount, gpu.viewCount == 1 ? "" : "s");
+    }
     if (ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen)) {
         counter("Scene triangles", frame.triangles);
         counter("Draw calls", frame.drawCalls);

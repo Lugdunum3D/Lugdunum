@@ -20,6 +20,7 @@
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/Material.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/MaterialTextures.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/SkyBox.hpp>
+#include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -149,6 +150,7 @@ private:
     const API::Queue* _transferQueue{nullptr};
     API::CommandPool _transferCommandPool;
 
+    GpuProfiler _gpuProfiler;
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
     std::unique_ptr<ShadowMapPass> _shadowMapPass;

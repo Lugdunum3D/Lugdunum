@@ -177,14 +177,20 @@ bool Forward::render(
         frameData.cameraBuffer = cameraBuffer;
     }
 
-    frameData.renderFence.wait();
-    frameData.renderFence.reset();
+    if (!frameData.renderFence.wait()) {
+        return false;
+    }
+    _gpuProfiler.collect(currentImageIndex, stats.gpu);
+    if (!frameData.renderFence.reset()) {
+        return false;
+    }
 
     if (!frameData.renderCmdBuffer.reset() || !frameData.renderCmdBuffer.begin()) {
         return false;
     }
 
     const auto& cascade = _renderView.getShadowCascade();
+    _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
     VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
         stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascade);
@@ -239,6 +245,7 @@ bool Forward::render(
         beginRenderPass.clearValues[2].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
         beginRenderPass.clearValues[3].depthStencil = {1.0f, 0};
 
+        _gpuProfiler.beginScene(frameData.renderCmdBuffer, currentImageIndex);
         frameData.renderCmdBuffer.beginRenderPass(*renderPass, beginRenderPass);
 
         const VkViewport vkViewport{
@@ -729,6 +736,7 @@ bool Forward::render(
         frameData.renderCmdBuffer.pipelineBarrier(afterResolve, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
     }
 
+    _gpuProfiler.end(frameData.renderCmdBuffer, currentImageIndex);
     if (!frameData.renderCmdBuffer.end() || !frameData.transferCmdBuffer.end()) {
         return false;
     }
@@ -750,6 +758,7 @@ bool Forward::render(
         return false;
     }
 
+    _gpuProfiler.submitted(currentImageIndex, stats.frameNumber);
     std::vector<VkSemaphore> waitSemaphores {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)};
     std::vector<VkSemaphore> signalSemaphores {static_cast<VkSemaphore>(drawCompleteSemaphore)};
     if (_renderer.isBloomEnabled()) {
@@ -816,6 +825,9 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
 
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
 
+    if (_renderer.getInfo().gpuProfiling) {
+        _gpuProfiler.init(_renderer.getDevice(), _graphicsQueue->getQueueFamily()->getIdx(), static_cast<uint32_t>(imageViews.size()));
+    }
     _framesData.resize(imageViews.size());
     for (uint32_t i = 0; i < _framesData.size(); ++i) {
         // Create the render fence
@@ -892,6 +904,7 @@ void Forward::destroy() {
 
     // FrameData owns the framebuffers, attachments and command buffers.
     _framesData.clear();
+    _gpuProfiler.destroy();
     _shadowMapPass.reset();
     _requestedShadowResolution = 0;
     _fallbackSampler.destroy();

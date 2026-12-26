@@ -27,6 +27,17 @@ struct RenderStats {
         }
     };
 
+    /// Completed GPU work for an earlier frame. A zero frame number means no sample.
+    /// Durations sum the sequential views. Shadow and scene intervals can overlap.
+    struct Gpu {
+        uint64_t frameNumber{0};
+        uint32_t viewCount{0};
+        uint32_t shadowPasses{0};
+        double shadowMs{0.0};
+        double sceneMs{0.0};   // Main pass including optional MSAA resolves.
+        double forwardMs{0.0}; // Entire graphics submission, excluding HDR, bloom and GUI.
+    };
+
     struct Frame {
         uint64_t frameNumber{0};
         float frameTimeMs{0.0f}; // Application frame interval supplied to beginFrame.
@@ -39,6 +50,7 @@ struct RenderStats {
         uint32_t guiDrawCalls{0};
         uint64_t triangles{0}; // Scene triangles submitted, including instances.
 
+        Gpu gpu;
         Culling culling;
         uint32_t descriptorCacheHits{0};
         uint32_t descriptorCacheMisses{0};
