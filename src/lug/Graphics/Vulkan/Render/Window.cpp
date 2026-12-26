@@ -1,4 +1,5 @@
 #include <cstring>
+#include <utility>
 #include <imgui.h>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
@@ -46,11 +47,6 @@ bool Window::pollEvent(lug::Window::Event& event) {
     if (lug::Window::Window::pollEvent(event)) {
         if (event.type == lug::Window::Event::Type::Resize) {
             _swapchain.setOutOfDate(true);
-
-            // Update the RenderView
-            for (auto& renderView : _renderViews) {
-                renderView->update();
-            }
         }
 
         if (_isGuiInitialized) {
@@ -75,36 +71,14 @@ bool Window::beginFrame(const lug::System::Time &elapsedTime) {
         }
     }
 
-    if (_isGuiInitialized == true) {
-        _guiInstance.beginFrame(elapsedTime);
-    }
-
     while (_swapchain.isOutOfDate() || !_swapchain.getNextImage(&_currentImageIndex, static_cast<VkSemaphore>(acquireImageData->completeSemaphore))) {
-        if (_swapchain.isOutOfDate()) {
-            if (!initSwapchainCapabilities() || !initSwapchain() || !buildCommandBuffers()) {
-                return false;
-            }
-
-            if (_isGuiInitialized == true) {
-                if (!_guiInstance.initFramebuffers(_swapchain.getImagesViews())) {
-                    LUG_LOG.error("Window::beginFrame: Failed to initialise Gui framebuffers");
-                    return false;
-                }
-            }
-
-            for (auto& renderView: _renderViews) {
-                View* renderView_ = static_cast<View*>(renderView.get());
-
-                if (!renderView_->getRenderTechnique()->setSwapchainImageViews(_swapchain.getImagesViews()) ||
-                    !renderView_->getRenderTechnique()->initFrameDatas(_swapchain.getImagesViews())) {
-                    return false;
-                }
-
-                renderView_->setDirty();
-            }
-        } else {
+        if (!_swapchain.isOutOfDate() || !recreateSwapchain()) {
             return false;
         }
+    }
+
+    if (_isGuiInitialized) {
+        _guiInstance.beginFrame(elapsedTime);
     }
 
     // Set previous AcquireImageData free
@@ -327,7 +301,44 @@ bool Window::initPresentQueue() {
     return true;
 }
 
-bool Window::initSwapchain() {
+bool Window::recreateSwapchain() {
+    // All views and post-processing queues must be finished with the old attachments.
+    if (!_renderer.getDevice().waitIdle() || !initSwapchainCapabilities()) {
+        return false;
+    }
+    for (auto& frame : _framesData) {
+        for (auto& commandBuffer : frame.cmdBuffers) {
+            if (!commandBuffer.reset()) {
+                return false;
+            }
+        }
+    }
+
+    // Keep the previous image views alive until all dependent framebuffers have been replaced.
+    API::Swapchain previous = std::move(_swapchain);
+    if (!initSwapchain(static_cast<VkSwapchainKHR>(previous))) {
+        return false;
+    }
+    const auto& imageViews = _swapchain.getImagesViews();
+    if (imageViews.size() != _framesData.size() || _swapchain.getFormat().format != previous.getFormat().format) {
+        LUG_LOG.error("Window::recreateSwapchain: changing image count or format requires renderer reinitialization");
+        return false;
+    }
+
+    if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
+        return false;
+    }
+    for (auto& renderView : _renderViews) {
+        auto& view = static_cast<View&>(*renderView);
+        view.update();
+        if (!view.getRenderTechnique()->onSwapchainRecreated(imageViews)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Window::initSwapchain(VkSwapchainKHR oldSwapchain) {
     PhysicalDeviceInfo* info = _renderer.getPhysicalDeviceInfo();
 
     API::Builder::Swapchain swapchainBuilder(_renderer.getDevice());
@@ -361,7 +372,7 @@ bool Window::initSwapchain() {
     }
 
     swapchainBuilder.setSurface(static_cast<VkSurfaceKHR>(_surface));
-    swapchainBuilder.setOldSwapchain(static_cast<VkSwapchainKHR>(_swapchain));
+    swapchainBuilder.setOldSwapchain(oldSwapchain);
 
     // Create the swapchain
     {
@@ -380,21 +391,9 @@ bool Window::initSwapchain() {
             swapchainBuilder.setQueueFamilyIndices({_presentQueueFamily->getIdx()});
         }
 
-        // Reset command buffers because they use the swapchain images
-        _presentQueue->waitIdle();
-        {
-            uint32_t frameDataSize = (uint32_t)_swapchain.getImages().size();
-
-            for (uint32_t i = 0; i < frameDataSize; ++i) {
-                for (uint32_t j = 0; j < _framesData[i].cmdBuffers.size(); ++j) {
-                    _framesData[i].cmdBuffers[j].reset();
-                }
-            }
-        }
-
         VkResult result{VK_SUCCESS};
         if (!swapchainBuilder.build(_swapchain, &result)) {
-            LUG_LOG.error("Window::initPresentQueue: Can't create swapchain: {}", result);
+            LUG_LOG.error("Window::initSwapchain: Can't create swapchain: {}", result);
             return false;
         }
 

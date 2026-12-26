@@ -83,7 +83,8 @@ private:
     bool initSurface();
     bool initSwapchainCapabilities();
     bool initPresentQueue();
-    bool initSwapchain();
+    bool initSwapchain(VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
+    bool recreateSwapchain();
     bool initFramesData();
 
     bool buildBeginCommandBuffer();

@@ -733,7 +733,7 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
     }
 
     _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this);
-    return _bloomPass->init() && initFrameDatas(imageViews);
+    return _bloomPass->init() && onSwapchainRecreated(imageViews);
 }
 
 void Forward::destroy() {
@@ -776,65 +776,46 @@ void Forward::destroy() {
     _transferCommandPool.destroy();
 }
 
-bool Forward::setSwapchainImageViews(const std::vector<API::ImageView>& imageViews) {
-    for (uint32_t i = 0; i < imageViews.size(); ++i) {
-        _framesData[i].framebuffer.swapchainImageView = &imageViews[i];
+bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
+    if (imageViews.empty() || imageViews.size() != _framesData.size()) {
+        return false;
     }
 
-    return true;
-}
-
-bool Forward::initFrameDatas(const std::vector<API::ImageView>& imageViews) {
-    _framesData.resize(imageViews.size());
+    // All images in this view share one extent and sample count.
+    const auto& first = _framesData.front().framebuffer;
+    const auto& extent = _renderView.getViewport().extent;
+    const bool rebuildOffscreen = !static_cast<VkImage>(first.depthBuffer.image) ||
+        first.antialiasing != _renderer.getAntialiasing() ||
+        first.depthBuffer.image.getExtent().width != static_cast<uint32_t>(extent.width) ||
+        first.depthBuffer.image.getExtent().height != static_cast<uint32_t>(extent.height);
 
     for (uint32_t i = 0; i < imageViews.size(); ++i) {
-        if (!initFramedata(i, imageViews[i])) {
+        auto& frame = _framesData[i];
+        frame.framebuffer.swapchainImageView = &imageViews[i];
+        if (rebuildOffscreen && !initAttachments(i)) {
+            return false;
+        }
+        // A VkFramebuffer captures attachment handles at creation, even at the same resolution.
+        if (!buildFramebuffer(frame)) {
             return false;
         }
     }
 
-    return _bloomPass->initBlurPass() && _bloomPass->buildEndCommandBuffer();
+    return _bloomPass->onSwapchainRecreated(rebuildOffscreen);
 }
 
-bool Forward::initFramedata(uint32_t nb, const API::ImageView& swapchainImageView) {
+bool Forward::initAttachments(uint32_t nb) {
     auto& frameData = _framesData[nb];
     const auto& viewport = _renderView.getViewport();
-
-    frameData.framebuffer.swapchainImageView = &swapchainImageView;
-
-    // We don't need to init / re-init the images if we already have them with the good resolution and aliasing
-    // and if the render view isn't dirty for this frame
-    if (!_renderView.isDirty(nb)
-        && frameData.framebuffer.antialiasing == _renderer.getAntialiasing()
-        && static_cast<VkImage>(frameData.framebuffer.depthBuffer.image)
-        && frameData.framebuffer.depthBuffer.image.getExtent().width == viewport.extent.width
-        && frameData.framebuffer.depthBuffer.image.getExtent().height == viewport.extent.height
-    ) {
-        return true;
+    auto& fb = frameData.framebuffer;
+    fb.framebuffer.destroy();
+    for (auto* attachment : {&fb.depthBuffer, &fb.skyboxImage, &fb.sceneImage, &fb.glowImage,
+                             &fb.sampledSkyboxImage, &fb.sampledSceneImage, &fb.sampledGlowImage}) {
+        attachment->imageView.destroy();
+        attachment->image.destroy();
     }
-
-    _renderView.clearDirty(nb);
-
-    // Destroy everything to build up
-    {
-        frameData.framebuffer.depthBuffer.imageView.destroy();
-        frameData.framebuffer.depthBuffer.image.destroy();
-
-        frameData.framebuffer.skyboxImage.imageView.destroy();
-        frameData.framebuffer.skyboxImage.image.destroy();
-        frameData.framebuffer.sceneImage.imageView.destroy();
-        frameData.framebuffer.sceneImage.image.destroy();
-        frameData.framebuffer.glowImage.imageView.destroy();
-        frameData.framebuffer.glowImage.image.destroy();
-
-
-        frameData.framebuffer.memory.destroy();
-
-        frameData.framebuffer.framebuffer.destroy();
-    }
-
-    // Build everything
-    frameData.framebuffer.antialiasing = _renderer.getAntialiasing();
+    fb.memory.destroy();
+    fb.antialiasing = _renderer.getAntialiasing();
 
     // Build images
     {
@@ -1103,44 +1084,6 @@ bool Forward::initFramedata(uint32_t nb, const API::ImageView& swapchainImageVie
         }
     }
 
-    // Build the framebuffer
-    {
-        auto basePipelineId = Pipeline::getModelBaseId();
-        auto extraPart = basePipelineId.getModelExtraPart();
-        extraPart.antialiasing = static_cast<uint32_t>(frameData.framebuffer.antialiasing);
-
-        const auto& basePipeline = _renderer.getPipeline(Pipeline::Id::createModel(basePipelineId.getModelPrimitivePart(), basePipelineId.getModelMaterialPart(), extraPart));
-
-        if (!basePipeline) {
-            return false;
-        }
-
-        const API::RenderPass* renderPass = basePipeline->getPipelineAPI().getRenderPass();
-
-        API::Builder::Framebuffer framebufferBuilder(_renderer.getDevice());
-
-        framebufferBuilder.setRenderPass(renderPass);
-
-        if (frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
-            framebufferBuilder.addAttachment(&frameData.framebuffer.skyboxImage.imageView);
-        }
-        else {
-            framebufferBuilder.addAttachment(frameData.framebuffer.swapchainImageView);
-        }
-        framebufferBuilder.addAttachment(&frameData.framebuffer.sceneImage.imageView);
-        framebufferBuilder.addAttachment(&frameData.framebuffer.glowImage.imageView);
-        framebufferBuilder.addAttachment(&frameData.framebuffer.depthBuffer.imageView);
-        framebufferBuilder.setWidth(static_cast<uint32_t>(viewport.extent.width));
-        framebufferBuilder.setHeight(static_cast<uint32_t>(viewport.extent.height));
-
-        VkResult result{VK_SUCCESS};
-        if (!framebufferBuilder.build(frameData.framebuffer.framebuffer, &result)) {
-            LUG_LOG.error("Forward::initFramebuffers: Can't create framebuffer: {}", result);
-            return false;
-        }
-    }
-
-
     // Submit queue
     if (!_transferQueue->submit(
         imagesLayoutCmdBuffer,
@@ -1161,6 +1104,34 @@ bool Forward::initFramedata(uint32_t nb, const API::ImageView& swapchainImageVie
     fence.destroy();
     imagesLayoutCmdBuffer.destroy();
 
+    return true;
+}
+
+bool Forward::buildFramebuffer(FrameData& frameData) {
+    auto baseId = Pipeline::getModelBaseId();
+    auto extra = baseId.getModelExtraPart();
+    const auto& fb = frameData.framebuffer;
+    extra.antialiasing = static_cast<uint32_t>(fb.antialiasing);
+    const auto& pipeline = _renderer.getPipeline(Pipeline::Id::createModel(
+        baseId.getModelPrimitivePart(), baseId.getModelMaterialPart(), extra));
+    if (!pipeline) {
+        return false;
+    }
+
+    API::Builder::Framebuffer builder(_renderer.getDevice());
+    builder.setRenderPass(pipeline->getPipelineAPI().getRenderPass());
+    builder.addAttachment(fb.antialiasing == Renderer::Antialiasing::NoAA ? fb.swapchainImageView : &fb.skyboxImage.imageView);
+    builder.addAttachment(&fb.sceneImage.imageView);
+    builder.addAttachment(&fb.glowImage.imageView);
+    builder.addAttachment(&fb.depthBuffer.imageView);
+    builder.setWidth(fb.depthBuffer.image.getExtent().width);
+    builder.setHeight(fb.depthBuffer.image.getExtent().height);
+
+    VkResult result{VK_SUCCESS};
+    if (!builder.build(frameData.framebuffer.framebuffer, &result)) {
+        LUG_LOG.error("Forward::buildFramebuffer: Can't create framebuffer: {}", result);
+        return false;
+    }
     return true;
 }
 
