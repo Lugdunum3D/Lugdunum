@@ -29,7 +29,7 @@ void RenderScene::extractNode(const Scene::Node& node) {
     }
 
     if (const auto* light = node.getLight()) {
-        _lights.push_back({node.getAbsolutePosition(), light->getDistance(), {}});
+        _lights.push_back({node.getAbsolutePosition(), light->getDistance(), {}, light->getDirectionalShadowSettings()});
         light->getData(_lights.back().data, node);
     }
 }

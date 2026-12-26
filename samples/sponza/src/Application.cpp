@@ -112,6 +112,9 @@ bool Application::initScene() {
     lightBuilder.setType(Render::Light::Type::Directional);
     lightBuilder.setColor({2.8f, 2.45f, 2.1f, 1.0f});
     lightBuilder.setDirection({-0.45f, -1.0f, 0.55f});
+    Render::DirectionalShadowSettings shadows;
+    shadows.enabled = true;
+    lightBuilder.setDirectionalShadowSettings(shadows);
     auto sun = lightBuilder.build();
     if (!ambient || !sun) {
         return false;

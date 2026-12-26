@@ -5,6 +5,7 @@
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
 #include <lug/Graphics/Render/DirtyObject.hpp>
+#include <lug/Graphics/Render/ShadowCascade.hpp>
 #include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
@@ -15,6 +16,7 @@ namespace Camera {
 class Camera;
 } // Camera
 
+class RenderScene;
 class Target;
 
 class LUG_GRAPHICS_API View: public DirtyObject {
@@ -139,8 +141,11 @@ public:
     /// Maps the frozen clip volume back to world space when isFrustumFrozen().
     const Math::Mat4x4f& getFrozenInverseViewProjection() const;
 
+    /// Receiver volume prepared for the last rendered frame. Invalid without an enabled sun.
+    const ShadowCascade& getShadowCascade() const { return _shadowCascade; }
+
     /**
-     * @brief      Update the render queue
+     * @brief      Update the viewport and scissor
      */
     void update();
 
@@ -148,6 +153,8 @@ public:
     virtual bool endFrame() = 0;
 
 protected:
+    void updateShadowCascade(const RenderScene& scene);
+
     const Target* _renderTarget;
     InitInfo _info;
 
@@ -155,6 +162,7 @@ protected:
     Scissor _scissor{};
     Math::Vec3f _clearColor{0.0f, 0.0f, 0.0f};
     Resource::SharedPtr<Camera::Camera> _camera{nullptr};
+    ShadowCascade _shadowCascade;
     bool _frustumCullingEnabled{true};
     Math::Geometry::Frustumf _frozenFrustum;
     Math::Mat4x4f _frozenInverseViewProjection{Math::Mat4x4f::identity()};

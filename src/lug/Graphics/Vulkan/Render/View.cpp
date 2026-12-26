@@ -62,6 +62,7 @@ bool View::render(::lug::Graphics::Render::FrameScenes& scenes, const API::Semap
     const auto elapsed = std::chrono::steady_clock::now() - start;
     _visibility.stats.queueBuildTimeMs = std::chrono::duration<float, std::milli>(elapsed).count();
     _renderer.getCurrentFrameStats().culling += _visibility.stats;
+    updateShadowCascade(scene);
     return _renderTechnique->render(_renderQueue, imageReadySemaphore, _drawCompleteSemaphores[currentImageIndex], currentImageIndex);
 }
 

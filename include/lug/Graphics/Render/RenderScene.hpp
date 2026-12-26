@@ -36,6 +36,7 @@ public:
         Math::Vec3f worldPosition;
         float range;
         Light::Data data{};
+        DirectionalShadowSettings shadows{};
     };
 
     /// Replace the snapshot and invalidate all previous visibility indices.

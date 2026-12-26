@@ -18,6 +18,7 @@ Resource::SharedPtr<Render::Light> Light::build() {
     light->_type = _type;
     light->_color = _color;
     light->_direction = _direction;
+    light->_directionalShadows = _directionalShadows;
     light->_constantAttenuation = _constantAttenuation;
     light->_distance = _distance;
     light->_linearAttenuation = _linearAttenuation;

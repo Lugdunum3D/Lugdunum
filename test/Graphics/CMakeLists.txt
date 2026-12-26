@@ -6,6 +6,7 @@ set(SRC
     ${SRC_ROOT}/PrimitiveBounds.cpp
     ${SRC_ROOT}/RenderScene.cpp
     ${SRC_ROOT}/SceneTest.hpp
+    ${SRC_ROOT}/ShadowCascade.cpp
     ${SRC_ROOT}/WorldBounds.cpp
     ${SRC_ROOT}/Vulkan/Queue.cpp
     ${SRC_ROOT}/Vulkan/Shaders.cpp

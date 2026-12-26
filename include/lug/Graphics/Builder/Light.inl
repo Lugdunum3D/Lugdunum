@@ -10,6 +10,10 @@ inline void Light::setDirection(const Math::Vec3f& direction) {
     _direction = direction;
 }
 
+inline void Light::setDirectionalShadowSettings(const Render::DirectionalShadowSettings& settings) {
+    _directionalShadows = settings;
+}
+
 inline void Light::setConstantAttenuation(float constantAttenuation) {
     _constantAttenuation = constantAttenuation;
 }

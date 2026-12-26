@@ -37,6 +37,7 @@ public:
     void setType(Render::Light::Type type);
     void setColor(const Math::Vec4f& color);
     void setDirection(const Math::Vec3f& direction);
+    void setDirectionalShadowSettings(const Render::DirectionalShadowSettings& settings);
     void setConstantAttenuation(float constantAttenuation);
     void setDistance(float distance);
     void setLinearAttenuation(float linearAttenuation);
@@ -52,6 +53,7 @@ protected:
     std::string _name;
 
     Render::Light::Type _type{Render::Light::Type::Ambient};
+    Render::DirectionalShadowSettings _directionalShadows;
 
     Math::Vec4f _color{0.0f, 0.0f, 0.0f, 1.0f};
     Math::Vec3f _direction{0.0f, 0.0f, 0.0f};

@@ -20,6 +20,15 @@ class Node;
 
 namespace Render {
 
+/// CPU settings for a directional light. Keep these out of the shader's Light::Data.
+struct DirectionalShadowSettings {
+    bool enabled{false};
+    bool stabilize{true}; // Reserved for texel alignment.
+    uint8_t cascadeCount{1}; // Only a single cascade is supported for now.
+    uint32_t resolution{1024};
+    float maxDistance{30.0f}; // Positive camera-space depth in scene units.
+};
+
 /**
  * @brief     Class for Light
  */
@@ -77,6 +86,10 @@ public:
      * @param[in]  direction  The direction
      */
     void setDirection(const Math::Vec3f& direction);
+
+    void setDirectionalShadowSettings(const DirectionalShadowSettings& settings);
+    const DirectionalShadowSettings& getDirectionalShadowSettings() const;
+
     /**
      * @brief      Sets the constant attenuation.
      *
@@ -189,6 +202,7 @@ private:
 
 protected:
     Type _type{Type::Ambient};
+    DirectionalShadowSettings _directionalShadows;
 
     Math::Vec4f _color{0.0f, 0.0f, 0.0f, 1.0f};
     Math::Vec3f _direction{0.0f, 0.0f, 0.0f};
