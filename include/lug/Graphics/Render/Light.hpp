@@ -23,7 +23,7 @@ namespace Render {
 /// CPU settings for a directional light. Keep these out of the shader's Light::Data.
 struct DirectionalShadowSettings {
     bool enabled{false};
-    bool stabilize{true}; // Reserved for texel alignment.
+    bool stabilize{true}; // Fit a rotation-invariant square and snap its center to the texel grid.
     uint8_t cascadeCount{1}; // Only a single cascade is supported for now.
     uint32_t resolution{1024};
     float maxDistance{30.0f}; // Positive camera-space depth in scene units.

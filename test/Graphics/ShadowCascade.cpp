@@ -83,6 +83,103 @@ TEST(ShadowProjection, HandlesOffCenterOrthographicCameras) {
     EXPECT_NEAR(hi.z(), 1.f, 1e-5f);
 }
 
+TEST(ShadowProjection, StableScaleCoversAllCornersThroughAFullRotation) {
+    const float fov = Geometry::radians(65.f);
+    const float aspect = 16.f / 9.f;
+    const auto projection = Geometry::perspective(fov, aspect, 0.05f, 100.f);
+    for (const Vec3f& sun : {Vec3f{0, -1, 0}, Vec3f{1, 0, 0}, Vec3f{-0.45f, -1.f, 0.55f}}) {
+        const auto initial = ShadowCascade::fit(Mat4x4f::identity(), projection, 0.05f, 30.f, sun, 1024);
+        ASSERT_TRUE(initial.isValid());
+        const float scale = initial.projection(0, 0);
+        for (int angle = 0; angle <= 360; ++angle) {
+            const auto world = Geometry::translate<float>({-8.5f, 1.55f, -0.3f}) *
+                               Geometry::rotate<float>(Geometry::radians(static_cast<float>(angle)), {0, 1, 0});
+            const auto cascade = ShadowCascade::fit(world, projection, 0.05f, 30.f, sun, 1024);
+            ASSERT_TRUE(cascade.isValid());
+            EXPECT_FLOAT_EQ(cascade.projection(0, 0), scale);
+            EXPECT_FLOAT_EQ(cascade.projection(1, 1), scale);
+            const auto vp = cascade.projection * cascade.view;
+            for (float distance : {0.05f, 30.f}) {
+                const float h = distance * std::tan(fov * 0.5f);
+                for (float x : {-aspect * h, aspect * h}) {
+                    for (float y : {-h, h}) {
+                        const auto clip = vp * Vec4f{world * Vec3f{x, y, -distance}, 1.f};
+                        EXPECT_LE(std::abs(clip.x()), 1.f);
+                        EXPECT_LE(std::abs(clip.y()), 1.f);
+                        EXPECT_GE(clip.z(), -1e-5f);
+                        EXPECT_LE(clip.z(), 1.f + 1e-5f);
+                    }
+                }
+            }
+        }
+        const auto wider = Geometry::perspective(Geometry::radians(80.f), aspect, 0.05f, 100.f);
+        EXPECT_LT(ShadowCascade::fit(Mat4x4f::identity(), wider, 0.05f, 30.f, sun, 1024).projection(0, 0), scale);
+    }
+}
+
+TEST(ShadowProjection, SnapsBothAxesAtHalfTexelForPositiveAndNegativePositions) {
+    const auto projection = Geometry::ortho(-2.f, 4.f, -1.f, 3.f, 1.f, 100.f);
+    const Vec3f sun{0, 0, -1};
+    for (uint32_t resolution : {2u, 511u, 1024u, 2048u}) {
+        const auto at = [&](float offset) {
+            const auto camera = Geometry::translate<float>({-1.f + offset, -1.f - offset, 0.f});
+            return ShadowCascade::fit(camera, projection, 1.f, 8.f, sun, resolution);
+        };
+        const auto initial = at(0.f);
+        ASSERT_TRUE(initial.isValid());
+        const float pitch = 2.f / (initial.projection(0, 0) * resolution);
+        // Off-center ortho slice has half-extents (3, 2, 3.5).
+        EXPECT_NEAR(pitch * (resolution - 1), 2.f * std::sqrt(25.25f), 1e-4f);
+        for (float sign : {-1.f, 1.f}) {
+            const auto small = at(sign * 0.49f * pitch);
+            ASSERT_TRUE(small.isValid());
+            // Only XY is snapped. The depth margin still follows the receiver bounds.
+            const auto before = initial.projection * initial.view;
+            const auto after = small.projection * small.view;
+            for (uint8_t col = 0; col < 4; ++col) {
+                EXPECT_FLOAT_EQ(before(0, col), after(0, col));
+                EXPECT_FLOAT_EQ(before(1, col), after(1, col));
+            }
+            const auto moved = at(sign * 0.51f * pitch);
+            ASSERT_TRUE(moved.isValid());
+            const auto matrix = moved.projection * moved.view;
+            EXPECT_NEAR(matrix(0, 3) * resolution * 0.5f, -sign, 1e-4f);
+            EXPECT_NEAR(matrix(1, 3) * resolution * 0.5f, sign, 1e-4f);
+        }
+    }
+    EXPECT_FALSE(ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 8.f, sun, 1).isValid());
+}
+
+TEST(ShadowProjection, ReservesSpaceForSnappingAtTheEdgeOfTheSlice) {
+    const auto projection = Geometry::ortho(-4.f, 4.f, -0.01f, 0.01f, 1.f, 100.f);
+    const auto world = Geometry::translate<float>({0.52f, 0.f, 0.f});
+    const auto cascade = ShadowCascade::fit(world, projection, 1.f, 1.02f, {0, 0, -1}, 8);
+    ASSERT_TRUE(cascade.isValid());
+    const auto vp = cascade.projection * cascade.view;
+    EXPECT_GE((vp * Vec4f{-3.48f, 0, -1, 1}).x(), -1.f);
+    EXPECT_LE((vp * Vec4f{4.52f, 0, -1, 1}).x(), 1.f);
+}
+
+TEST(ShadowProjection, KeepsScaledOffCenterSliceInsideAtLargeCoordinates) {
+    const auto projection = Geometry::ortho(-2.f, 4.f, -1.f, 3.f, 1.f, 100.f);
+    const auto world = Geometry::translate<float>({-12345.f, 5678.f, -1024.f}) *
+                       Geometry::scale<float>({3.f, 1.f, 0.5f});
+    const auto cascade = ShadowCascade::fit(world, projection, 1.f, 8.f, {1, -2, 3}, 1024);
+    ASSERT_TRUE(cascade.isValid());
+    const auto vp = cascade.projection * cascade.view;
+    for (float x : {-2.f, 4.f}) {
+        for (float y : {-1.f, 3.f}) {
+            for (float z : {-1.f, -8.f}) {
+                const auto clip = vp * Vec4f{world * Vec3f{x, y, z}, 1.f};
+                EXPECT_LE(std::abs(clip.x()), 1.f);
+                EXPECT_LE(std::abs(clip.y()), 1.f);
+                EXPECT_GE(clip.z(), 0.f);
+                EXPECT_LE(clip.z(), 1.f);
+            }
+        }
+    }
+}
+
 TEST(ShadowProjection, RejectsInvalidInput) {
     const auto world = Mat4x4f::identity();
     const auto projection = Geometry::perspective(Geometry::radians(65.f), 1.f, 1.f, 10.f);
@@ -162,6 +259,45 @@ TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 30.f);
     prepare();
     EXPECT_FALSE(view.getShadowCascade().isValid());
+}
+
+TEST_F(DirectionalShadows, StabilizationUsesSnapshotSettingsAndExtendsOnlyDepth) {
+    sun->setDirection({0, 0, -1});
+    auto* eye = view.getCamera()->getParent();
+    eye->setPosition({2.25f, -1.5f, 0.f});
+    const auto world = eye->getTransform();
+    const auto projection = view.getCamera()->getProjectionMatrix();
+    settings.resolution = 512;
+    sun->setDirectionalShadowSettings(settings);
+    snapshot.extract(*scene);
+    settings.stabilize = false;
+    sun->setDirectionalShadowSettings(settings);
+    view.updateShadowCascade(snapshot);
+    const auto stable = view.getShadowCascade();
+    const auto expected = ShadowCascade::fit(world, projection, 0.05f, 30.f, {0, 0, -1}, 512);
+    ASSERT_TRUE(stable.isValid());
+    EXPECT_EQ(stable.projection * stable.view, expected.projection * expected.view);
+
+    prepare();
+    const auto tight = ShadowCascade::fit(world, projection, 0.05f, 30.f, {0, 0, -1});
+    const auto& actual = view.getShadowCascade();
+    EXPECT_EQ(actual.projection * actual.view, tight.projection * tight.view);
+    EXPECT_NE(actual.projection, stable.projection);
+
+    settings.stabilize = true;
+    sun->setDirectionalShadowSettings(settings);
+    TestMesh upstream{Geometry::BoundingBoxf{{0, -1, 50}, {2, 1, 51}}};
+    scene->getRoot().attachMeshInstance(&upstream);
+    prepare();
+    ASSERT_TRUE(actual.isValid());
+    EXPECT_EQ(actual.casters.primitiveIndices, (std::vector<std::size_t>{0}));
+    EXPECT_NE(actual.projection(2, 2), stable.projection(2, 2));
+    const auto before = stable.projection * stable.view;
+    const auto after = actual.projection * actual.view;
+    for (uint8_t col = 0; col < 4; ++col) {
+        EXPECT_FLOAT_EQ(before(0, col), after(0, col));
+        EXPECT_FLOAT_EQ(before(1, col), after(1, col));
+    }
 }
 
 TEST_F(DirectionalShadows, FiltersLightTypesAndClearsStaleCascades) {

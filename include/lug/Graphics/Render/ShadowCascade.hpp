@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Render/Visibility.hpp>
 #include <lug/Math/Geometry/BoundingBox.hpp>
@@ -28,8 +29,10 @@ struct LUG_GRAPHICS_API ShadowCascade {
     bool isValid() const { return frustum.isValid(); }
 
     /// The world-space direction follows the light rays. Invalid input returns an empty cascade.
+    /// Use zero for a tight XY fit, or the shadow map width (at least two texels) for a stable square.
     static ShadowCascade fit(const Math::Mat4x4f& cameraToWorld, const Math::Mat4x4f& cameraProjection,
-                             float splitNear, float splitFar, const Math::Vec3f& lightDirection);
+                             float splitNear, float splitFar, const Math::Vec3f& lightDirection,
+                             uint32_t stabilizationResolution = 0);
 
     /// Query the full snapshot and refit the depth range from scratch, even on repeated calls.
     void selectCasters(const RenderScene& scene);

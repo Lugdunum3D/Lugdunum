@@ -39,7 +39,7 @@ void View::updateShadowCascade(const RenderScene& scene) {
             }
             auto cascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
                                               _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
-                                              light.data.direction);
+                                              light.data.direction, settings.stabilize ? settings.resolution : 0);
             // Reuse the per-view index buffer across frames.
             cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
             cascade.selectCasters(scene);

@@ -1,6 +1,7 @@
 #include <lug/Graphics/Render/ShadowCascade.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <lug/Graphics/Render/RenderScene.hpp>
@@ -10,12 +11,35 @@ namespace lug {
 namespace Graphics {
 namespace Render {
 
+namespace {
+
+// Measure offsets before translating the camera so the radius is independent of its position.
+float sliceRadius(const std::array<Math::Vec3f, 8>& corners, const Math::Vec3f& center,
+                  const Math::Mat4x4f& cameraToWorld) {
+    float localSquared = 0.f;
+    float worldSquared = 0.f;
+    for (const auto& corner : corners) {
+        const Math::Vec3f offset = corner - center;
+        const Math::Vec3f worldOffset(cameraToWorld * Math::Vec4f{offset, 0.f});
+        localSquared = (std::max)(localSquared, offset.squaredLength());
+        worldSquared = (std::max)(worldSquared, worldOffset.squaredLength());
+    }
+    // A rigid camera must keep exactly the same scale under rotation. Allow scaled parents too.
+    const float tolerance = 16.f * std::numeric_limits<float>::epsilon();
+    const float squared = std::abs(worldSquared - localSquared) <= tolerance * localSquared ? localSquared : worldSquared;
+    return std::sqrt(squared) * (1.f + tolerance);
+}
+
+} // namespace
+
 ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math::Mat4x4f& cameraProjection,
-                                 float splitNear, float splitFar, const Math::Vec3f& lightDirection) {
+                                 float splitNear, float splitFar, const Math::Vec3f& lightDirection,
+                                 uint32_t stabilizationResolution) {
     const float length = lightDirection.length();
     const float projectionDet = cameraProjection.det();
     const float worldDet = cameraToWorld.det();
-    if (!(splitNear >= 0.f && splitNear < splitFar) || !std::isfinite(splitFar) ||
+    if (stabilizationResolution == 1 || !(splitNear >= 0.f && splitNear < splitFar) ||
+        !std::isfinite(splitFar) ||
         length == 0.f || !std::isfinite(length) || projectionDet == 0.f || !std::isfinite(projectionDet) ||
         worldDet == 0.f || !std::isfinite(worldDet)) {
         return {};
@@ -32,6 +56,8 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
     // Unproject the four edges at Vulkan depths 0 and 1. Interpolate in camera space,
     // where depth is linear for both perspective and orthographic cameras.
     Math::Geometry::BoundingBoxf bounds;
+    std::array<Math::Vec3f, 8> corners;
+    std::size_t cornerIndex = 0;
     for (float x : {-1.f, 1.f}) {
         for (float y : {-1.f, 1.f}) {
             const auto a = inverseProjection * Math::Vec4f{x, y, 0, 1};
@@ -53,6 +79,7 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
                     return {};
                 }
                 bounds.expand(lightPoint);
+                corners[cornerIndex++] = point;
             }
         }
     }
@@ -67,8 +94,35 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
     const float margin = 16.f * std::numeric_limits<float>::epsilon() *
                          (std::max)({1.f, lo.length(), hi.length()});
     result.view(2, 3) = -hi.z() - margin;
-    result.receiverBounds = {{lo.x() - margin, lo.y() - margin, -(hi.z() - lo.z() + 2.f * margin)},
-                             {hi.x() + margin, hi.y() + margin, 0.f}};
+    const float depth = hi.z() - lo.z() + 2.f * margin;
+    if (stabilizationResolution) {
+        Math::Vec3f center(0.f);
+        for (const auto& corner : corners) {
+            center += corner;
+        }
+        center = center / static_cast<float>(corners.size());
+        const auto lightCenter = cameraToLight * center;
+        const float radius = sliceRadius(corners, center, cameraToWorld);
+
+        // Snapping can move the center half a texel on either axis. Reserve that space
+        // inside the final square: halfExtent - halfExtent / resolution >= radius.
+        const double resolution = stabilizationResolution;
+        const float halfExtent = static_cast<float>(radius * resolution / (resolution - 1.0));
+        if (!(halfExtent > 0.f) || !std::isfinite(halfExtent)) {
+            return {};
+        }
+        const double texel = 2.0 * halfExtent / resolution;
+        const auto snap = [texel](float value) {
+            return static_cast<float>(std::round(value / texel) * texel);
+        };
+        // Keep the projection symmetric even far from the world origin.
+        result.view(0, 3) = -snap(lightCenter.x());
+        result.view(1, 3) = -snap(lightCenter.y());
+        result.receiverBounds = {{-halfExtent, -halfExtent, -depth}, {halfExtent, halfExtent, 0.f}};
+    } else {
+        result.receiverBounds = {{lo.x() - margin, lo.y() - margin, -depth},
+                                 {hi.x() + margin, hi.y() + margin, 0.f}};
+    }
     result.updateProjection(0.f);
     if (!result.isValid()) {
         return {};
