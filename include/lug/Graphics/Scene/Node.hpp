@@ -9,17 +9,10 @@
 #include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Render/Material.hpp>
 #include <lug/Graphics/Render/Mesh.hpp>
-#include <lug/Graphics/RenderStats.hpp>
-#include <lug/Math/Geometry/Frustum.hpp>
+#include <lug/Math/Geometry/BoundingBox.hpp>
 
 namespace lug {
 namespace Graphics {
-
-namespace Render {
-
-class Queue;
-
-} // Render
 
 namespace Scene {
 
@@ -67,10 +60,6 @@ public:
 
     Render::Camera::Camera* getCamera();
     const Render::Camera::Camera* getCamera() const;
-
-    void fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
-                             const Render::Camera::Camera& camera, Render::Queue& renderQueue,
-                             RenderStats::Culling& stats) const;
 
     virtual void needUpdate() override;
 

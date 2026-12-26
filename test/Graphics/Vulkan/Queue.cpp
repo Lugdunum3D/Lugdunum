@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <lug/Graphics/Builder/Light.hpp>
+#include <lug/Graphics/Builder/Material.hpp>
 #include <lug/Graphics/Vulkan/Render/Queue.hpp>
 #include "../SceneTest.hpp"
 
@@ -61,6 +62,41 @@ TEST_F(VulkanQueue, UsesNodeRangeEvenWhenTheShaderDoesNotNeedIt) {
     queue.build(snapshot, visible, {20, 0, 0}, renderer);
     ASSERT_EQ(queue.getLights().size(), 1u);
     EXPECT_EQ(queue.getLights()[0].distance, 0.f);
+}
+
+TEST_F(VulkanQueue, PreservesDrawOrderAfterCullingAndSkippingMissingMaterials) {
+    // Only the pipeline identifier is needed to batch these parts on the CPU.
+    struct BatchMesh final : Render::Mesh {
+        Vulkan::Render::Mesh::PrimitiveSetData data{};
+
+        BatchMesh(Render::Material& first, Render::Material& last) : Mesh("batch") {
+            _primitiveSets.resize(4);
+            for (auto& part : _primitiveSets) {
+                part._data = &data;
+            }
+            _primitiveSets[0].material = &first;
+            _primitiveSets[0].localBounds = {{2, 2, 2}, {3, 3, 3}};
+            _primitiveSets[1].material = &first;
+            _primitiveSets[3].material = &last;
+        }
+    };
+    auto first = Builder::Material(renderer).build();
+    auto last = Builder::Material(renderer).build();
+    BatchMesh mesh{*first, *last};
+    scene->getRoot().attachMeshInstance(&mesh);
+    snapshot.extract(*scene);
+    const auto frustum = Math::Geometry::Frustumf::fromViewProjection(Math::Mat4x4f::identity());
+    snapshot.computeVisibility(frustum, visible);
+    ASSERT_EQ(visible.primitiveIndices, (std::vector<std::size_t>{1, 2, 3}));
+
+    queue.build(snapshot, visible, {0, 0, 0}, renderer);
+    ASSERT_EQ(queue.getPrimitiveSets().size(), 1u);
+    const auto& draws = queue.getPrimitiveSets().begin()->second;
+    ASSERT_EQ(draws.size(), 2u);
+    EXPECT_EQ(draws[0].primitive, &snapshot.getPrimitives()[1]);
+    EXPECT_EQ(draws[0].material, first.get());
+    EXPECT_EQ(draws[1].primitive, &snapshot.getPrimitives()[3]);
+    EXPECT_EQ(draws[1].material, last.get());
 }
 
 TEST_F(VulkanQueue, RetainsMoreThanOneLightBatchAndSkipsMissingMaterials) {

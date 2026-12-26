@@ -210,7 +210,7 @@ Each pair uses the same camera with culling disabled (`0`) and enabled (`1`). Th
 
 - Match rows by `view` and, for Stress, `helmets`. Check the actual `present_mode`. Compare the two rows of the **same view**, since turning the camera also changes how much of the screen is shaded.
 - Compare `scene_draw_calls`, `triangles` and the candidate, kept and culled counts. The `triangles` column counts submitted scene triangles. The full grid measures overhead when no primitive can be rejected.
-- `mean_queue_build_ms` averages CPU time spent constructing the frustum, traversing the scene and building the render queue across measured frames. Use `mean_ms` and `p99_ms` for end-to-end frame intervals. These include presentation waits.
+- `mean_queue_build_ms` averages CPU time spent extracting the scene, computing per-view visibility and building Vulkan batches across measured frames. Views of the same scene share one extraction per window frame. Use `mean_ms` and `p99_ms` for end-to-end frame intervals. These include presentation waits.
 - Calculate the frame-time reduction as `100 * (mean_off - mean_on) / mean_off`. Positive values indicate faster rendering with culling.
 
 ### Test input without a GPU or Google Mock

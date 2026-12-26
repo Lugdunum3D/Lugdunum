@@ -27,7 +27,6 @@ set(SRC
     ${SRCROOT}/Render/Light.cpp
     ${SRCROOT}/Render/Material.cpp
     ${SRCROOT}/Render/Mesh.cpp
-    ${SRCROOT}/Render/Queue.cpp
     ${SRCROOT}/Render/RenderScene.cpp
     ${SRCROOT}/Render/SkyBox.cpp
     ${SRCROOT}/Render/Texture.cpp
@@ -188,7 +187,6 @@ set(INC
     ${INCROOT}/Render/Material.inl
     ${INCROOT}/Render/Mesh.hpp
     ${INCROOT}/Render/Mesh.inl
-    ${INCROOT}/Render/Queue.hpp
     ${INCROOT}/Render/RenderScene.hpp
     ${INCROOT}/Render/SkyBox.hpp
     ${INCROOT}/Render/SkyBox.inl

@@ -14,7 +14,7 @@ void RenderScene::extract(const Scene::Scene& scene) {
 }
 
 void RenderScene::extractNode(const Scene::Node& node) {
-    // Match the existing queue's traversal order, including the root itself.
+    // Visit children before their parent, including primitives attached to the root.
     for (const auto* child : node.getChildren()) {
         extractNode(*static_cast<const Scene::Node*>(child));
     }

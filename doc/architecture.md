@@ -55,12 +55,11 @@ struct Scissor {
 
 Each of the components of [`Render::View::Viewport`](#lug::Graphics::Render::View::Viewport) and [`Render::View::Scissor`](#lug::Graphics::Render::View::Scissor) are defined as percentage values (i.e. a float between 0.0 an 1.0), so it has the same appearance on every size of the [`Render::Target`](#lug::Graphics::Render::Target).
 
-A [`Render::Camera`](#lug::Graphics::Render::Camera::Camera) can be attached to multiple [`Render::View`](#lug::Graphics::Render::View)s and have a pointer to a [`Scene::Node`](#lug::Graphics::Scene::Node) which can be created by the user and attached to multiple cameras
+A view uses its camera's parent node to find the scene. The camera supplies the view and projection matrices. The view determines the culling frustum, which can be frozen or disabled.
 
-[`Render::View`](#lug::Graphics::Render::View)s also have a [`Render::Queue`](#lug::Graphics::Render::Queue) which is used for rendering.
-Every frame, the [`Render::Queue`](#lug::Graphics::Render::Queue) is cleared, then filled by the [`Scene::Scene`](#lug::Graphics::Scene::Scene) of the camera's [`Scene::Node`](#lug::Graphics::Scene::Node)  with the objects visible by the [`Render::Camera`](#lug::Graphics::Render::Camera::Camera)'s frustrum.
+For each frame, `Render::FrameScenes` extracts a single [`Render::RenderScene`](#lug::Graphics::Render::RenderScene) for each scene used by the window. It contains world-space primitives, their materials and bounds, light data and the skybox.
 
-The [`Render::Queue`](#lug::Graphics::Render::Queue) is finally sent to [`Vulkan::Render::Technique::Technique::render()`](#lug::Graphics::Vulkan::Render::Technique::Technique::render()).
+Each Vulkan view owns a `Render::Visibility` result and a [`Vulkan::Render::Queue`](#lug::Graphics::Vulkan::Render::Queue). The queue groups drawable primitives by pipeline for [`Vulkan::Render::Technique::Technique::render()`](#lug::Graphics::Vulkan::Render::Technique::Technique::render()).
 
 ```google-drive
 type: drawings
@@ -82,10 +81,8 @@ The diagram \autoref{fig:renderer-view-usage} shows an example of how classes in
     * The render view A
     * The render view B
     * The render view C, which is *disabled*, as each one of these can be enabled and disabled as wished.
-* Both render views A and B each have a camera, and each render view has its own render queue.
-* Cameras are also linked to a scene by the means of a Scene::Node, and scenes are linked to each camera's render queues.
-* In this particular case, it appears that we have only one scene, so each camera points to the same scene, and the scene points to two render queues. 
-
+* Views A and B have separate cameras attached to nodes in the same scene.
+* Both views use the same scene snapshot. Each view computes its own visible primitive indices and builds its own Vulkan batches.
 
 ```graphviz
 digraph {
@@ -97,35 +94,19 @@ digraph {
     labeljust="center"
 
     
-    "Render::Camera A" [
-        shape=none style=none margin=0
-        label=<<table border="0" cellspacing="0" cellpadding="5">
-            <tr><td border="1" bgcolor="#E3F3FF" height="35">Render::Camera A</td></tr>
-            <tr><td border="1" bgcolor="#FFBE6C" width="120">Render::Queue A</td></tr>
-        </table>>
-    ]
-    "Render::Camera B" [
-        shape=none style=none margin=0
-        label=<<table border="0" cellspacing="0" cellpadding="5">
-            <tr><td border="1" bgcolor="#E3F3FF" height="35">Render::Camera B</td></tr>
-            <tr><td border="1" bgcolor="#ECFBBC" width="120">Render::Queue B</td></tr>
-        </table>>
-    ]
-
-    "Render::Queue A" [fillcolor="#FFBE6C" label="Render::Queue A"]
-    "Render::Queue B" [fillcolor="#ECFBBC" label="Render::Queue B"]
-
-    "Render::View A" [label="Render::View A"]
-    "Render::View B" [label="Render::View B"]
     "Render::View C" [fillcolor="#EEEEEE" label="Render::View C\n(disabled)"]
+    "Visibility A" [fillcolor="#FFBE6C"]
+    "Visibility B" [fillcolor="#ECFBBC"]
+    "Vulkan queue A" [fillcolor="#FFBE6C"]
+    "Vulkan queue B" [fillcolor="#ECFBBC"]
 
     "Render::Target"->{"Render::View A" "Render::View B" "Render::View C"}
-    "Render::View A"->"Render::Camera A"
-    "Render::View B"->"Render::Camera B"
-    "Render::Camera A"->Scene
-    "Render::Camera B"->Scene
-    Scene->"Render::Queue A"
-    Scene->"Render::Queue B"
+    "Render::View A"->"Camera A"->Scene
+    "Render::View B"->"Camera B"->Scene
+    Scene->"Render::RenderScene"
+    "Render::RenderScene"->{"Visibility A" "Visibility B"}
+    "Render::View A"->"Visibility A"->"Vulkan queue A"
+    "Render::View B"->"Visibility B"->"Vulkan queue B"
 }
 ```
 > [Example of a possible usage of the render views]{#fig:renderer-view-usage}
@@ -226,37 +207,34 @@ At the end of the frame, the method [`Renderer::endFrame()`](#lug::Graphics::Ren
 
 ```mermaid
 sequenceDiagram
-participant RenderTarget
-participant RenderView
-participant Camera
-participant Scene
+participant Window
+participant View
+participant FrameScenes
+participant RenderScene
+participant VulkanQueue
 participant RenderTechnique
 
-loop for all render views to draw
-    RenderTarget->>+RenderView: render()
-
-    RenderView->>+Camera: update(RenderView, RenderQueue)
-    Camera->>+Scene: fetchVisibleObjects(RenderView, Camera, RenderQueue)
-    note left of Scene: Store the visible object in the RenderQueue
-    Scene-->>-Camera: 
-    Camera-->>-RenderView: 
-
-    RenderView->>+RenderTechnique: render(RenderQueue)
-    note left of RenderTechnique: Actual rendering
-    RenderTechnique-->>-RenderView: 
-
-    RenderView-->>-RenderTarget: 
+Window->>FrameScenes: beginFrame()
+loop For each view with an attached camera node
+    Window->>+View: render(frameScenes, ready, imageIndex)
+    View->>+FrameScenes: getOrExtract(scene)
+    opt First view of this scene in the frame
+        FrameScenes->>RenderScene: extract(scene)
+    end
+    FrameScenes-->>-View: snapshot
+    View->>RenderScene: computeVisibility(frustum, visibility)
+    View->>VulkanQueue: build(snapshot, visibility, eye, renderer)
+    View->>RenderTechnique: render(queue, ...)
+    View-->>-Window: draw completion signal
 end
 ```
 > [Rendering of a frame (part. 2)]{#fig:seq-rendering-frame-2}
 
-In the method [`Render::Target::render()`](#lug::Graphics::Render::Target::render()), the [`Render::Target`](#lug::Graphics::Render::Target) is calling the method [`Render::View::render()`](#lug::Graphics::Render::View::render()) for each enabled [`Render::View`](#lug::Graphics::Render::View).
+[`Vulkan::Render::Window`](#lug::Graphics::Vulkan::Render::Window) renders views sequentially. The first active view waits on the acquired image. Each following view waits on the previous view's completion semaphore.
 
-To be rendered, [`Render::View`](#lug::Graphics::Render::View) needs to update its [`Render::Camera`](#lug::Graphics::Render::Camera::Camera) which will fetch all the elements in the render view's [`Render::Queue`](#lug::Graphics::Render::Queue) from the scene with [`Scene::fetchVisibleObjects()`](#lug::Graphics::Scene::Scene::fetchVisibleObjects()).
+Visibility indices refer to the current snapshot in scene order. A primitive with unknown bounds remains visible. Queue construction skips primitives without a material and filters lights by distance from the live camera, even when the frustum is frozen.
 
-So the [`Render::Queue`](#lug::Graphics::Render::Queue) will contain every elements needed to render the [`Scene::Scene`](#lug::Graphics::Scene::Scene), meshes, materials, lights, etc.
-
-Then the [`Render::View`](#lug::Graphics::Render::View) can call the render technique to draw the elements in its [`Render::Queue`](#lug::Graphics::Render::Queue) (e.g. for Vulkan a class inheriting from [`Vulkan::Render::Technique::Technique`](#lug::Graphics::Vulkan::Render::Technique::Technique)).
+The snapshot must outlive every queue built from it. The next `FrameScenes::beginFrame()` allows its storage to be reused. Scenes and their referenced resources must remain valid while views consume the snapshot.
 
 ## Vulkan Rendering
 
@@ -431,7 +409,7 @@ digraph {
 
 The [`Vulkan::Render::Technique::Forward`](#lug::Graphics::Vulkan::Render::Technique::Forward) has two different [`Vulkan::API::Queue`](#lug::Graphics::Vulkan::API::Queue), i.e. one transfer and one graphics.
 
-The transfer [`Render::Queue`](#lug::Graphics::Render::Queue) is responsible for updating the data of the [`Render::Camera`](#lug::Graphics::Render::Camera::Camera), [`Render::Light`](#lug::Graphics::Render::Light)s and [`Render::Material`](#lug::Graphics::Render::Material), each of which is contained in a uniform buffer [`Vulkan::API::Buffer`](#lug::Graphics::Vulkan::API::Buffer).
+The transfer [`Vulkan::API::Queue`](#lug::Graphics::Vulkan::API::Queue) is responsible for updating the data of the [`Render::Camera`](#lug::Graphics::Render::Camera::Camera), [`Render::Light`](#lug::Graphics::Render::Light)s and [`Render::Material`](#lug::Graphics::Render::Material), each of which is contained in a uniform buffer [`Vulkan::API::Buffer`](#lug::Graphics::Vulkan::API::Buffer).
 
 Here is the structure of the uniform buffers for the camera, lights and materials:
 ```cpp
@@ -483,7 +461,7 @@ layout (push_constant) uniform blockPushConstants {
 } pushConstants;
 ```
 
-The graphics [`Render::Queue`](#lug::Graphics::Render::Queue) is responsible for all the rendering.
+The graphics [`Vulkan::API::Queue`](#lug::Graphics::Vulkan::API::Queue) is responsible for all the rendering.
 
 The "Render Command Buffer" for the drawing depends on the 
 "Transfer Command buffer" by means of semaphores at different stages of the pipeline, `VK_PIPELINE_STAGE_VERTEX_INPUT_BIT` for the camera and `VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT` for the lights and materials.
