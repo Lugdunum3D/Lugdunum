@@ -58,6 +58,10 @@ bool Forward::updateShadowMap(uint32_t resolution) {
                 return false;
             }
         }
+        // The GUI submission can still be sampling a target after the render fence signals.
+        if (!_renderer.getRenderWindow()->waitForShadowMapReads()) {
+            return false;
+        }
         _shadowMapPass.reset();
     }
 
@@ -126,6 +130,7 @@ bool Forward::render(
     if (_shadowMapPass) {
         stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene,
                                                        _renderView.getShadowCascade());
+        _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getSampledDepth(currentImageIndex));
     }
 
     auto basePipelineId = Pipeline::getModelBaseId();

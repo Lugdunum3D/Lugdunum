@@ -190,4 +190,16 @@ void Application::drawOverlay() {
         }
     }
     ImGui::End();
+
+    ImGui::SetNextWindowPos({size.x - 12.0f, 12.0f}, ImGuiCond_FirstUseEver, {1.0f, 0.0f});
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    if (ImGui::Begin("Shadow Map", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
+        const auto& view = *window.getRenderViews().front();
+        const float side = std::max(64.0f, std::min({384.0f, size.x * 0.38f, size.y - 100.0f}));
+        ImGui::Image(window.getShadowMapTextureId(view), {side, side});
+        ImGui::TextDisabled("Sun   /   %u x %u   /   White is near",
+                            view.getShadowCascade().mapResolution, view.getShadowCascade().mapResolution);
+    }
+    ImGui::End();
 }

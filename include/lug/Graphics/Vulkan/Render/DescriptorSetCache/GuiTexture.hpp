@@ -21,6 +21,10 @@ public:
 
     ~GuiTexture() = default;
 
+    const DescriptorSet* allocate(const API::GraphicsPipeline& pipeline, VkDescriptorImageInfo image) {
+        return allocateImages(pipeline.getLayout()->getDescriptorSetLayouts()[0], {image});
+    }
+
     const DescriptorSet* allocate(const API::GraphicsPipeline& pipeline, const API::ImageView& view, const API::Sampler& sampler);
 };
 

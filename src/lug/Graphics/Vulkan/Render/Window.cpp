@@ -77,8 +77,8 @@ bool Window::beginFrame(const lug::System::Time &elapsedTime) {
         }
     }
 
-    if (_isGuiInitialized) {
-        _guiInstance.beginFrame(elapsedTime);
+    if (_isGuiInitialized && !_guiInstance.beginFrame(elapsedTime, _currentImageIndex)) {
+        return false;
     }
 
     // Set previous AcquireImageData free
@@ -241,6 +241,20 @@ bool Window::initSwapchainCapabilities() {
     }
 
     return true;
+}
+
+uint64_t Window::getShadowMapTextureId(const ::lug::Graphics::Render::View& view) {
+    return _guiInstance.requestDepthImage(&view);
+}
+
+void Window::publishShadowMap(const ::lug::Graphics::Render::View& view, VkDescriptorImageInfo image) {
+    if (_isGuiInitialized) {
+        _guiInstance.publishDepthImage(&view, image);
+    }
+}
+
+bool Window::waitForShadowMapReads() {
+    return !_isGuiInitialized || _guiInstance.waitForDepthReads();
 }
 
 bool Window::initGui() {

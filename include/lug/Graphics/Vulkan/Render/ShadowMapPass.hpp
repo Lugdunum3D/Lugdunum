@@ -39,6 +39,11 @@ public:
                     const ::lug::Graphics::Render::RenderScene& scene,
                     const ::lug::Graphics::Render::ShadowCascade& cascade) const;
 
+    VkDescriptorImageInfo getSampledDepth(uint32_t frameIndex) const {
+        return {static_cast<VkSampler>(_sampler), static_cast<VkImageView>(_frames[frameIndex].sampledArray),
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+    }
+
     ShadowMapPass(const ShadowMapPass&) = delete;
     ShadowMapPass& operator=(const ShadowMapPass&) = delete;
 

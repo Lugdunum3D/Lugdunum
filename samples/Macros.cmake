@@ -185,7 +185,7 @@ function(lug_compile_sample_shaders)
     set(shader_dir "${PROJECT_BINARY_DIR}/samples/compiled-shaders")
     set(outputs)
     foreach(shader IN ITEMS
-        gui.frag gui.vert skybox.vert skybox.frag filtercube.vert
+        gui.frag gui-depth.frag gui.vert skybox.vert skybox.frag filtercube.vert
         irradiance.frag prefiltered.frag genbrdflut.vert genbrdflut.frag
         fullscreen-quad.vert hdr.frag blur.frag blur-blend.frag shadow-depth.vert
     )
