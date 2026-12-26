@@ -118,10 +118,21 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
         // Keep the projection symmetric even far from the world origin.
         result.view(0, 3) = -snap(lightCenter.x());
         result.view(1, 3) = -snap(lightCenter.y());
-        result.receiverBounds = {{-halfExtent, -halfExtent, -depth}, {halfExtent, halfExtent, 0.f}};
+        result.projectionBounds = {{-halfExtent, -halfExtent, -depth}, {halfExtent, halfExtent, 0.f}};
+
+        // The slice bounds precede snapping. Translate them into the final light view,
+        // keeping a one-texel guard for neighboring samples inside the map.
+        const float guard = margin + static_cast<float>(texel);
+        const float tx = result.view(0, 3);
+        const float ty = result.view(1, 3);
+        result.receiverBounds = {
+            {(std::max)(-halfExtent, lo.x() + tx - guard), (std::max)(-halfExtent, lo.y() + ty - guard), -depth},
+            {(std::min)(halfExtent, hi.x() + tx + guard), (std::min)(halfExtent, hi.y() + ty + guard), 0.f}
+        };
     } else {
         result.receiverBounds = {{lo.x() - margin, lo.y() - margin, -depth},
                                  {hi.x() + margin, hi.y() + margin, 0.f}};
+        result.projectionBounds = result.receiverBounds;
     }
     result.updateProjection(0.f);
     if (!result.isValid()) {
@@ -187,8 +198,8 @@ void ShadowCascade::selectCasters(const RenderScene& scene) {
 }
 
 void ShadowCascade::updateProjection(float extension) {
-    const auto& lo = receiverBounds.getMin();
-    const auto& hi = receiverBounds.getMax();
+    const auto& lo = projectionBounds.getMin();
+    const auto& hi = projectionBounds.getMax();
     // Move only the orthographic near plane. Keep the receiver far plane and light view fixed.
     projection = Math::Geometry::ortho(lo.x(), hi.x(), lo.y(), hi.y(), -extension, -lo.z());
     frustum = Math::Geometry::Frustumf::fromViewProjection(projection * view);

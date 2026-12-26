@@ -17,12 +17,13 @@ class RenderScene;
 struct LUG_GRAPHICS_API ShadowCascade {
     Math::Mat4x4f view{Math::Mat4x4f::identity()};
     Math::Mat4x4f projection{Math::Mat4x4f::identity()};
-    Math::Geometry::Frustumf frustum;
+    Math::Geometry::Frustumf frustum; // Full map volume, which may contain unselected primitives.
     float splitNear{0.0f};
     float splitFar{0.0f};
 
-    // Both boxes use the same light view. Only the receiver box determines the XY footprint.
-    Math::Geometry::BoundingBoxf receiverBounds;
+    // All bounds use the same light view. The caster query can be tighter than the map.
+    Math::Geometry::BoundingBoxf projectionBounds; // Map footprint and depth before extending towards the light.
+    Math::Geometry::BoundingBoxf receiverBounds;   // Camera slice plus a one-texel XY guard when stabilized.
     Math::Geometry::BoundingBoxf casterBounds; // Union of selected, known bounds only.
     Visibility casters; // Candidates count only primitives with castShadows enabled.
 

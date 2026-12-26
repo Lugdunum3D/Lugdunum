@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <lug/Graphics/Builder/Camera.hpp>
@@ -103,7 +104,9 @@ TEST(ShadowProjection, StableScaleCoversAllCornersThroughAFullRotation) {
                 const float h = distance * std::tan(fov * 0.5f);
                 for (float x : {-aspect * h, aspect * h}) {
                     for (float y : {-h, h}) {
-                        const auto clip = vp * Vec4f{world * Vec3f{x, y, -distance}, 1.f};
+                        const auto point = world * Vec3f{x, y, -distance};
+                        EXPECT_TRUE(cascade.receiverBounds.contains(cascade.view * point));
+                        const auto clip = vp * Vec4f{point, 1.f};
                         EXPECT_LE(std::abs(clip.x()), 1.f);
                         EXPECT_LE(std::abs(clip.y()), 1.f);
                         EXPECT_GE(clip.z(), -1e-5f);
@@ -175,6 +178,43 @@ TEST(ShadowProjection, KeepsScaledOffCenterSliceInsideAtLargeCoordinates) {
                 EXPECT_LE(std::abs(clip.y()), 1.f);
                 EXPECT_GE(clip.z(), 0.f);
                 EXPECT_LE(clip.z(), 1.f);
+            }
+        }
+    }
+}
+
+TEST(ShadowProjection, TightFitUsesTheSameBoundsForProjectionAndSelection) {
+    const auto world = Geometry::translate<float>({7.f, 3.f, -5.f});
+    const auto projection = Geometry::ortho(-2.f, 4.f, -1.f, 3.f, 1.f, 100.f);
+    const auto cascade = ShadowCascade::fit(world, projection, 1.f, 8.f, {0, 0, -1});
+    ASSERT_TRUE(cascade.isValid());
+    EXPECT_EQ(cascade.projectionBounds.getMin(), cascade.receiverBounds.getMin());
+    EXPECT_EQ(cascade.projectionBounds.getMax(), cascade.receiverBounds.getMax());
+}
+
+TEST(ShadowProjection, ReceiverGuardFollowsTheSliceInsideTheSnappedMap) {
+    const auto projection = Geometry::ortho(-2.f, 4.f, -1.f, 3.f, 1.f, 100.f);
+    const Vec3f sun{0, 0, -1};
+    for (uint32_t resolution : {8u, 511u, 1024u}) {
+        const auto initial = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 8.f, sun, resolution);
+        ASSERT_TRUE(initial.isValid());
+        const float texel = initial.projectionBounds.getSize().x() / resolution;
+        for (float offset : {-11.25f, -0.51f, -0.49f, 0.49f, 0.51f, 13.25f}) {
+            const auto eye = Vec3f{offset * texel - 1.f, -offset * texel - 1.f, 2.f};
+            const auto world = Geometry::translate(eye);
+            const auto cascade = ShadowCascade::fit(world, projection, 1.f, 8.f, sun, resolution);
+            ASSERT_TRUE(cascade.isValid());
+            const auto& map = cascade.projectionBounds;
+            const auto& query = cascade.receiverBounds;
+            EXPECT_TRUE(map.contains(query.getMin()));
+            EXPECT_TRUE(map.contains(query.getMax()));
+            const auto lo = cascade.view * (world * Vec3f{-2, -1, -8});
+            const auto hi = cascade.view * (world * Vec3f{4, 3, -1});
+            EXPECT_TRUE(query.contains(lo));
+            EXPECT_TRUE(query.contains(hi));
+            for (uint8_t axis = 0; axis < 2; ++axis) {
+                EXPECT_NEAR(query.getMin()(axis), (std::max)(map.getMin()(axis), lo(axis) - texel), 1e-4f);
+                EXPECT_NEAR(query.getMax()(axis), (std::min)(map.getMax()(axis), hi(axis) + texel), 1e-4f);
             }
         }
     }
@@ -344,7 +384,7 @@ TEST_F(DirectionalShadows, CameraAndSunCanQueryTheSameSnapshotIndependently) {
     using Box = Geometry::BoundingBoxf;
     TestMesh parts{Box{{-1, -1, -11}, {1, 1, -9}},    // Visible in both volumes.
                    Box{{5, 0, -2}, {6, 1, -1}},       // Outside the camera but between the sun and a receiver.
-                   Box{{50, 0, -2}, {51, 1, -1}},     // Beyond the light's X extent.
+                   Box{{37, 0, -2}, {38, 1, -1}},     // In the stabilized square, outside the receivers.
                    Box{}};                              // Unknown bounds must stay visible.
     scene->getRoot().attachMeshInstance(&parts);
     sun->setDirection({0, 0, -1});
@@ -355,9 +395,9 @@ TEST_F(DirectionalShadows, CameraAndSunCanQueryTheSameSnapshotIndependently) {
     snapshot.computeVisibility(view.getCullingFrustum(), camera);
     snapshot.computeVisibility(view.getShadowCascade().frustum, light);
     EXPECT_EQ(camera.primitiveIndices, (std::vector<std::size_t>{0, 3}));
-    EXPECT_EQ(light.primitiveIndices, (std::vector<std::size_t>{0, 1, 3}));
+    EXPECT_EQ(light.primitiveIndices, (std::vector<std::size_t>{0, 1, 2, 3}));
     EXPECT_EQ(light.stats.invalidBounds, 1u);
-    EXPECT_EQ(view.getShadowCascade().casters.primitiveIndices, light.primitiveIndices);
+    EXPECT_EQ(view.getShadowCascade().casters.primitiveIndices, (std::vector<std::size_t>{0, 1, 3}));
     EXPECT_EQ(camera.stats.culledPrimitiveSets, 2u);
 }
 
@@ -501,6 +541,43 @@ TEST_F(DirectionalShadows, ExtendsOnlyDepthForUpstreamCastersOutsideTheCamera) {
     EXPECT_NEAR((extended * Vec4f{0, 0, -10, 1}).z(), 1.f, 1e-5f);
 }
 
+TEST_F(DirectionalShadows, RejectsUnusedMapAreaButKeepsGuardContactsAndUpstreamCasters) {
+    using Box = Geometry::BoundingBoxf;
+    const auto projection = Geometry::ortho(-2.f, 2.f, -1.f, 1.f, 1.f, 10.f);
+    auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, {0, 0, -1}, 64);
+    ASSERT_TRUE(cascade.isValid());
+    const auto original = cascade.projection * cascade.view;
+    const float texel = cascade.projectionBounds.getSize().x() / 64.f;
+    const float edge = cascade.receiverBounds.getMax().x();
+    TestMesh parts{
+        Box{{-1, 0, 18}, {1, 1, 20}},                              // Upstream outside camera.
+        Box{{3, 0, 50}, {4, 1, 80}},                               // Unused XY must not extend Z.
+        Box{{0, -3, -6}, {1, -2, -5}},                             // Inside the map, outside the query.
+        Box{{2.f + 0.75f * texel, 0, -5}, {3, 1, -4}},             // Guard only.
+        Box{{edge, 0, -6}, {3, 1, -5}},                            // Exact lateral contact.
+        Box{{2.f + 1.25f * texel, 0, -6}, {3, 1, -5}},             // Beyond the guard.
+        Box{{-1, 0, -14}, {1, 1, -11}},                            // Downstream.
+        Box{{0, 0, -11}, {1, 1, -10}},                             // Far boundary.
+        Box{}                                                       // Unknown bounds.
+    };
+    scene->getRoot().attachMeshInstance(&parts);
+    snapshot.extract(*scene);
+    cascade.selectCasters(snapshot);
+
+    ASSERT_TRUE(cascade.isValid());
+    EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0, 3, 4, 7, 8}));
+    EXPECT_EQ(cascade.casters.stats.invalidBounds, 1u);
+    EXPECT_EQ(cascade.casters.stats.culledPrimitiveSets, 4u);
+    EXPECT_TRUE(cascade.frustum.intersects(snapshot.getPrimitives()[2].worldBounds));
+    EXPECT_FALSE(cascade.frustum.intersects(snapshot.getPrimitives()[1].worldBounds));
+    EXPECT_NEAR(cascade.casterBounds.getMax().z(), 21.f, 1e-4f);
+    const auto extended = cascade.projection * cascade.view;
+    for (uint8_t col = 0; col < 4; ++col) {
+        EXPECT_FLOAT_EQ(original(0, col), extended(0, col));
+        EXPECT_FLOAT_EQ(original(1, col), extended(1, col));
+    }
+}
+
 TEST_F(DirectionalShadows, SelectsUpstreamForVerticalHorizontalAndObliqueRays) {
     using Box = Geometry::BoundingBoxf;
     const auto projection = Geometry::ortho(-2.f, 2.f, -2.f, 2.f, 1.f, 10.f);
@@ -511,7 +588,7 @@ TEST_F(DirectionalShadows, SelectsUpstreamForVerticalHorizontalAndObliqueRays) {
         TestMesh parts{Box{before, before}, Box{after, after}};
         scene->getRoot().attachMeshInstance(&parts);
         snapshot.extract(*scene);
-        auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, ray);
+        auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, ray, 1024);
         ASSERT_TRUE(cascade.isValid());
         EXPECT_FALSE(cascade.frustum.intersects({before, before}));
         cascade.selectCasters(snapshot);
