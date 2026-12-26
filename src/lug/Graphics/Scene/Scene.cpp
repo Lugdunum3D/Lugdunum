@@ -1,6 +1,4 @@
-#include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
-#include <lug/System/Logger/Logger.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -22,13 +20,6 @@ Node* Scene::getSceneNode(const std::string& name) {
 
 const Node* Scene::getSceneNode(const std::string& name) const {
     return _root.getNode(name);
-}
-
-void Scene::fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
-                                const Render::Camera::Camera& camera, Render::Queue& renderQueue,
-                                RenderStats::Culling& stats) const {
-    renderQueue.addSkyBox(_skyBox);
-    _root.fetchVisibleObjects(renderer, frustum, camera, renderQueue, stats);
 }
 
 } // Scene

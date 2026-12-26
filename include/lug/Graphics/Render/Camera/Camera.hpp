@@ -3,8 +3,6 @@
 #include <lug/Graphics/Export.hpp>
 #include <lug/Graphics/Node.hpp>
 #include <lug/Graphics/Render/DirtyObject.hpp>
-#include <lug/Graphics/Render/Queue.hpp>
-#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Graphics/Resource.hpp>
 #include <lug/Math/Matrix.hpp>
 
@@ -12,7 +10,6 @@ namespace lug {
 namespace Graphics {
 
 namespace Scene {
-class Scene;
 class Node;
 } // Scene
 
@@ -81,16 +78,6 @@ public:
      * @return     The view matrix.
      */
     const Math::Mat4x4f& getViewMatrix();
-
-    /**
-     * @brief      Update the given render queue by fetching
-     *             the visible objects of the attached scene.
-     *
-     * @param[in]  renderer    The renderer
-     * @param[in]  renderView  The render view
-     * @param[in]  renderQueue The render queue
-     */
-    RenderStats::Culling update(const Renderer& renderer, const View& renderView, Queue& renderQueue);
 
     /**
      * @brief      Set the render view

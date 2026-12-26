@@ -4,12 +4,9 @@
 #include <string>
 
 #include <lug/Graphics/Export.hpp>
-#include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Render/SkyBox.hpp>
 #include <lug/Graphics/Resource.hpp>
 #include <lug/Graphics/Scene/Node.hpp>
-#include <lug/Graphics/RenderStats.hpp>
-#include <lug/Math/Geometry/Frustum.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -17,14 +14,6 @@ namespace Graphics {
 namespace Builder {
 class Scene;
 } // Builder
-
-namespace Render {
-namespace Camera {
-class Camera;
-} // Camera
-
-class Queue;
-} // Render
 
 namespace Scene {
 
@@ -52,10 +41,6 @@ public:
     Node* getSceneNode(const std::string& name);
     const Node* getSceneNode(const std::string& name) const;
     const Resource::SharedPtr<Render::SkyBox> getSkyBox() const;
-
-    void fetchVisibleObjects(const Renderer& renderer, const Math::Geometry::Frustumf& frustum,
-                             const Render::Camera::Camera& camera, Render::Queue& renderQueue,
-                             RenderStats::Culling& stats) const;
 
 private:
     Scene(const std::string& name);

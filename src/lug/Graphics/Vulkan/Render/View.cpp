@@ -2,7 +2,8 @@
 
 #include <algorithm>
 
-#include <lug/Graphics/Render/Queue.hpp>
+#include <chrono>
+#include <lug/Graphics/Scene/Node.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -49,12 +50,18 @@ bool View::init(
     return true;
 }
 
-bool View::render(const API::Semaphore& imageReadySemaphore, uint32_t currentImageIndex) {
-    if (!_camera) {
-        return true; // Not fatal, return success anyway
-    }
+bool View::render(::lug::Graphics::Render::FrameScenes& scenes, const API::Semaphore& imageReadySemaphore,
+                  uint32_t currentImageIndex) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto& cameraNode = *_camera->getParent();
+    const auto& scene = scenes.getOrExtract(cameraNode.getScene());
+    scene.computeVisibility(getCullingFrustum(), _visibility);
+    _renderQueue.build(scene, _visibility, cameraNode.getAbsolutePosition(), _renderer);
 
-    _renderer.getCurrentFrameStats().culling += _camera->update(_renderer, *this, _renderQueue);
+    // The first view of each scene pays for extraction. Keep the existing frame total.
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    _visibility.stats.queueBuildTimeMs = std::chrono::duration<float, std::milli>(elapsed).count();
+    _renderer.getCurrentFrameStats().culling += _visibility.stats;
     return _renderTechnique->render(_renderQueue, imageReadySemaphore, _drawCompleteSemaphores[currentImageIndex], currentImageIndex);
 }
 

@@ -8,7 +8,7 @@ namespace Render {
 
 Light::Light(const std::string& name, Type type) : Resource(Resource::Type::Light, name), _type(type) {}
 
-void Light::getData(Light::Data& lightData, Scene::Node& node) {
+void Light::getData(Light::Data& lightData, const Scene::Node& node) const {
     lightData.type = static_cast<uint32_t>(_type);
     lightData.color = _color;
 

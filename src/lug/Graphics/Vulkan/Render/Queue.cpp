@@ -1,61 +1,47 @@
 #include <lug/Graphics/Vulkan/Render/Queue.hpp>
 
-#include <lug/Graphics/Vulkan/Render/Material.hpp>
-#include <lug/Graphics/Scene/Node.hpp>
+#include <lug/Graphics/Renderer.hpp>
 
 namespace lug {
 namespace Graphics {
 namespace Vulkan {
 namespace Render {
 
-void Queue::addPrimitiveSet(const Scene::Node& node, const Mesh::PrimitiveSet& primitiveSet,
-                            const Resource::SharedPtr<lug::Graphics::Render::Material>& instanceMaterial,
-                            const lug::Graphics::Renderer& renderer) {
-    const auto material = Resource::SharedPtr<Render::Material>::cast(instanceMaterial);
-    if (!material) {
-        return;
+void Queue::build(const RenderScene& scene, const ::lug::Graphics::Render::Visibility& visibility,
+                  const Math::Vec3f& eye, const ::lug::Graphics::Renderer& renderer) {
+    clear();
+    _skyBox = Resource::SharedPtr<Render::SkyBox>::cast(scene.getSkyBox());
+
+    // Light range follows the live camera even when the culling frustum is frozen.
+    for (const auto& light : scene.getLights()) {
+        if (light.range == 0.f || light.range >= Math::Vec3f(light.worldPosition - eye).length()) {
+            _lights.push_back(light.data);
+        }
     }
 
-    const auto* primitiveData = static_cast<const Mesh::PrimitiveSetData*>(primitiveSet._data);
     Pipeline::Id::Model::ExtraPart extra{};
     extra.displayMode = static_cast<uint32_t>(renderer.getDisplayMode());
     extra.antialiasing = static_cast<uint32_t>(renderer.getAntialiasing());
-    extra.irradianceMapInfo = material->getIrradianceMap() && material->getIrradianceMap()->getEnvironnementTexture();
-    extra.prefilteredMapInfo = material->getPrefilteredMap() && material->getPrefilteredMap()->getEnvironnementTexture();
+    for (auto index : visibility.primitiveIndices) {
+        const auto& primitive = scene.getPrimitives()[index];
+        const auto material = Resource::SharedPtr<Render::Material>::cast(primitive.material);
+        if (!material) {
+            continue;
+        }
 
-    const auto pipelineId = Pipeline::Id::createModel(
-        primitiveData->pipelineIdPrimitivePart, material->getPipelineId(), extra);
-    _primitiveSets[pipelineId].push_back({&node, &primitiveSet, material.get()});
-}
-
-void Queue::addLight(Scene::Node& node) {
-    _lights[_lightsCount] = &node;
-    ++_lightsCount;
-}
-
-void Queue::addSkyBox(Resource::SharedPtr<::lug::Graphics::Render::SkyBox> skyBox) {
-    _skyBox = Resource::SharedPtr<Render::SkyBox>::cast(skyBox);
+        const auto* primitiveData = static_cast<const Mesh::PrimitiveSetData*>(primitive.primitiveSet->_data);
+        extra.irradianceMapInfo = material->getIrradianceMap() && material->getIrradianceMap()->getEnvironnementTexture();
+        extra.prefilteredMapInfo = material->getPrefilteredMap() && material->getPrefilteredMap()->getEnvironnementTexture();
+        const auto pipelineId = Pipeline::Id::createModel(
+            primitiveData->pipelineIdPrimitivePart, material->getPipelineId(), extra);
+        _primitiveSets[pipelineId].push_back({&primitive, material.get()});
+    }
 }
 
 void Queue::clear() {
     _primitiveSets.clear();
-    _lightsCount = 0;
-}
-
-const std::map<Render::Pipeline::Id, std::vector<Queue::PrimitiveSetInstance>> Queue::getPrimitiveSets() const {
-    return _primitiveSets;
-}
-
-const std::vector<Scene::Node*> Queue::getLights() const {
-    return _lights;
-}
-
-std::size_t Queue::getLightsCount() const {
-    return _lightsCount;
-}
-
-const Resource::SharedPtr<Render::SkyBox> Queue::getSkyBox() const {
-    return _skyBox;
+    _lights.clear();
+    _skyBox = nullptr;
 }
 
 } // Render

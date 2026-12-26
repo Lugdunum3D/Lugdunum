@@ -1,14 +1,11 @@
 #pragma once
 
+#include <vector>
 #include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/BufferPool.hpp>
 
 namespace lug {
 namespace Graphics {
-
-namespace Scene {
-class Node;
-} // Scene
 
 namespace Vulkan {
 
@@ -19,7 +16,12 @@ class CommandBuffer;
 namespace Render {
 namespace BufferPool {
 
-class LUG_GRAPHICS_API Light : public BufferPool<10, ::lug::Graphics::Render::Light::strideShader * 50 + sizeof(uint32_t)> {
+// Matches lightDataBlock in forward/shader.frag.
+constexpr uint32_t LightsPerBatch = 50;
+
+class LUG_GRAPHICS_API Light : public BufferPool<10, ::lug::Graphics::Render::Light::strideShader * LightsPerBatch + sizeof(uint32_t)> {
+    using Data = ::lug::Graphics::Render::Light::Data;
+
 public:
     Light(Renderer& renderer);
 
@@ -31,7 +33,11 @@ public:
 
     ~Light() = default;
 
-    const SubBuffer* allocate(uint32_t currentFrame, const API::CommandBuffer& cmdBuffer, const std::vector<::lug::Graphics::Scene::Node*> nodes);
+    const SubBuffer* allocate(const API::CommandBuffer& cmdBuffer, const Data* lights, uint32_t count);
+
+private:
+    // One CPU copy per live pool slot. Reuse storage as old frames retire.
+    std::vector<std::vector<Data>> _batches;
 };
 
 } // BufferPool
