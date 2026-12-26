@@ -27,7 +27,7 @@ struct DirectionalShadowSettings {
     uint8_t cascadeCount{1}; // Only a single cascade is supported for now.
     uint32_t resolution{1024};
     float maxDistance{30.0f}; // Positive camera-space depth in scene units.
-    float depthBias{0.5f}; // Receiver offset in shadow texels.
+    float depthBias{0.25f}; // Receiver offset in shadow texels.
     float slopeBias{1.0f}; // Multiplier of the caster's depth slope.
     bool biasEnabled{true}; // Bypass both offsets without losing the configured values.
 };

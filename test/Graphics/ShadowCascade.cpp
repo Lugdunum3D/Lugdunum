@@ -306,13 +306,13 @@ TEST_F(DirectionalShadows, BiasFollowsTheSnapshotAndCanBeBypassedWithoutDisablin
     prepare();
     const auto& cascade = view.getShadowCascade();
     ASSERT_TRUE(cascade.isValid());
-    EXPECT_FLOAT_EQ(cascade.depthBiasTexels, 0.5f);
+    EXPECT_FLOAT_EQ(cascade.depthBiasTexels, 0.25f);
     EXPECT_FLOAT_EQ(cascade.slopeBias, 1.f);
     const auto projection = cascade.projection;
     const auto baseline = cascade.getNormalizedDepthBias();
     ASSERT_GT(baseline, 0.f);
 
-    settings.depthBias = 1.25f;
+    settings.depthBias *= 2.5f;
     settings.slopeBias = 2.5f;
     sun->setDirectionalShadowSettings(settings);
     view.updateShadowCascade(snapshot);
