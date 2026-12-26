@@ -64,6 +64,29 @@ TEST_F(VulkanQueue, UsesNodeRangeEvenWhenTheShaderDoesNotNeedIt) {
     EXPECT_EQ(queue.getLights()[0].distance, 0.f);
 }
 
+TEST_F(VulkanQueue, DepthOnlyPreservesTheSunAndCasterSelectionButSkipsSampling) {
+    auto sun = Builder::Light(renderer).build();
+    sun->setType(Render::Light::Type::Directional);
+    scene->getRoot().attachLight(sun);
+    Render::DirectionalShadowSettings settings;
+    settings.enabled = true;
+    for (bool sample : {true, false, true}) {
+        settings.samplingEnabled = sample;
+        sun->setDirectionalShadowSettings(settings);
+        extract();
+        ASSERT_NE(snapshot.getShadowLight(), nullptr);
+        queue.build(snapshot, visible, {0, 0, 0}, renderer);
+        ASSERT_EQ(queue.getLights().size(), 1u);
+        EXPECT_EQ(queue.getShadowLightIndex(0, 1), sample ? 0 : -1);
+    }
+    settings.enabled = false;
+    sun->setDirectionalShadowSettings(settings);
+    extract();
+    EXPECT_EQ(snapshot.getShadowLight(), nullptr);
+    queue.build(snapshot, visible, {0, 0, 0}, renderer);
+    EXPECT_EQ(queue.getShadowLightIndex(0, 1), -1);
+}
+
 TEST_F(VulkanQueue, RemapsTheShadowOwnerAfterFilteringAndDoesNotSubstituteAnotherSun) {
     auto add = [&](const char* name, Render::Light::Type type, float distance) {
         auto light = Builder::Light(renderer).build();

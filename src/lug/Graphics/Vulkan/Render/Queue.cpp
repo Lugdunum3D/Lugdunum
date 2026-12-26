@@ -15,7 +15,7 @@ void Queue::build(const RenderScene& scene, const ::lug::Graphics::Render::Visib
     // Light range follows the live camera even when the culling frustum is frozen.
     for (const auto& light : scene.getLights()) {
         if (light.range == 0.f || light.range >= Math::Vec3f(light.worldPosition - eye).length()) {
-            if (&light == scene.getShadowLight()) {
+            if (&light == scene.getShadowLight() && light.shadows.samplingEnabled) {
                 _shadowLightIndex = _lights.size();
             }
             _lights.push_back(light.data);

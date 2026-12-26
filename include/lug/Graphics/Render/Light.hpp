@@ -30,6 +30,7 @@ struct DirectionalShadowSettings {
     float depthBias{0.25f}; // Receiver offset in shadow texels.
     float slopeBias{1.0f}; // Multiplier of the caster's depth slope.
     bool biasEnabled{true}; // Bypass both offsets without losing the configured values.
+    bool samplingEnabled{true}; // Allow generating the map without applying it to direct lighting.
 };
 
 /**

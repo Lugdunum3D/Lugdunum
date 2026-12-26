@@ -35,11 +35,12 @@ bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options)) {
-            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-shadows[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
-        if (_benchmark->isInspector()) {
+        if (_benchmark->isInspector() || _benchmark->isShadows()) {
+            getGraphicsInfo().rendererInitInfo.gpuProfiling = _benchmark->isShadows();
             getRenderWindowInfo().windowInitInfo.width = 1280;
             getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::NoAA;
             getGraphicsInfo().rendererInitInfo.bloomEnabled = false;
@@ -66,7 +67,18 @@ bool Application::init(int argc, char* argv[]) {
     }
 
     if (_benchmark) {
-        if (_benchmark->isInspector()) {
+        if (_benchmark->isShadows()) {
+            // The camera backs up to 88.4 units for the largest grid. Cover all three with one split.
+            for (std::size_t preset = 0; preset < gridSizes.size(); ++preset) {
+                if (gridSizes[preset] >= 10) {
+                    _benchmark->addShadowCases({"helmets", true, [this, preset]() {
+                        _preset = preset;
+                        updateGrid();
+                        return true;
+                    }, gridSizes[preset]}, *_sun, 100.f);
+                }
+            }
+        } else if (_benchmark->isInspector()) {
             updateGrid();
             _benchmark->addInspectorCases({"helmets", true, [] { return true; }, gridSizes[_preset]});
         }
@@ -180,14 +192,14 @@ bool Application::initScene() {
         shadows.enabled = true;
         lightBuilder.setDirectionalShadowSettings(shadows);
     }
-    auto sun = lightBuilder.build();
-    if (!ambient || !sun) {
+    _sun = lightBuilder.build();
+    if (!ambient || !_sun) {
         return false;
     }
     _scene->getRoot().attachLight(ambient);
     auto* light = _scene->createSceneNode("sun");
     _scene->getRoot().attachChild(*light);
-    light->attachLight(sun);
+    light->attachLight(_sun);
 
     Builder::SkyBox skyBuilder(renderer);
     skyBuilder.setMagFilter(Render::Texture::Filter::Linear);

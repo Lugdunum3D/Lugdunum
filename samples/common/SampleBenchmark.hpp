@@ -8,10 +8,14 @@
 #include <vector>
 #include "RenderStatsOverlay.hpp"
 #include "ShadowMapOverlay.hpp"
+#include "ShadowBenchmark.hpp"
 #include <lug/Graphics/RenderStats.hpp>
 
 namespace lug {
 namespace Graphics {
+namespace Render {
+class Light;
+}
 namespace Vulkan {
 class Renderer;
 }
@@ -24,6 +28,7 @@ public:
         bool quick{false};
         bool vsync{false};
         bool culling{false};
+        bool shadows{false};
         std::string inspectorModes; // A alone (no ImGui), or an ordered sequence of B through F.
     };
 
@@ -35,6 +40,7 @@ public:
         std::size_t gridSide{0};
         const char* mode{""};
         bool bloom{false};
+        uint32_t shadowResolution{0};
     };
 
     static bool parseOptions(int argc, char* argv[], Options& options);
@@ -44,6 +50,8 @@ public:
     void addCullingPair(Scenario scenario);
     bool isInspector() const { return !_options.inspectorModes.empty(); }
     void addInspectorCases(Scenario scenario);
+    bool isShadows() const { return _options.shadows; }
+    void addShadowCases(Scenario scenario, lug::Graphics::Render::Light& sun, float maxDistance);
     bool start(lug::Graphics::Vulkan::Renderer& renderer, const char* sample);
     // Returns false when the application should stop, including on an export error.
     bool tick(const lug::Graphics::RenderStats& stats, double elapsedMs);
@@ -53,6 +61,7 @@ private:
     bool prepare();
     bool advance(const lug::Graphics::RenderStats& stats, double elapsedMs);
     void drawInspector(const lug::Graphics::RenderStats& stats);
+    bool finishScenario(const lug::Graphics::RenderStats& stats);
     bool writeResult(const lug::Graphics::RenderStats& stats);
 
     const Options _options;
@@ -72,6 +81,10 @@ private:
     unsigned _warmupFrames{0};
     double _measuredMs{0};
     std::vector<double> _times;
+    ShadowBenchmark::Samples _samples;
+    lug::Graphics::RenderStats _lastMeasured;
+    std::size_t _drainRemaining{0};
+    std::size_t _scenariosPerRun{0};
     RenderStatsOverlay _statsOverlay;
     ShadowMapOverlay _inspector;
     uint32_t _minSets{0};
