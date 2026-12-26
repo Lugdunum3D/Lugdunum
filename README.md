@@ -1,6 +1,6 @@
 # Lugdunum3D
 
-Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Hello](./samples/hello) to see the Damaged Helmet rendered with physically based materials, environment lighting and bloom. Use [Stress](#stress) to explore larger grids of helmets or [run automated benchmarks](#stress-benchmarks).
+Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Hello](./samples/hello) to see the Damaged Helmet rendered with physically based materials, environment lighting and bloom. Use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
 
 ![Hello sample showing the Damaged Helmet](doc/bloom.png)
 
@@ -14,7 +14,7 @@ This guide covers **Windows 11 x64, Visual Studio 2026 and Ninja** in Release mo
 
 - Git for Windows.
 - Visual Studio with **Desktop development with C++**, including the MSVC x64 compiler, Windows SDK, C++ CMake tools for Windows (CMake 3.25+ and Ninja) and vcpkg.
-- A Vulkan-capable GPU and driver to run either sample. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
+- A Vulkan-capable GPU and driver to run the samples. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
 
 Check your terminal before cloning. The compiler banner should say **x64**. The last command checks that the vcpkg toolchain file exists.
 
@@ -37,7 +37,7 @@ git clone --branch dev https://github.com/Lugdunum3D/Lugdunum.git
 cd Lugdunum
 ```
 
-Run the following build steps from the repository root. The model, textures, environment map and shader sources are included in [resources](./resources).
+Run the following build steps from the repository root. [Resources](./resources) contains the helmet, textures, environment map and shader sources. [Sponza](#sponza) uses a separate, optional asset.
 
 ### 2. Fetch the ImGui sources
 
@@ -52,11 +52,11 @@ If you already have the clone, run only the second command. Run `git -C thirdpar
 
 ### 3. Build the glTF loader
 
-Use the [glTF2-loader revision pinned below](https://github.com/Lugdunum3D/glTF2-loader/commit/840f3136145a3fc6bc2dab516f620be7988f5414) for the MSVC fixes. Keep its source checkout separate from the local installation. CMake looks for the headers and static library under `thirdparty\glTF2-loader`.
+This version of Lugdunum reads `min` and `max` from glTF `POSITION` accessors. Use [glTF2-loader](https://github.com/Lugdunum3D/glTF2-loader) with accessor bounds support. The tested revision is `4b72079` on `feature/accessor-bounds`. If that commit is only in your local loader checkout, replace the clone URL below with its path (for example `..\glTF2-loader`). Rebuild and install the headers and static library together after upgrading.
 
 ```bat
-git clone --branch dev https://github.com/Lugdunum3D/glTF2-loader.git thirdparty\glTF2-loader-src
-git -C thirdparty\glTF2-loader-src switch --detach 840f3136145a3fc6bc2dab516f620be7988f5414
+git clone https://github.com/Lugdunum3D/glTF2-loader.git thirdparty\glTF2-loader-src
+git -C thirdparty\glTF2-loader-src switch --detach 4b72079fa134b9c35508c502c75c574077c08d4a
 
 cmake -S thirdparty\glTF2-loader-src -B build\gltf -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build\gltf
@@ -79,7 +79,7 @@ For an **engine-only build**, use `-DBUILD_SAMPLES=OFF` in the configure command
 
 ### 5. Build and run a sample
 
-Choose [Hello](#hello) or [Stress](#stress) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. The `pushd` command sets the working directory so the sample can find its assets. Close the window to return to the repository root with `popd`.
+Choose [Hello](#hello), [Stress](#stress) or [Sponza](#sponza) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. The `pushd` command sets the working directory so the sample can find its assets. Close the window to return to the repository root with `popd`.
 
 #### Hello
 
@@ -137,6 +137,28 @@ In the **Scene** panel, change the grid size, toggle bloom or choose a **Mode**.
 
 The camera controls match [Hello](#hello). Press **Page Up** or **Page Down** to grow or shrink the grid, **Home** to reset the camera, **B** to toggle bloom and **F3** to show or hide the overlay. To override the [Stress bindings](./resources/config/stress.ini), create `build\samples\stress\config\stress.local.ini` and restart Stress.
 
+#### Sponza
+
+The [Sponza sample](./samples/sponza) uses the [Khronos Sponza glTF directory](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/5bad5aaa0bbb5d0f9cdc934e626f27d0df1e79b8/Models/Sponza/glTF). Keep `Sponza.gltf`, `Sponza.bin` and every referenced PNG and JPEG together. Place them in `resources\models\Sponza` and run the following commands after step 4. To use an existing copy elsewhere, append `-DLUG_SPONZA_DIR="C:/path/to/Models/Sponza/glTF"` to the first command.
+
+```bat
+cmake -S . -B build -DBUILD_SAMPLES=ON
+cmake --build build --target sponza --parallel 6
+pushd build\samples\sponza
+sponza.exe
+popd
+```
+
+CMake skips the target when the glTF or binary file is missing at configure time. The camera controls match [Hello](#hello). Press **Home** to return to the entrance. Use `sponza.exe --bounds` to start with boxes visible. See the [Sponza bindings](./resources/config/sponza.ini) for local overrides in `config\sponza.local.ini`.
+
+#### Inspect frustum culling
+
+Both Stress and Sponza test one world-space bounding box per mesh primitive instance. The renderer keeps an entire primitive whenever its box might intersect the view. Several walls in Sponza share a primitive, so a wall behind the camera can survive this test. Objects hidden behind a wall can also survive.
+
+1. Press **F3** if the interface is hidden. In **Frustum culling**, compare **Candidates**, **Kept** and **Culled** for primitives and triangles. Toggle **Enabled** to see how drawing the whole scene changes the counters. Invalid bounds are kept.
+2. With culling enabled, press **F4** and select **Visibility** under **Debug**. Green boxes mark retained primitives and red boxes mark rejected ones.
+3. Check **Freeze frustum** and move away. The yellow outline stays in place while the camera moves. Use **Show culled only** to isolate rejected boxes, or **Single primitive** to inspect one box. Uncheck **Freeze frustum** to resume normal culling. Disabling culling also releases the freeze.
+
 #### Stress benchmarks
 
 Once you have built [Stress](#stress), run a quick check from the repository root.
@@ -164,6 +186,33 @@ Each run writes a timestamped CSV under `build\samples\stress\benchmarks` and pr
 - **Timing.** Compare `fps` and `mean_ms` for throughput and `p95_ms` and `p99_ms` for slow frames. Frame times include presentation waits. The CSV reports `setup_ms` and `warmup_ms` separately.
 - **Rendering.** Draw calls, triangles and descriptor counts describe the last measured frame. Cache hits and misses cover the entire measurement interval.
 
+#### Frustum culling benchmarks
+
+Run either sample from its own directory. Each quick profile runs unattended and exits after writing a CSV to the sample's `benchmarks` directory.
+
+```bat
+pushd build\samples\stress
+stress.exe --benchmark-culling-quick
+popd
+pushd build\samples\sponza
+sponza.exe --benchmark-culling-quick
+popd
+```
+
+For full measurements, replace `--benchmark-culling-quick` with `--benchmark-culling`. The timing, VSync options and presentation rules match the [Stress benchmark profiles](#stress-benchmarks). Use Release without validation layers for timings. Keep the window size unchanged or the benchmark will stop with an incomplete CSV.
+
+| Sample | Fixed views | CSV rows | Full duration |
+| --- | --- | ---: | ---: |
+| Stress | 100, 400 and 1,024 helmets with the full grid, half the rows or about 10% of the rows in view | 18 | ~4 min |
+| Sponza | Central atrium, side gallery and a corner facing away from the atrium | 6 | ~1 min 20 s |
+
+Each pair uses the same camera with culling disabled (`0`) and enabled (`1`). The order alternates between pairs. Both samples disable bloom and ImGui. Stress uses Shared Material and moves the camera parallel to the grid, retaining 10, 40 or 96 helmets in the low-visibility views.
+
+- Match rows by `view` and, for Stress, `helmets`. Check the actual `present_mode`. Compare the two rows of the **same view**, since turning the camera also changes how much of the screen is shaded.
+- Compare `scene_draw_calls`, `triangles` and the candidate, kept and culled counts. The `triangles` column counts submitted scene triangles. The full grid measures overhead when no primitive can be rejected.
+- `mean_queue_build_ms` averages CPU time spent constructing the frustum, traversing the scene and building the render queue across measured frames. Use `mean_ms` and `p99_ms` for end-to-end frame intervals. These include presentation waits.
+- Calculate the frame-time reduction as `100 * (mean_off - mean_on) / mean_off`. Positive values indicate faster rendering with culling.
+
 ### Test input without a GPU or Google Mock
 
 After configuring the engine in step 4, run these commands from the repository root.
@@ -183,7 +232,7 @@ ctest --test-dir build -R core.input --output-on-failure
 
 ## Other examples
 
-The top-level `BUILD_SAMPLES` option enables Hello and Stress. The examples below use the original build system and have not been verified with the current toolchain.
+The top-level `BUILD_SAMPLES` option enables Hello, Stress and, when its assets are present, Sponza. The examples below use the original build system and have not been verified with the current toolchain.
 
 ### [Triangle](./samples/triangle)
 

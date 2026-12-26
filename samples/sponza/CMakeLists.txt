@@ -12,6 +12,7 @@ target_sources(sponza PRIVATE
     ../common/BoundsOverlay.cpp ../common/BoundsOverlay.hpp ../common/BoundsProjection.hpp
 )
 target_include_directories(sponza PRIVATE ../common)
+lug_add_sample_benchmark(sponza)
 
 # Keep the external glTF resources together and resolve their URIs from the sample directory.
 file(GLOB textures RELATIVE "${LUG_SPONZA_DIR}" CONFIGURE_DEPENDS

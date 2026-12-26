@@ -250,3 +250,19 @@ function(lug_add_desktop_sample target)
         add_dependencies(${target} ${target}-runtime)
     endif()
 endfunction()
+
+function(lug_add_sample_benchmark target)
+    target_sources(${target} PRIVATE ../common/SampleBenchmark.cpp ../common/SampleBenchmark.hpp)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(${target} PRIVATE SAMPLE_BUILD_TYPE="$<CONFIG>")
+
+    # Refresh the revision on each build, including after a commit without reconfiguration.
+    find_package(Git QUIET)
+    add_custom_target(${target}-revision
+        COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/../common/Revision.cmake"
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/SampleRevision.hpp"
+        VERBATIM
+    )
+    add_dependencies(${target} ${target}-revision)
+endfunction()

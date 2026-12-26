@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Benchmark.hpp"
+#include "SampleBenchmark.hpp"
 #include "HelmetMaterials.hpp"
 #include "BoundsOverlay.hpp"
 #include "RenderStatsOverlay.hpp"
@@ -22,7 +22,9 @@ public:
 
 private:
     bool initScene();
+    void configureBenchmarks(bool culling);
     void updateGrid();
+    void positionCamera(std::size_t visibleRows);
     void applyMaterials();
     void resetCamera();
     void drawOverlay();
@@ -37,8 +39,8 @@ private:
     std::vector<lug::Graphics::Scene::Node*> _helmets;
     std::size_t _preset{3}; // Start with a 10 x 10 grid.
 
-    using MaterialMode = stress::MaterialMode;
-    std::unique_ptr<stress::Benchmark> _benchmark;
+    enum class MaterialMode { Shared, UniqueMaterials, UniqueTextures };
+    std::unique_ptr<SampleBenchmark> _benchmark;
     MaterialMode _materialMode{MaterialMode::UniqueTextures};
     HelmetMaterials _materials;
 
