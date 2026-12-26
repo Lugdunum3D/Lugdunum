@@ -25,8 +25,12 @@ struct DirectionalShadowSettings {
     bool enabled{false};
     bool stabilize{true}; // Fit a rotation-invariant square and snap its center to the texel grid.
     uint8_t cascadeCount{1}; // Only a single cascade is supported for now.
-    uint32_t resolution{1024};
+    uint32_t resolution{2048};
     float maxDistance{30.0f}; // Positive camera-space depth in scene units.
+    float depthBias{0.25f}; // Receiver offset in shadow texels.
+    float slopeBias{1.0f}; // Multiplier of the caster's depth slope.
+    bool biasEnabled{true}; // Bypass both offsets without losing the configured values.
+    bool samplingEnabled{true}; // Allow generating the map without applying it to direct lighting.
 };
 
 /**

@@ -208,6 +208,10 @@ void CommandBuffer::setScissor(const std::vector<VkRect2D>& scissors, uint32_t f
     );
 }
 
+void CommandBuffer::setDepthBias(float constantFactor, float clamp, float slopeFactor) const {
+    vkCmdSetDepthBias(_commandBuffer, constantFactor, clamp, slopeFactor);
+}
+
 void CommandBuffer::setBlendConstants(const float blendConstants[4]) const {
     vkCmdSetBlendConstants(_commandBuffer, blendConstants);
 }

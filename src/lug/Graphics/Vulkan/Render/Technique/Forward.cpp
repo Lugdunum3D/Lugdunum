@@ -15,6 +15,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/ImageView.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/PipelineLayout.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
 #include <lug/Graphics/Vulkan/Render/Material.hpp>
@@ -36,7 +37,7 @@ namespace Render {
 namespace Technique {
 
 ForwardPools::ForwardPools(Renderer& renderer) :
-    cameraBuffers(renderer), bloomBuffers(renderer), lightBuffers(renderer), materialBuffers(renderer),
+    cameraBuffers(renderer), bloomBuffers(renderer), lightBuffers(renderer), shadowBuffers(renderer), materialBuffers(renderer),
     cameraSets(renderer), lightSets(renderer), materialSets(renderer), materialTextureSets(renderer), skyBoxSets(renderer) {}
 
 Forward::Forward(Renderer& renderer, Render::View& renderView) :
@@ -44,6 +45,55 @@ Forward::Forward(Renderer& renderer, Render::View& renderView) :
 
 Forward::~Forward() {
     destroy();
+}
+
+bool Forward::initShadowFallback(const API::CommandBuffer& commands) {
+    // A sampler2DArray descriptor must remain valid even for scenes without a sun.
+    // The shader reads raw depth from .r, so a single white UNORM texel suffices.
+    const auto& device = _renderer.getDevice();
+    API::Builder::Image image(device);
+    image.setPreferedFormats({VK_FORMAT_R8_UNORM});
+    image.setFeatureFlags(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+    image.setExtent({1, 1, 1});
+    image.setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    API::Builder::DeviceMemory memory(device);
+    memory.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (!image.build(_shadowFallback.image) || !memory.addImage(_shadowFallback.image) || !memory.build(_fallbackMemory)) {
+        return false;
+    }
+
+    API::Builder::ImageView view(device, _shadowFallback.image);
+    view.setFormat(_shadowFallback.image.getFormat());
+    view.setViewType(VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+    view.setAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT);
+    API::Builder::Sampler sampler(device);
+    sampler.setMinFilter(VK_FILTER_NEAREST);
+    sampler.setMagFilter(VK_FILTER_NEAREST);
+    sampler.setMipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST);
+    if (!view.build(_shadowFallback.imageView) || !sampler.build(_fallbackSampler)) {
+        return false;
+    }
+
+    API::CommandBuffer::CmdPipelineBarrier barrier;
+    barrier.imageMemoryBarriers.resize(1);
+    auto& transition = barrier.imageMemoryBarriers.front();
+    transition.image = &_shadowFallback.image;
+    transition.srcAccessMask = 0;
+    transition.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    transition.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    commands.pipelineBarrier(barrier, 0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+    const VkClearColorValue white{{1.f, 1.f, 1.f, 1.f}};
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(static_cast<VkCommandBuffer>(commands), static_cast<VkImage>(_shadowFallback.image),
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &white, 1, &range);
+
+    transition.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    transition.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    transition.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    transition.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    commands.pipelineBarrier(barrier, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    return true;
 }
 
 bool Forward::updateShadowMap(uint32_t resolution) {
@@ -61,6 +111,13 @@ bool Forward::updateShadowMap(uint32_t resolution) {
         // The GUI submission can still be sampling a target after the render fence signals.
         if (!_renderer.getRenderWindow()->waitForShadowMapReads()) {
             return false;
+        }
+        // Retire cached descriptors before their sampled views can be destroyed and reused.
+        for (auto& frame : _framesData) {
+            for (auto* set : frame.lightDescriptorSets) {
+                _pools.lightSets.free(set);
+            }
+            frame.lightDescriptorSets.clear();
         }
         _shadowMapPass.reset();
     }
@@ -120,17 +177,32 @@ bool Forward::render(
         frameData.cameraBuffer = cameraBuffer;
     }
 
-    frameData.renderFence.wait();
-    frameData.renderFence.reset();
+    if (!frameData.renderFence.wait()) {
+        return false;
+    }
+    _gpuProfiler.collect(currentImageIndex, stats.gpu);
+    if (!frameData.renderFence.reset()) {
+        return false;
+    }
 
     if (!frameData.renderCmdBuffer.reset() || !frameData.renderCmdBuffer.begin()) {
         return false;
     }
 
+    const auto& cascade = _renderView.getShadowCascade();
+    _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
+    VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
-        stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene,
-                                                       _renderView.getShadowCascade());
-        _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getSampledDepth(currentImageIndex));
+        stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascade);
+        sampledDepth = _shadowMapPass->getSampledDepth(currentImageIndex);
+        _renderer.getRenderWindow()->publishShadowMap(_renderView, sampledDepth);
+    } else {
+        if (!static_cast<VkSampler>(_fallbackSampler) && !initShadowFallback(frameData.renderCmdBuffer)) {
+            LUG_LOG.error("Forward::render: Can't create neutral shadow texture");
+            return false;
+        }
+        sampledDepth = {static_cast<VkSampler>(_fallbackSampler), static_cast<VkImageView>(_shadowFallback.imageView),
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     }
 
     auto basePipelineId = Pipeline::getModelBaseId();
@@ -173,6 +245,7 @@ bool Forward::render(
         beginRenderPass.clearValues[2].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
         beginRenderPass.clearValues[3].depthStencil = {1.0f, 0};
 
+        _gpuProfiler.beginScene(frameData.renderCmdBuffer, currentImageIndex);
         frameData.renderCmdBuffer.beginRenderPass(*renderPass, beginRenderPass);
 
         const VkViewport vkViewport{
@@ -248,6 +321,11 @@ bool Forward::render(
             frameData.renderCmdBuffer.setBlendConstants(blendConstants);
         }
 
+        for (auto* buffer : frameData.shadowBuffers) {
+            _pools.shadowBuffers.free(buffer);
+        }
+        frameData.shadowBuffers.clear();
+
         const auto& lights = renderQueue.getLights();
         constexpr auto batchSize = BufferPool::LightsPerBatch;
         for (size_t i = 0; i < lights.size(); i += batchSize) {
@@ -260,8 +338,15 @@ bool Forward::render(
                 return false;
             }
 
-            // Get the new (or old) light descriptor set
-            const DescriptorSetCache::DescriptorSet* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer);
+            const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun);
+            if (!shadowBuffer) {
+                LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
+                return false;
+            }
+            frameData.shadowBuffers.push_back(shadowBuffer);
+
+            const auto* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer, *shadowBuffer, sampledDepth);
             lightDescriptorSets.push_back(lightDescriptorSet);
 
             if (!lightDescriptorSet) {
@@ -276,7 +361,7 @@ bool Forward::render(
                     /* lightBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
                     /* lightBind.firstSet           */ 1,
                     /* lightBind.descriptorSets     */ {&lightDescriptorSet->getDescriptorSet()},
-                    /* lightBind.dynamicOffsets     */ {lightBuffer->getOffset()},
+                    /* lightBind.dynamicOffsets     */ {lightBuffer->getOffset(), shadowBuffer->getOffset()},
                 };
 
                 frameData.renderCmdBuffer.bindDescriptorSets(lightBind);
@@ -651,6 +736,7 @@ bool Forward::render(
         frameData.renderCmdBuffer.pipelineBarrier(afterResolve, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
     }
 
+    _gpuProfiler.end(frameData.renderCmdBuffer, currentImageIndex);
     if (!frameData.renderCmdBuffer.end() || !frameData.transferCmdBuffer.end()) {
         return false;
     }
@@ -672,6 +758,7 @@ bool Forward::render(
         return false;
     }
 
+    _gpuProfiler.submitted(currentImageIndex, stats.frameNumber);
     std::vector<VkSemaphore> waitSemaphores {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)};
     std::vector<VkSemaphore> signalSemaphores {static_cast<VkSemaphore>(drawCompleteSemaphore)};
     if (_renderer.isBloomEnabled()) {
@@ -738,6 +825,9 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
 
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
 
+    if (_renderer.getInfo().gpuProfiling) {
+        _gpuProfiler.init(_renderer.getDevice(), _graphicsQueue->getQueueFamily()->getIdx(), static_cast<uint32_t>(imageViews.size()));
+    }
     _framesData.resize(imageViews.size());
     for (uint32_t i = 0; i < _framesData.size(); ++i) {
         // Create the render fence
@@ -785,8 +875,6 @@ void Forward::destroy() {
         _transferQueue = nullptr;
     }
 
-    _shadowMapPass.reset();
-    _requestedShadowResolution = 0;
     _bloomPass.reset();
     for (const auto& frame : _framesData) {
         _pools.cameraSets.free(frame.cameraDescriptorSet);
@@ -806,6 +894,9 @@ void Forward::destroy() {
         for (auto* buffer : frame.lightBuffers) {
             _pools.lightBuffers.free(buffer);
         }
+        for (auto* buffer : frame.shadowBuffers) {
+            _pools.shadowBuffers.free(buffer);
+        }
         for (auto* buffer : frame.materialBuffers) {
             _pools.materialBuffers.free(buffer);
         }
@@ -813,6 +904,13 @@ void Forward::destroy() {
 
     // FrameData owns the framebuffers, attachments and command buffers.
     _framesData.clear();
+    _gpuProfiler.destroy();
+    _shadowMapPass.reset();
+    _requestedShadowResolution = 0;
+    _fallbackSampler.destroy();
+    _shadowFallback.imageView.destroy();
+    _shadowFallback.image.destroy();
+    _fallbackMemory.destroy();
     _graphicsCommandPool.destroy();
     _transferCommandPool.destroy();
 }

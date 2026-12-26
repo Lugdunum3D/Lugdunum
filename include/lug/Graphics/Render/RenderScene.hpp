@@ -48,6 +48,10 @@ public:
 
     const std::vector<Primitive>& getPrimitives() const { return _primitives; }
     const std::vector<LightInstance>& getLights() const { return _lights; }
+    // The first enabled directional light owns the single cascade, before per-view filtering.
+    const LightInstance* getShadowLight() const {
+        return _shadowLightIndex < _lights.size() ? &_lights[_shadowLightIndex] : nullptr;
+    }
     const Resource::SharedPtr<SkyBox>& getSkyBox() const { return _skyBox; }
 
 private:
@@ -55,6 +59,7 @@ private:
 
     std::vector<Primitive> _primitives;
     std::vector<LightInstance> _lights;
+    std::size_t _shadowLightIndex{static_cast<std::size_t>(-1)};
     Resource::SharedPtr<SkyBox> _skyBox;
 };
 

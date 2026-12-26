@@ -26,6 +26,11 @@ struct LUG_GRAPHICS_API ShadowCascade {
     bool stabilized{false};
     uint32_t mapResolution{0}; // Requested by the view, independent of stabilization. Zero disables allocation.
 
+    // Effective settings for this view, zero when bias is disabled.
+    float depthBiasTexels{0.f};
+    float slopeBias{0.f};
+    float getNormalizedDepthBias() const;
+
     // All bounds use the same light view. The caster query can be tighter than the map.
     Math::Geometry::BoundingBoxf projectionBounds; // Map footprint and depth before extending towards the light.
     Math::Geometry::BoundingBoxf receiverBounds;   // Camera slice plus a one-texel XY guard when stabilized.

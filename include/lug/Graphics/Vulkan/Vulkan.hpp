@@ -83,6 +83,11 @@
     macro(vkGetDeviceQueue)                             \
     macro(vkDeviceWaitIdle)                             \
     macro(vkDestroyDevice)                              \
+    macro(vkCreateQueryPool)                            \
+    macro(vkDestroyQueryPool)                           \
+    macro(vkGetQueryPoolResults)                        \
+    macro(vkCmdResetQueryPool)                          \
+    macro(vkCmdWriteTimestamp)                          \
     macro(vkCreateSemaphore)                            \
     macro(vkCreateCommandPool)                          \
     macro(vkAllocateCommandBuffers)                     \
@@ -123,6 +128,7 @@
     macro(vkUnmapMemory)                                \
     macro(vkCmdSetViewport)                             \
     macro(vkCmdSetScissor)                              \
+    macro(vkCmdSetDepthBias)                            \
     macro(vkCmdSetBlendConstants)                       \
     macro(vkCmdBindVertexBuffers)                       \
     macro(vkCmdBindIndexBuffer)                         \

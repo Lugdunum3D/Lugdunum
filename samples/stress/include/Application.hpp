@@ -34,6 +34,7 @@ private:
     bool _showGui{true};
 
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _sun;
     lug::Graphics::Scene::Node* _grid{nullptr};
     lug::Graphics::Scene::Node* _camera{nullptr};
     std::vector<lug::Graphics::Scene::Node*> _helmets;

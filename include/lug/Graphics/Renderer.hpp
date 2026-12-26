@@ -56,6 +56,7 @@ public:
         bool bloomEnabled{true};
 #endif
         BloomOtions bloomOptions;
+        bool gpuProfiling{false}; // Opt in to delayed Forward pass timings when supported.
     };
 
 public:

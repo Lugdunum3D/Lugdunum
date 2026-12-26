@@ -138,6 +138,9 @@ bool Window::render() {
     FrameData& frameData = _framesData[_currentImageIndex];
     const API::Semaphore* ready = &frameData.imageReadySemaphore;
 
+    auto& stats = _renderer.getCurrentFrameStats();
+    stats.gpu.frameNumber = frameData.lastFrameNumber;
+    uint32_t renderedViews = 0;
     _frameScenes.beginFrame();
     // Each active view consumes the previous signal and passes its own to the next view.
     for (const auto& renderView : _renderViews) {
@@ -149,9 +152,16 @@ bool Window::render() {
         if (!view.render(_frameScenes, *ready, _currentImageIndex)) {
             return false;
         }
+        ++renderedViews;
         ready = &view.getDrawCompleteSemaphore(_currentImageIndex);
     }
 
+    // Never combine partial results when a view is skipped, resized or unable to provide timings.
+    if (!stats.gpu.viewCount || stats.gpu.viewCount != frameData.lastViewCount || renderedViews != frameData.lastViewCount) {
+        stats.gpu = {};
+    }
+    frameData.lastFrameNumber = stats.frameNumber;
+    frameData.lastViewCount = renderedViews;
     frameData.viewsFinished = static_cast<VkSemaphore>(*ready);
     return true;
 }
@@ -341,6 +351,10 @@ bool Window::recreateSwapchain() {
 
     if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
         return false;
+    }
+    for (auto& frame : _framesData) {
+        frame.lastFrameNumber = 0;
+        frame.lastViewCount = 0;
     }
     for (auto& renderView : _renderViews) {
         auto& view = static_cast<View&>(*renderView);

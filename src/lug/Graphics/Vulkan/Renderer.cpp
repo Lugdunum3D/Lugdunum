@@ -593,6 +593,7 @@ inline std::vector<const char*> Renderer::checkRequirementsExtensions(const Info
 
 bool Renderer::beginFrame(const lug::System::Time& elapsedTime) {
     _currentFrameStats = {};
+    _currentFrameStats.frameNumber = _renderStats.frame.frameNumber + 1;
     _currentFrameStats.frameTimeMs = elapsedTime.getMilliseconds<float>();
     return _window->beginFrame(elapsedTime);
 }
@@ -613,7 +614,6 @@ bool Renderer::endFrame() {
         return false;
     }
 
-    _currentFrameStats.frameNumber = _renderStats.frame.frameNumber + 1;
     _currentFrameStats.drawCalls = _currentFrameStats.sceneDrawCalls + _currentFrameStats.shadowDrawCalls
         + _currentFrameStats.skyBoxDrawCalls + _currentFrameStats.postProcessDrawCalls + _currentFrameStats.guiDrawCalls;
     _renderStats.frame = _currentFrameStats;

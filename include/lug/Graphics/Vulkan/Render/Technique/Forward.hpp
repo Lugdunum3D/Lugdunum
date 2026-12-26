@@ -10,6 +10,7 @@
 #include <lug/Graphics/Vulkan/API/Framebuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Image.hpp>
 #include <lug/Graphics/Vulkan/API/ImageView.hpp>
+#include <lug/Graphics/Vulkan/API/Sampler.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/Bloom.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/Camera.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/Light.hpp>
@@ -19,6 +20,7 @@
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/Material.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/MaterialTextures.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/SkyBox.hpp>
+#include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -43,6 +45,7 @@ struct ForwardPools {
     BufferPool::Camera cameraBuffers;
     BufferPool::Bloom bloomBuffers;
     BufferPool::Light lightBuffers;
+    BufferPool::Shadow shadowBuffers;
     BufferPool::Material materialBuffers;
 
     // Destroy the descriptor sets before the buffers they reference.
@@ -93,6 +96,7 @@ private:
         const BufferPool::SubBuffer* cameraBuffer{nullptr};
         const BufferPool::SubBuffer* bloomBuffer{nullptr};
         std::vector<const BufferPool::SubBuffer*> lightBuffers;
+        std::vector<const BufferPool::SubBuffer*> shadowBuffers;
         std::vector<const BufferPool::SubBuffer*> materialBuffers;
 
         const DescriptorSetCache::DescriptorSet* cameraDescriptorSet{nullptr};
@@ -133,6 +137,7 @@ public:
 
 private:
     bool updateShadowMap(uint32_t resolution);
+    bool initShadowFallback(const API::CommandBuffer& commands);
     bool initAttachments(uint32_t nb);
     bool buildFramebuffer(FrameData& frameData);
 
@@ -145,10 +150,15 @@ private:
     const API::Queue* _transferQueue{nullptr};
     API::CommandPool _transferCommandPool;
 
+    GpuProfiler _gpuProfiler;
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
     std::unique_ptr<ShadowMapPass> _shadowMapPass;
     uint32_t _requestedShadowResolution{0};
+
+    API::DeviceMemory _fallbackMemory;
+    ImageSet _shadowFallback;
+    API::Sampler _fallbackSampler;
 };
 
 } // Technique

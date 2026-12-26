@@ -1,11 +1,17 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
+#include <lug/Math/Matrix.hpp>
 #include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/BufferPool.hpp>
 
 namespace lug {
 namespace Graphics {
+
+namespace Render {
+struct ShadowCascade;
+} // Render
 
 namespace Vulkan {
 
@@ -18,6 +24,23 @@ namespace BufferPool {
 
 // Matches lightDataBlock in forward/shader.frag.
 constexpr uint32_t LightsPerBatch = 50;
+
+// std140 shadowBlock in forward/shader.frag. The matrix belongs to the view, not Light::Data.
+struct ShadowData {
+    Math::Mat4x4f lightViewProjection{Math::Mat4x4f::identity()};
+    int32_t lightIndex{-1};
+    float splitNear{0.f};
+    float splitFar{0.f};
+    float depthBias{0.f};
+};
+static_assert(offsetof(ShadowData, lightIndex) == 64 && sizeof(ShadowData) == 80, "Shadow UBO layout mismatch");
+
+class LUG_GRAPHICS_API Shadow : public BufferPool<10, sizeof(ShadowData)> {
+public:
+    explicit Shadow(Renderer& renderer);
+    const SubBuffer* allocate(const API::CommandBuffer& commands, const ::lug::Graphics::Render::ShadowCascade& cascade,
+                              int32_t lightIndex);
+};
 
 class LUG_GRAPHICS_API Light : public BufferPool<10, ::lug::Graphics::Render::Light::strideShader * LightsPerBatch + sizeof(uint32_t)> {
     using Data = ::lug::Graphics::Render::Light::Data;

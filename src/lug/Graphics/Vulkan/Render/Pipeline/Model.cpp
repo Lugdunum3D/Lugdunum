@@ -207,7 +207,7 @@ bool Pipeline::initModel() {
             }
         }
 
-        // Bindings set 1 : Light uniform buffer (F)
+        // Set 1: light batch, directional shadow parameters and sampled depth (F)
         {
             const std::vector<VkDescriptorSetLayoutBinding> bindings{
                 // Light array uniform buffer
@@ -217,7 +217,9 @@ bool Pipeline::initModel() {
                     /* binding.descriptorCount */ 1,
                     /* binding.stageFlags */ VK_SHADER_STAGE_FRAGMENT_BIT,
                     /* binding.pImmutableSamplers */ nullptr
-                }
+                },
+                {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
             };
 
             descriptorSetLayoutBuilder.setBindings(bindings);

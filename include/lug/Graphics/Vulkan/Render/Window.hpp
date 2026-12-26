@@ -39,6 +39,8 @@ private:
         API::Semaphore allDrawsFinishedSemaphore{};
         API::Semaphore imageReadySemaphore{};
         VkSemaphore viewsFinished{VK_NULL_HANDLE};
+        uint64_t lastFrameNumber{0};
+        uint32_t lastViewCount{0};
         std::vector<API::CommandBuffer> cmdBuffers;
     };
 

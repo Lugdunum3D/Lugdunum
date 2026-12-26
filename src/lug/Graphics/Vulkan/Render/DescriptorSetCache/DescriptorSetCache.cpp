@@ -50,6 +50,13 @@ const DescriptorSet* DescriptorSetCache::allocateBuffers(const API::DescriptorSe
     return getOrCreate(layout);
 }
 
+const DescriptorSet* DescriptorSetCache::allocateBuffersAndImage(const API::DescriptorSetLayout& layout,
+    std::initializer_list<VkDescriptorBufferInfo> buffers, const VkDescriptorImageInfo& image) {
+    _lookup.buffers = buffers;
+    _lookup.images = {image};
+    return getOrCreate(layout);
+}
+
 const DescriptorSet* DescriptorSetCache::allocateImage(const API::DescriptorSetLayout& layout, const API::ImageView& view, const API::Sampler& sampler) {
     _lookup.buffers.clear();
     _lookup.images = {{static_cast<VkSampler>(sampler), static_cast<VkImageView>(view), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
@@ -83,7 +90,8 @@ const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLay
         set.updateBuffers(i, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {_lookup.buffers[i]});
     }
     if (!_lookup.images.empty()) {
-        set.updateImages(0, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, _lookup.images);
+        set.updateImages(static_cast<uint32_t>(_lookup.buffers.size()), 0,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, _lookup.images);
     }
 
     it = _descriptorSetsInUse.emplace(

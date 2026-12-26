@@ -72,6 +72,7 @@ void bindIndexBuffer(const API::Buffer& buffer, VkIndexType indexType, VkDeviceS
 
 void setViewport(const std::vector<VkViewport>& viewports, uint32_t firstViewport = 0) const;
 void setScissor(const std::vector<VkRect2D>& scissors, uint32_t firstScissor = 0) const;
+void setDepthBias(float constantFactor, float clamp, float slopeFactor) const;
 void setBlendConstants(const float blendConstants[4]) const;
 
 void pushConstants(const CmdPushConstants& parameters) const;

@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <type_traits>
+#include <lug/Graphics/Render/ShadowCascade.hpp>
 #include <lug/Graphics/Vulkan/API/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 
@@ -10,6 +11,31 @@ namespace Graphics {
 namespace Vulkan {
 namespace Render {
 namespace BufferPool {
+
+Shadow::Shadow(Renderer& renderer) : BufferPool(renderer, {
+    renderer.getDevice().getQueue("queue_graphics")->getQueueFamily()->getIdx(),
+    renderer.getDevice().getQueue("queue_transfer")->getQueueFamily()->getIdx()
+}) {}
+
+const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
+                                  const ::lug::Graphics::Render::ShadowCascade& cascade, int32_t lightIndex) {
+    // All disabled batches share immutable data. Never overwrite another view's in-flight projection.
+    const bool enabled = lightIndex >= 0 && cascade.isValid() && cascade.mapResolution;
+    const auto slot = BufferPool::allocate(enabled ? 1 : 0, enabled);
+    const auto* buffer = std::get<1>(slot);
+    if (buffer && std::get<0>(slot)) {
+        ShadowData data;
+        if (enabled) {
+            data.lightViewProjection = cascade.projection * cascade.view;
+            data.lightIndex = lightIndex;
+            data.splitNear = cascade.splitNear;
+            data.splitFar = cascade.splitFar;
+            data.depthBias = cascade.getNormalizedDepthBias();
+        }
+        commands.updateBuffer(*buffer->getBuffer(), &data, sizeof(data), buffer->getOffset());
+    }
+    return buffer;
+}
 
 Light::Light(Renderer& renderer) : BufferPool(renderer, {
     renderer.getDevice().getQueue("queue_graphics")->getQueueFamily()->getIdx(),

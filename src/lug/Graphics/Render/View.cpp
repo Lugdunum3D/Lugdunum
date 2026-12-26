@@ -25,26 +25,30 @@ Math::Geometry::Frustumf View::getCullingFrustum() const {
 void View::updateShadowCascade(const RenderScene& scene) {
     // Follow the live camera even when its visibility query is frozen or disabled.
     if (_camera && _camera->getParent()) {
-        for (const auto& light : scene.getLights()) {
-            if (light.data.type != static_cast<uint32_t>(Light::Type::Directional) || !light.shadows.enabled) {
-                continue;
-            }
-
-            // The first enabled directional light in scene order owns the single cascade.
-            const auto& settings = light.shadows;
+        if (const auto* light = scene.getShadowLight()) {
+            const auto& settings = light->shadows;
             const float farPlane = _camera->getZFar();
             if (settings.cascadeCount != 1 || settings.resolution == 0 ||
                 !std::isfinite(settings.maxDistance) || !std::isfinite(farPlane)) {
-                break;
+                _shadowCascade = {};
+                return;
             }
             auto cascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
                                               _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
-                                              light.data.direction, settings.stabilize ? settings.resolution : 0);
+                                              light->data.direction, settings.stabilize ? settings.resolution : 0);
             // Reuse the per-view index buffer across frames.
             cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
             cascade.selectCasters(scene);
             if (cascade.isValid()) {
                 cascade.mapResolution = settings.resolution;
+                if (settings.biasEnabled) {
+                    if (std::isfinite(settings.depthBias) && settings.depthBias > 0.f) {
+                        cascade.depthBiasTexels = settings.depthBias;
+                    }
+                    if (std::isfinite(settings.slopeBias) && settings.slopeBias > 0.f) {
+                        cascade.slopeBias = settings.slopeBias;
+                    }
+                }
             }
             _shadowCascade = std::move(cascade);
             return;

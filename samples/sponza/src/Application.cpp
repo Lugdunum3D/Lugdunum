@@ -27,13 +27,14 @@ bool Application::init(int argc, char* argv[]) {
         _bounds.toggle();
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && !options.shadows && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
     }
 
+    getGraphicsInfo().rendererInitInfo.gpuProfiling = !_benchmark || _benchmark->isShadows();
     if (!beginInit(argc, argv)) {
         return false;
     }
@@ -53,7 +54,9 @@ bool Application::init(int argc, char* argv[]) {
                 _camera->getCamera()->lookAt(target, {0.0f, 1.0f, 0.0f}, Space::World);
                 return true;
             }};
-            if (_benchmark->isInspector()) {
+            if (_benchmark->isShadows()) {
+                _benchmark->addShadowCases(scenario, *_sun, 30.f);
+            } else if (_benchmark->isInspector()) {
                 _benchmark->addInspectorCases(scenario);
             } else {
                 _benchmark->addCullingPair(scenario);
@@ -117,18 +120,19 @@ bool Application::initScene() {
     auto ambient = lightBuilder.build();
     lightBuilder.setType(Render::Light::Type::Directional);
     lightBuilder.setColor({2.8f, 2.45f, 2.1f, 1.0f});
-    lightBuilder.setDirection({-0.45f, -1.0f, 0.55f});
+    // Match the walkthrough for shadow timings. Keep the older benchmarks reproducible.
+    lightBuilder.setDirection({-0.45f, -1.0f, _benchmark && !_benchmark->isShadows() ? 0.55f : 0.12f});
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
     lightBuilder.setDirectionalShadowSettings(shadows);
-    auto sun = lightBuilder.build();
-    if (!ambient || !sun) {
+    _sun = lightBuilder.build();
+    if (!ambient || !_sun) {
         return false;
     }
     _scene->getRoot().attachLight(ambient);
     auto* sunNode = _scene->createSceneNode("sun");
     _scene->getRoot().attachChild(*sunNode);
-    sunNode->attachLight(sun);
+    sunNode->attachLight(_sun);
     return true;
 }
 
@@ -175,7 +179,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (_showGui) {
         drawOverlay();
         auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
-        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls);
+        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls, _sun.get());
     }
     _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
