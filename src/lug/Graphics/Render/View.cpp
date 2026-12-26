@@ -43,6 +43,9 @@ void View::updateShadowCascade(const RenderScene& scene) {
             // Reuse the per-view index buffer across frames.
             cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
             cascade.selectCasters(scene);
+            if (cascade.isValid()) {
+                cascade.mapResolution = settings.resolution;
+            }
             _shadowCascade = std::move(cascade);
             return;
         }

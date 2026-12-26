@@ -1,0 +1,253 @@
+#include <lug/Graphics/Vulkan/Render/ShadowMapPass.hpp>
+
+#include <utility>
+
+#include <lug/Graphics/Render/RenderScene.hpp>
+#include <lug/Graphics/Render/ShadowCascade.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/DeviceMemory.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/Framebuffer.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/GraphicsPipeline.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/Image.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/ImageView.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/PipelineLayout.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
+#include <lug/Graphics/Vulkan/API/CommandBuffer.hpp>
+#include <lug/Graphics/Vulkan/API/Device.hpp>
+#include <lug/Graphics/Vulkan/Renderer.hpp>
+#include <lug/System/Logger/Logger.hpp>
+
+namespace lug {
+namespace Graphics {
+namespace Vulkan {
+namespace Render {
+
+namespace {
+
+constexpr uint32_t matrixSize = sizeof(Math::Mat4x4f);
+static_assert(matrixSize == 64, "Shadow transforms must match the two GLSL mat4 push constants");
+constexpr VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution) {
+    const auto& limits = gpu.properties.limits;
+    if (resolution > limits.maxFramebufferWidth || resolution > limits.maxFramebufferHeight ||
+        resolution > limits.maxViewportDimensions[0] || resolution > limits.maxViewportDimensions[1]) {
+        return VK_FORMAT_UNDEFINED;
+    }
+
+    // The image builder takes a sorted set, so choose the precision in preference order here.
+    for (auto format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}) {
+        VkImageFormatProperties properties{};
+        if (vkGetPhysicalDeviceImageFormatProperties(gpu.handle, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                                                     depthUsage, 0, &properties) == VK_SUCCESS &&
+            resolution <= properties.maxExtent.width && resolution <= properties.maxExtent.height &&
+            (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+            return format;
+        }
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
+} // namespace
+
+std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, uint32_t resolution, std::size_t frameCount) {
+    const auto& device = renderer.getDevice();
+    const auto format = selectDepthFormat(*device.getPhysicalDeviceInfo(), resolution);
+    if (!resolution || !frameCount || format == VK_FORMAT_UNDEFINED) {
+        LUG_LOG.warn("ShadowMapPass: No supported sampled depth target for resolution {}", resolution);
+        return nullptr;
+    }
+
+    std::unique_ptr<ShadowMapPass> pass{new ShadowMapPass(frameCount)};
+    if (!pass->initPipeline(renderer, format, resolution)) {
+        return nullptr;
+    }
+
+    API::Builder::Image image(device);
+    image.setPreferedFormats({format});
+    image.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+    image.setExtent({resolution, resolution, 1});
+    image.setUsage(depthUsage);
+    image.setArrayLayers(1);
+
+    API::Builder::DeviceMemory memory(device);
+    memory.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkResult result{VK_SUCCESS};
+    for (auto& frame : pass->_frames) {
+        if (!image.build(frame.depth, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create depth image ({})", result);
+            return nullptr;
+        }
+        if (!memory.addImage(frame.depth)) {
+            LUG_LOG.error("ShadowMapPass: No common memory type for depth images");
+            return nullptr;
+        }
+    }
+    if (!memory.build(pass->_memory, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to allocate or bind depth memory ({})", result);
+        return nullptr;
+    }
+
+    for (auto& frame : pass->_frames) {
+        API::Builder::ImageView view(device, frame.depth);
+        view.setFormat(format);
+        view.setAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT);
+        if (!view.build(frame.attachment, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create depth attachment view ({})", result);
+            return nullptr;
+        }
+        view.setViewType(VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+        if (!view.build(frame.sampledArray, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create depth array view ({})", result);
+            return nullptr;
+        }
+
+        API::Builder::Framebuffer framebuffer(device);
+        framebuffer.setRenderPass(pass->_opaquePipeline.getRenderPass());
+        framebuffer.addAttachment(&frame.attachment);
+        framebuffer.setWidth(resolution);
+        framebuffer.setHeight(resolution);
+        if (!framebuffer.build(frame.framebuffer, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create depth framebuffer ({})", result);
+            return nullptr;
+        }
+    }
+
+    API::Builder::Sampler sampler(device);
+    sampler.setMinFilter(VK_FILTER_NEAREST);
+    sampler.setMagFilter(VK_FILTER_NEAREST);
+    sampler.setMipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST);
+    sampler.setMaxLod(0.f);
+    sampler.setAddressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
+    sampler.setAddressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
+    sampler.setBorderColor(VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE);
+    if (!sampler.build(pass->_sampler, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to create depth sampler ({})", result);
+        return nullptr;
+    }
+
+    return pass;
+}
+
+bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint32_t resolution) {
+    const auto& device = renderer.getDevice();
+    API::Builder::GraphicsPipeline pipeline(device);
+    if (!pipeline.setShaderFromFile(VK_SHADER_STAGE_VERTEX_BIT, "main", renderer.getInfo().shadersRoot + "shadow-depth.vert.spv")) {
+        LUG_LOG.error("ShadowMapPass: Failed to load the depth vertex shader");
+        return false;
+    }
+
+    // The target has a fixed extent for the lifetime of this pass, independent of the camera viewport.
+    const float size = static_cast<float>(resolution);
+    auto viewport = pipeline.getViewportState();
+    viewport.addViewport({0.f, 0.f, size, size, 0.f, 1.f});
+    viewport.addScissor({{0, 0}, {resolution, resolution}});
+    pipeline.addInputBinding(sizeof(Math::Vec3f)).addAttributes(VK_FORMAT_R32G32B32_SFLOAT, 0);
+    pipeline.setInputAssemblyInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false);
+    pipeline.getRasterizationState().setCullMode(VK_CULL_MODE_BACK_BIT);
+    auto depth = pipeline.getDepthStencilState();
+    depth.enableDepthTest(VK_COMPARE_OP_LESS_OR_EQUAL);
+    depth.enableDepthWrite();
+
+    VkResult result{VK_SUCCESS};
+    API::Builder::PipelineLayout layoutBuilder(device);
+    layoutBuilder.setPushConstants({{VK_SHADER_STAGE_VERTEX_BIT, 0, 2 * matrixSize}});
+    API::PipelineLayout layout;
+    if (!layoutBuilder.build(layout, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to create pipeline layout ({})", result);
+        return false;
+    }
+    pipeline.setPipelineLayout(std::move(layout));
+
+    // The frame's fence protects reuse. Discard its old contents, even if there are no casters.
+    API::Builder::RenderPass builder(device);
+    VkAttachmentDescription attachment{};
+    attachment.format = format;
+    attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    API::Builder::RenderPass::SubpassDescription subpass{};
+    subpass.depthStencilAttachment = {builder.addAttachment(attachment), attachment.finalLayout};
+    builder.addSubpass(subpass);
+
+    API::RenderPass renderPass;
+    if (!builder.build(renderPass, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to create depth render pass ({})", result);
+        return false;
+    }
+    pipeline.setRenderPass(std::move(renderPass), 0);
+    if (!pipeline.build(_opaquePipeline, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to create opaque depth pipeline ({})", result);
+        return false;
+    }
+    return true;
+}
+
+uint32_t ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t frameIndex,
+                               const ::lug::Graphics::Render::RenderScene& scene,
+                               const ::lug::Graphics::Render::ShadowCascade& cascade) const {
+    const auto& frame = _frames[frameIndex];
+    VkClearValue clear{};
+    clear.depthStencil = {1.f, 0};
+    const VkRect2D area{{0, 0}, {cascade.mapResolution, cascade.mapResolution}};
+    commands.beginRenderPass(*_opaquePipeline.getRenderPass(), {frame.framebuffer, area, {clear}});
+    commands.bindPipeline(_opaquePipeline);
+
+    const auto layout = static_cast<VkPipelineLayout>(*_opaquePipeline.getLayout());
+    const Math::Mat4x4f lightViewProjection = cascade.projection * cascade.view;
+    commands.pushConstants({layout, VK_SHADER_STAGE_VERTEX_BIT, 0, matrixSize, &lightViewProjection});
+
+    // Indices belong to the full snapshot, including objects outside the camera frustum.
+    uint32_t drawCalls = 0;
+    for (const auto index : cascade.casters.primitiveIndices) {
+        const auto& primitive = scene.getPrimitives()[index];
+        const auto& mesh = *primitive.primitiveSet;
+        const auto& material = primitive.material;
+        // Masked and double-sided materials need their own depth variants.
+        if (mesh.mode != ::lug::Graphics::Render::Mesh::PrimitiveSet::Mode::Triangles ||
+            !material || material->isDoubleSided() || material->getConstants().alphaCutoff > 0.f ||
+            !mesh.position || !mesh.position->_data || !primitive.triangleCount) {
+            continue;
+        }
+
+        commands.pushConstants({layout, VK_SHADER_STAGE_VERTEX_BIT, matrixSize, matrixSize, &primitive.worldTransform});
+        commands.bindVertexBuffer(*static_cast<const API::Buffer*>(mesh.position->_data));
+        if (mesh.indices) {
+            const auto& indices = mesh.indices->buffer;
+            const auto stride = indices.size / indices.elementsCount;
+            if (!mesh.indices->_data || (stride != 2 && stride != 4)) {
+                continue;
+            }
+            commands.bindIndexBuffer(*static_cast<const API::Buffer*>(mesh.indices->_data),
+                                     stride == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+            commands.drawIndexed({indices.elementsCount, 1});
+        } else {
+            commands.draw({mesh.position->buffer.elementsCount, 1});
+        }
+        ++drawCalls;
+    }
+    commands.endRenderPass();
+
+    // A shadow texel can be sampled from any screen pixel. Do not restrict the dependency by region.
+    API::CommandBuffer::CmdPipelineBarrier barrier;
+    API::CommandBuffer::CmdPipelineBarrier::ImageMemoryBarrier sampled{};
+    sampled.image = &frame.depth;
+    sampled.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    sampled.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    sampled.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    sampled.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    sampled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    barrier.imageMemoryBarriers.push_back(sampled);
+    commands.pipelineBarrier(barrier, 0, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    return drawCalls;
+}
+
+} // Render
+} // Vulkan
+} // Graphics
+} // lug

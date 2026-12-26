@@ -71,6 +71,8 @@ private:
 
         std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
+        bool sampledDepth{false};
+
         HostBuffer vertices;
         HostBuffer indices;
         HostBuffer uploads;
@@ -92,10 +94,23 @@ public:
     void destroy();
 
     bool init(const std::vector<API::ImageView>& imageViews);
-    bool initPipeline();
     bool initFramebuffers(const std::vector<API::ImageView>&);
 
-    void beginFrame(const lug::System::Time& elapsedTime);
+    bool beginFrame(const lug::System::Time& elapsedTime, uint32_t currentImageIndex);
+
+    // Widgets are built before render targets are recorded. Resolve requested images
+    // during rendering, without exposing Vulkan handles to ImGui.
+    struct DepthDisplay {
+        enum class Mode : uint32_t { Raw, Inverted, Contrast, FalseColor };
+        Mode mode{Mode::Inverted};
+        float contrast{2.0f};
+        float brightness{0.1f};
+    };
+
+    uint64_t requestDepthImage(const void* source, const DepthDisplay& display);
+    void publishDepthImage(const void* source, VkDescriptorImageInfo image);
+    bool waitForDepthReads();
+
     bool endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex);
 
     void processEvent(const lug::Window::Event& event);
@@ -108,6 +123,8 @@ private:
     bool updateTextures(FrameData& frame);
     bool createTexture(AtlasTexture& texture, uint32_t width, uint32_t height);
     bool initFrameData();
+    bool initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShader);
+    bool releaseFrame(FrameData& frame);
 
 private:
     lug::Graphics::Vulkan::Renderer& _renderer;
@@ -122,8 +139,17 @@ private:
     API::Sampler _atlasSampler;
     std::unordered_map<uint64_t, std::shared_ptr<AtlasTexture>> _textures;
 
-    API::PipelineLayout _pipelineLayout;
     API::GraphicsPipeline _pipeline;
+    API::GraphicsPipeline _depthPipeline;
+
+    struct DepthRequest {
+        const void* source;
+        uint64_t id;
+        DepthDisplay display;
+        VkDescriptorImageInfo image;
+    };
+    std::vector<DepthRequest> _depthRequests;
+    uint64_t _nextDepthId{1};
 
     std::vector<FrameData> _framesData;
 };

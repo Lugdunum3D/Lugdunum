@@ -72,11 +72,13 @@ void Image::destroy() {
     }
 }
 
-void Image::bindMemory(const DeviceMemory& deviceMemory, VkDeviceSize memoryOffset) {
-    _deviceMemory = &deviceMemory;
-    _deviceMemoryOffset = memoryOffset;
-
-    vkBindImageMemory(static_cast<VkDevice>(*_device), _image, static_cast<VkDeviceMemory>(deviceMemory), memoryOffset);
+VkResult Image::bindMemory(const DeviceMemory& deviceMemory, VkDeviceSize memoryOffset) {
+    const auto result = vkBindImageMemory(static_cast<VkDevice>(*_device), _image, static_cast<VkDeviceMemory>(deviceMemory), memoryOffset);
+    if (result == VK_SUCCESS) {
+        _deviceMemory = &deviceMemory;
+        _deviceMemoryOffset = memoryOffset;
+    }
+    return result;
 }
 
 VkFormat Image::findSupportedFormat(const Device& device, const std::set<VkFormat>& formats, VkImageTiling tiling, VkFormatFeatureFlags features) {

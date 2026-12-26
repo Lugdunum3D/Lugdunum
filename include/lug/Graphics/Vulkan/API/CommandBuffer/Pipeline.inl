@@ -62,6 +62,7 @@ void pipelineBarrier(
 ) const;
 
 void bindPipeline(const API::GraphicsPipeline& pipeline, VkPipelineBindPoint pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS) const;
+void bindVertexBuffer(const API::Buffer& buffer, VkDeviceSize offset = 0, uint32_t binding = 0) const;
 void bindVertexBuffers(
     const std::vector<const API::Buffer*>& buffers,
     const std::vector<VkDeviceSize>& offsets,

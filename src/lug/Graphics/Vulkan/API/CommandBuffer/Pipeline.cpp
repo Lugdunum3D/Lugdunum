@@ -154,6 +154,11 @@ void CommandBuffer::bindPipeline(const API::GraphicsPipeline& pipeline, VkPipeli
     );
 }
 
+void CommandBuffer::bindVertexBuffer(const API::Buffer& buffer, VkDeviceSize offset, uint32_t binding) const {
+    const auto handle = static_cast<VkBuffer>(buffer);
+    vkCmdBindVertexBuffers(_commandBuffer, binding, 1, &handle, &offset);
+}
+
 void CommandBuffer::bindVertexBuffers(
     const std::vector<const API::Buffer*>& buffers,
     const std::vector<VkDeviceSize>& offsets,

@@ -35,11 +35,18 @@ bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options)) {
-            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick) [--vsync]]");
+            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
-        configureBenchmarks(options.culling);
+        if (_benchmark->isInspector()) {
+            getRenderWindowInfo().windowInitInfo.width = 1280;
+            getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::NoAA;
+            getGraphicsInfo().rendererInitInfo.bloomEnabled = false;
+            _materialMode = MaterialMode::Shared;
+        } else {
+            configureBenchmarks(options.culling);
+        }
     }
 
     if (!beginInit(argc, argv)) {
@@ -59,6 +66,10 @@ bool Application::init(int argc, char* argv[]) {
     }
 
     if (_benchmark) {
+        if (_benchmark->isInspector()) {
+            updateGrid();
+            _benchmark->addInspectorCases({"helmets", true, [] { return true; }, gridSizes[_preset]});
+        }
         return _benchmark->start(renderer, "stress");
     }
 
@@ -164,6 +175,11 @@ bool Application::initScene() {
     lightBuilder.setType(Render::Light::Type::Directional);
     lightBuilder.setColor({2.0f, 2.0f, 2.0f});
     lightBuilder.setDirection({-5.0f, -5.0f, -5.0f});
+    if (_benchmark && _benchmark->isInspector()) {
+        Render::DirectionalShadowSettings shadows;
+        shadows.enabled = true;
+        lightBuilder.setDirectionalShadowSettings(shadows);
+    }
     auto sun = lightBuilder.build();
     if (!ambient || !sun) {
         return false;

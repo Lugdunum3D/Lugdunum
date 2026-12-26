@@ -6,6 +6,8 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "RenderStatsOverlay.hpp"
+#include "ShadowMapOverlay.hpp"
 #include <lug/Graphics/RenderStats.hpp>
 
 namespace lug {
@@ -22,6 +24,7 @@ public:
         bool quick{false};
         bool vsync{false};
         bool culling{false};
+        std::string inspectorModes; // A alone (no ImGui), or an ordered sequence of B through F.
     };
 
     struct Scenario {
@@ -39,6 +42,8 @@ public:
     void configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const;
     void add(Scenario scenario);
     void addCullingPair(Scenario scenario);
+    bool isInspector() const { return !_options.inspectorModes.empty(); }
+    void addInspectorCases(Scenario scenario);
     bool start(lug::Graphics::Vulkan::Renderer& renderer, const char* sample);
     // Returns false when the application should stop, including on an export error.
     bool tick(const lug::Graphics::RenderStats& stats, double elapsedMs);
@@ -46,6 +51,8 @@ public:
 
 private:
     bool prepare();
+    bool advance(const lug::Graphics::RenderStats& stats, double elapsedMs);
+    void drawInspector(const lug::Graphics::RenderStats& stats);
     bool writeResult(const lug::Graphics::RenderStats& stats);
 
     const Options _options;
@@ -65,6 +72,11 @@ private:
     unsigned _warmupFrames{0};
     double _measuredMs{0};
     std::vector<double> _times;
+    RenderStatsOverlay _statsOverlay;
+    ShadowMapOverlay _inspector;
+    uint32_t _minSets{0};
+    uint32_t _maxSets{0};
+    uint32_t _maxPools{0};
     uint64_t _hits{0};
     uint64_t _misses{0};
 };

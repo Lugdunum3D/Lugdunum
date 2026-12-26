@@ -42,6 +42,8 @@ void Gui::destroy() {
     _framesData.clear();
     _texturesDescriptorSetCache.reset();
     _textures.clear();
+    _depthRequests.clear();
+    _depthPipeline.destroy();
     _atlasSampler.destroy();
     _pipeline.destroy();
     _graphicQueueCommandPool.destroy();
@@ -122,18 +124,18 @@ bool Gui::init(const std::vector<API::ImageView>& imageViews) {
 
     _texturesDescriptorSetCache = std::make_unique<Render::DescriptorSetCache::GuiTexture>(_renderer);
 
-    return initFrameData() && initPipeline() && initFramebuffers(imageViews);
+    return initFrameData() && initPipeline(_pipeline, "gui.frag.spv") && initFramebuffers(imageViews);
 }
 
-bool Gui::initPipeline() {
+bool Gui::initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShader) {
     API::Device &device = _renderer.getDevice();
 
     API::Builder::GraphicsPipeline graphicsPipelineBuilder(_renderer.getDevice());
 
     // Set shaders state
     if (!graphicsPipelineBuilder.setShaderFromFile(VK_SHADER_STAGE_VERTEX_BIT, "main", _renderer.getInfo().shadersRoot + "gui.vert.spv")
-        || !graphicsPipelineBuilder.setShaderFromFile(VK_SHADER_STAGE_FRAGMENT_BIT, "main", _renderer.getInfo().shadersRoot + "gui.frag.spv")) {
-        LUG_LOG.error("ForwardRenderer: Can't create pipeline's shaders.");
+        || !graphicsPipelineBuilder.setShaderFromFile(VK_SHADER_STAGE_FRAGMENT_BIT, "main", _renderer.getInfo().shadersRoot + fragmentShader)) {
+        LUG_LOG.error("Gui::initPipeline: Can't load shaders for {}", fragmentShader);
         return false;
     }
 
@@ -214,23 +216,23 @@ bool Gui::initPipeline() {
             }
         }
 
-        VkPushConstantRange pushConstant{
-            /*pushConstant.stageFlags*/ VK_SHADER_STAGE_VERTEX_BIT,
-            /*pushConstant.offset*/ 0,
-            /*pushConstant.size*/ sizeof(PushConstBlock)
-        };
-
+        // Keep the ranges identical across GUI pipelines so the vertex transform
+        // remains valid when switching between fonts and depth previews.
+        static_assert(sizeof(PushConstBlock) == 16 && sizeof(DepthDisplay) == 12, "Match gui-depth.frag");
         API::Builder::PipelineLayout pipelineLayoutBuilder(device);
-
-        pipelineLayoutBuilder.setPushConstants({ pushConstant });
+        pipelineLayoutBuilder.setPushConstants({
+            {VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstBlock)},
+            {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(PushConstBlock), sizeof(DepthDisplay)}
+        });
         pipelineLayoutBuilder.setDescriptorSetLayouts(std::move(descriptorSetLayouts));
 
         VkResult result{VK_SUCCESS};
-        if (!pipelineLayoutBuilder.build(_pipelineLayout, &result)) {
+        API::PipelineLayout layout;
+        if (!pipelineLayoutBuilder.build(layout, &result)) {
             LUG_LOG.error("Gui::initPipeline: Can't create pipeline layout: {}", result);
             return false;
         }
-        graphicsPipelineBuilder.setPipelineLayout(std::move(_pipelineLayout));
+        graphicsPipelineBuilder.setPipelineLayout(std::move(layout));
     }
 
     // Set render pass
@@ -275,7 +277,7 @@ bool Gui::initPipeline() {
     }
 
     VkResult result{VK_SUCCESS};
-    if (!graphicsPipelineBuilder.build(_pipeline, &result)) {
+    if (!graphicsPipelineBuilder.build(pipeline, &result)) {
         LUG_LOG.error("Gui::initPipeline: Can't create pipeline: {}", result);
         return false;
     }
@@ -309,28 +311,70 @@ bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
     return true;
 }
 
-void Gui::beginFrame(const lug::System::Time& elapsedTime) {
+uint64_t Gui::requestDepthImage(const void* source, const DepthDisplay& display) {
+    for (const auto& request : _depthRequests) {
+        if (request.source == source && request.display.mode == display.mode &&
+            request.display.contrast == display.contrast && request.display.brightness == display.brightness) {
+            return request.id;
+        }
+    }
+
+    // Engine textures and font atlases use aligned pointers. Reserve odd IDs for
+    // transient images so even an expired ID can never be cast to a Texture*.
+    const auto id = _nextDepthId;
+    _nextDepthId += 2;
+    _depthRequests.push_back({source, id, display, {}});
+    return id;
+}
+
+void Gui::publishDepthImage(const void* source, VkDescriptorImageInfo image) {
+    for (auto& request : _depthRequests) {
+        if (request.source == source) {
+            request.image = image;
+        }
+    }
+}
+
+bool Gui::releaseFrame(FrameData& frame) {
+    if (!frame.fence.wait() || !frame.commandBuffer.reset()) {
+        return false;
+    }
+    for (const auto* descriptor : frame.texturesDescriptorSets) {
+        _texturesDescriptorSetCache->free(descriptor);
+    }
+    frame.texturesDescriptorSets.clear();
+    frame.textures.clear();
+    frame.sampledDepth = false;
+    return true;
+}
+
+bool Gui::waitForDepthReads() {
+    for (auto& frame : _framesData) {
+        if (frame.sampledDepth && !releaseFrame(frame)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Gui::beginFrame(const lug::System::Time& elapsedTime, uint32_t currentImageIndex) {
+    // Retire this slot before the scene can overwrite its depth attachment.
+    if (!releaseFrame(_framesData[currentImageIndex])) {
+        return false;
+    }
+    _depthRequests.clear();
     ImGui::SetCurrentContext(_context);
     auto& io = ImGui::GetIO();
     io.DeltaTime = std::max(elapsedTime.getSeconds<float>(), 0.000001f);
     io.DisplaySize = ImVec2(static_cast<float>(_window.getWidth()), static_cast<float>(_window.getHeight()));
     ImGui::NewFrame();
+    return true;
 }
 
 bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex) {
     ImGui::SetCurrentContext(_context);
     ImGui::Render();
     FrameData& frame = _framesData[currentImageIndex];
-    if (!frame.fence.wait() || !frame.commandBuffer.reset()) {
-        return false;
-    }
-
-    for (const auto* descriptor : frame.texturesDescriptorSets) {
-        _texturesDescriptorSetCache->free(descriptor);
-    }
-    frame.texturesDescriptorSets.clear();
-    frame.textures.clear();
-
     auto& cmd = frame.commandBuffer;
     if (!cmd.begin() || !updateTextures(frame) || !updateBuffers(frame)) {
         LUG_LOG.error("Gui::endFrame: failed to prepare draw data");
@@ -344,7 +388,9 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
     const API::CommandBuffer::CmdBeginRenderPass pass{frame.framebuffer, {{0, 0}, extent}, {}};
     cmd.beginRenderPass(*_pipeline.getRenderPass(), pass);
 
+    const API::GraphicsPipeline* boundPipeline = nullptr;
     const auto bindState = [&]() {
+        boundPipeline = &_pipeline;
         cmd.bindPipeline(_pipeline);
         cmd.setViewport({{0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f}});
         if (data.TotalVtxCount && data.TotalIdxCount) {
@@ -397,18 +443,41 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
                 LUG_LOG.error("Gui::endFrame: missing texture ID");
                 return false;
             }
-            const auto atlas = _textures.find(id);
-            const auto* texture = reinterpret_cast<const Render::Texture*>(static_cast<uintptr_t>(id));
-            const auto* set = atlas != _textures.end()
-                ? _texturesDescriptorSetCache->allocate(_pipeline, atlas->second->view, _atlasSampler)
-                : _texturesDescriptorSetCache->allocate(_pipeline, texture->getImageView(), texture->getSampler());
+            const API::GraphicsPipeline* pipeline = &_pipeline;
+            const Render::DescriptorSetCache::DescriptorSet* set = nullptr;
+            if (id & 1u) {
+                const auto request = std::find_if(_depthRequests.begin(), _depthRequests.end(),
+                    [id](const DepthRequest& entry) { return entry.id == id; });
+                if (request == _depthRequests.end() || !request->image.imageView) {
+                    continue; // Expired, inactive view, or no depth target this frame.
+                }
+                if (!static_cast<VkPipeline>(_depthPipeline) && !initPipeline(_depthPipeline, "gui-depth.frag.spv")) {
+                    return false;
+                }
+                pipeline = &_depthPipeline;
+                cmd.pushConstants({static_cast<VkPipelineLayout>(*pipeline->getLayout()), VK_SHADER_STAGE_FRAGMENT_BIT,
+                                   sizeof(PushConstBlock), sizeof(DepthDisplay), &request->display});
+                set = _texturesDescriptorSetCache->allocate(*pipeline, request->image);
+                frame.sampledDepth = true;
+            } else {
+                const auto atlas = _textures.find(id);
+                const auto* texture = reinterpret_cast<const Render::Texture*>(static_cast<uintptr_t>(id));
+                set = atlas != _textures.end()
+                    ? _texturesDescriptorSetCache->allocate(*pipeline, atlas->second->view, _atlasSampler)
+                    : _texturesDescriptorSetCache->allocate(*pipeline, texture->getImageView(), texture->getSampler());
+            }
             if (!set) {
                 LUG_LOG.error("Gui::endFrame: failed to allocate texture descriptor");
                 return false;
             }
 
+            // Both variants share the vertex transform, push constant range and dynamic state.
+            if (boundPipeline != pipeline) {
+                cmd.bindPipeline(*pipeline);
+                boundPipeline = pipeline;
+            }
             frame.texturesDescriptorSets.push_back(set);
-            cmd.bindDescriptorSets({*_pipeline.getLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS, 0, {&set->getDescriptorSet()}, {}});
+            cmd.bindDescriptorSets({*pipeline->getLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS, 0, {&set->getDescriptorSet()}, {}});
             cmd.drawIndexed({draw.ElemCount, 1, indexBase + draw.IdxOffset, vertexBase + draw.VtxOffset, 0});
             ++_renderer.getCurrentFrameStats().guiDrawCalls;
         }
@@ -420,7 +489,11 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
     if (!cmd.end() || !frame.fence.reset()) {
         return false;
     }
-    std::vector<VkPipelineStageFlags> waitStages(waitSemaphores.size(), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    if (frame.sampledDepth) {
+        stages |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    }
+    std::vector<VkPipelineStageFlags> waitStages(waitSemaphores.size(), stages);
     return _graphicQueue->submit(cmd, {static_cast<VkSemaphore>(frame.semaphore)}, waitSemaphores,
                                  waitStages, static_cast<VkFence>(frame.fence));
 }

@@ -91,6 +91,7 @@ TEST(ShadowProjection, StableScaleCoversAllCornersThroughAFullRotation) {
     for (const Vec3f& sun : {Vec3f{0, -1, 0}, Vec3f{1, 0, 0}, Vec3f{-0.45f, -1.f, 0.55f}}) {
         const auto initial = ShadowCascade::fit(Mat4x4f::identity(), projection, 0.05f, 30.f, sun, 1024);
         ASSERT_TRUE(initial.isValid());
+        EXPECT_TRUE(initial.stabilized);
         const float scale = initial.projection(0, 0);
         for (int angle = 0; angle <= 360; ++angle) {
             const auto world = Geometry::translate<float>({-8.5f, 1.55f, -0.3f}) *
@@ -301,6 +302,32 @@ TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     EXPECT_FALSE(view.getShadowCascade().isValid());
 }
 
+TEST_F(DirectionalShadows, RequestsDepthStorageOnlyForValidCascadesEvenWithoutStabilization) {
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 1024u);
+
+    settings.stabilize = false;
+    settings.resolution = 2048;
+    sun->setDirectionalShadowSettings(settings);
+    view.updateShadowCascade(snapshot);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 1024u);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 2048u);
+
+    settings.maxDistance = 0.f;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+    settings.maxDistance = 30.f;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 2048u);
+    sun->setDirectionalShadowSettings({});
+    prepare();
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+}
+
 TEST_F(DirectionalShadows, StabilizationUsesSnapshotSettingsAndExtendsOnlyDepth) {
     sun->setDirection({0, 0, -1});
     auto* eye = view.getCamera()->getParent();
@@ -406,6 +433,7 @@ TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
     other->setType(Render::Light::Type::Directional);
     other->setDirection({1, 0, 0});
     settings.maxDistance = 8.f;
+    settings.resolution = 512;
     other->setDirectionalShadowSettings(settings);
     scene->getRoot().attachLight(other);
     prepare();
@@ -424,12 +452,15 @@ TEST_F(DirectionalShadows, UsesTheFirstEnabledSunAndFitsEachViewSeparately) {
     closeView.updateShadowCascade(snapshot);
     ASSERT_TRUE(closeView.getShadowCascade().isValid());
     EXPECT_FLOAT_EQ(closeView.getShadowCascade().splitFar, 5.f);
+    EXPECT_EQ(closeView.getShadowCascade().mapResolution, 1024u);
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 30.f);
 
     sun->setDirectionalShadowSettings({});
     prepare();
     ASSERT_TRUE(view.getShadowCascade().isValid());
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 8.f);
+    EXPECT_EQ(view.getShadowCascade().mapResolution, 512u);
+    EXPECT_EQ(closeView.getShadowCascade().mapResolution, 1024u);
     EXPECT_FLOAT_EQ(view.getShadowCascade().view(2, 0), -1.f);
 }
 
@@ -519,6 +550,10 @@ TEST_F(DirectionalShadows, ExtendsOnlyDepthForUpstreamCastersOutsideTheCamera) {
     cascade.selectCasters(snapshot);
 
     ASSERT_TRUE(cascade.isValid());
+    EXPECT_FALSE(cascade.stabilized);
+    EXPECT_LT(cascade.lightNear, 0.f);
+    EXPECT_NEAR((cascade.projection * Vec4f{0, 0, -cascade.lightNear, 1}).z(), 0.f, 1e-5f);
+    EXPECT_NEAR((cascade.projection * Vec4f{0, 0, -cascade.lightFar, 1}).z(), 1.f, 1e-5f);
     EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0, 4, 5}));
     EXPECT_EQ(cascade.casters.stats.candidatePrimitiveSets, 6u);
     EXPECT_EQ(cascade.casters.stats.culledPrimitiveSets, 3u);

@@ -27,8 +27,8 @@ bool Application::init(int argc, char* argv[]) {
         _bounds.toggle();
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || !options.culling) {
-            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling | --benchmark-culling-quick) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
@@ -46,17 +46,22 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
     if (_benchmark) {
-        const auto pair = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
-            _benchmark->addCullingPair({name, false, [this, eye, target]() {
+        const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
+            SampleBenchmark::Scenario scenario{name, true, [this, eye, target]() {
                 using Space = lug::Graphics::Node::TransformSpace;
                 _camera->setPosition(eye, Space::Parent);
                 _camera->getCamera()->lookAt(target, {0.0f, 1.0f, 0.0f}, Space::World);
                 return true;
-            }});
+            }};
+            if (_benchmark->isInspector()) {
+                _benchmark->addInspectorCases(scenario);
+            } else {
+                _benchmark->addCullingPair(scenario);
+            }
         };
-        pair("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
-        pair("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
-        pair("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
+        addView("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
+        addView("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
+        addView("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
         return _benchmark->start(renderer, "sponza");
     }
 
@@ -65,6 +70,7 @@ bool Application::init(int argc, char* argv[]) {
     _resetCamera = actions.registerAction("Camera.Reset");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
     _toggleBounds = actions.registerAction("Debug.ToggleBounds");
+    _toggleShadowMap = actions.registerAction("Debug.ToggleShadowMap");
     if (!actions.loadFromFile("config/sponza.ini")) {
         return false;
     }
@@ -156,6 +162,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (input.wasPressed(_toggleBounds)) {
         _bounds.toggle();
     }
+    if (input.wasPressed(_toggleShadowMap)) {
+        _shadowMap.toggle();
+    }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;
     }
@@ -165,6 +174,8 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     }
     if (_showGui) {
         drawOverlay();
+        auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
+        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls);
     }
     _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
@@ -186,7 +197,8 @@ void Application::drawOverlay() {
                                    "C / LAlt        Capture / release\n"
                                    "Home            Reset camera\n"
                                    "F3              Toggle overlay\n"
-                                   "F4              Toggle bounds");
+                                   "F4              Toggle bounds\n"
+                                   "F5              Shadow map inspector");
         }
     }
     ImGui::End();

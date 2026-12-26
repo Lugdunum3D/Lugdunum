@@ -2,6 +2,7 @@
 
 #include "BoundsOverlay.hpp"
 #include "RenderStatsOverlay.hpp"
+#include "ShadowMapOverlay.hpp"
 #include "SampleBenchmark.hpp"
 #include <memory>
 #include <lug/Core/Application.hpp>
@@ -28,8 +29,10 @@ private:
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleGui;
     lug::Core::Input::ActionId _toggleBounds;
+    lug::Core::Input::ActionId _toggleShadowMap;
     std::unique_ptr<SampleBenchmark> _benchmark;
     BoundsOverlay _bounds;
     RenderStatsOverlay _overlay;
+    ShadowMapOverlay _shadowMap;
     bool _showGui{true};
 };

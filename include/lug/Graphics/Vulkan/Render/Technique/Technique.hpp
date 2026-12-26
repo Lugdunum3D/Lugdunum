@@ -8,7 +8,7 @@ namespace lug {
 namespace Graphics {
 
 namespace Render {
-class Queue;
+class RenderScene;
 } // Render
 
 namespace Vulkan {
@@ -39,6 +39,7 @@ public:
     virtual ~Technique() = default;
 
     virtual bool render(
+        const ::lug::Graphics::Render::RenderScene& scene,
         const Render::Queue& renderQueue,
         const API::Semaphore& imageReadySemaphore,
         const API::Semaphore& drawCompleteSemaphore,

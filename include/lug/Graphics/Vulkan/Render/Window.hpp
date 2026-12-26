@@ -78,6 +78,11 @@ public:
 
     bool initGui();
 
+    /// Only valid for ImGui commands in the current frame.
+    uint64_t getShadowMapTextureId(const ::lug::Graphics::Render::View& view, const Gui::DepthDisplay& display = {});
+    void publishShadowMap(const ::lug::Graphics::Render::View& view, VkDescriptorImageInfo image);
+    bool waitForShadowMapReads();
+
 private:
     bool init(Window::InitInfo& initInfo);
     bool initSurface();

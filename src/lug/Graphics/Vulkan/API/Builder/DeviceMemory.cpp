@@ -73,7 +73,13 @@ bool DeviceMemory::build(API::DeviceMemory& deviceMemory, VkResult* returnResult
 
     // Bind all the images into the memory
     for (uint32_t i = 0; i < _images.size(); ++i) {
-        _images[i]->bindMemory(deviceMemory, offsetImages[i]);
+        result = _images[i]->bindMemory(deviceMemory, offsetImages[i]);
+        if (result != VK_SUCCESS) {
+            if (returnResult) {
+                *returnResult = result;
+            }
+            return false;
+        }
     }
 
     return true;

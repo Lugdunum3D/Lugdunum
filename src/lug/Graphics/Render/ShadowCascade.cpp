@@ -96,6 +96,7 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
     result.view(2, 3) = -hi.z() - margin;
     const float depth = hi.z() - lo.z() + 2.f * margin;
     if (stabilizationResolution) {
+        result.stabilized = true;
         Math::Vec3f center(0.f);
         for (const auto& corner : corners) {
             center += corner;
@@ -201,7 +202,9 @@ void ShadowCascade::updateProjection(float extension) {
     const auto& lo = projectionBounds.getMin();
     const auto& hi = projectionBounds.getMax();
     // Move only the orthographic near plane. Keep the receiver far plane and light view fixed.
-    projection = Math::Geometry::ortho(lo.x(), hi.x(), lo.y(), hi.y(), -extension, -lo.z());
+    lightNear = extension > 0.f ? -extension : 0.f;
+    lightFar = -lo.z();
+    projection = Math::Geometry::ortho(lo.x(), hi.x(), lo.y(), hi.y(), lightNear, lightFar);
     frustum = Math::Geometry::Frustumf::fromViewProjection(projection * view);
 }
 

@@ -9,6 +9,7 @@
 #include <locale>
 #include <sstream>
 #include <utility>
+#include <imgui.h>
 #include <lug/Graphics/Vulkan/API/RTTI/Enum.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/System/Logger/Logger.hpp>
@@ -76,6 +77,18 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
         const std::string arg = argv[i];
         if (arg == "--vsync" && !options.vsync) {
             options.vsync = true;
+        } else if (!hasProfile && (arg == "--benchmark-inspector" || arg == "--benchmark-inspector-quick")) {
+            if (++i == argc) {
+                return false;
+            }
+            options.inspectorModes = argv[i];
+            // A never creates an ImGui context. Keep it in its own process.
+            if (options.inspectorModes.empty() || (options.inspectorModes != "A" &&
+                options.inspectorModes.find_first_not_of("BCDEF") != std::string::npos)) {
+                return false;
+            }
+            options.quick = arg == "--benchmark-inspector-quick";
+            hasProfile = true;
         } else if (!hasProfile && (arg == "--benchmark" || arg == "--benchmark-quick" ||
                                    arg == "--benchmark-culling" || arg == "--benchmark-culling-quick")) {
             hasProfile = true;
@@ -100,6 +113,14 @@ void SampleBenchmark::addCullingPair(Scenario scenario) {
     add(std::move(scenario));
 }
 
+void SampleBenchmark::addInspectorCases(Scenario scenario) {
+    const char* const names[] = {"A", "B", "C", "D", "E", "F"};
+    for (char mode : _options.inspectorModes) {
+        scenario.mode = names[mode - 'A'];
+        add(scenario);
+    }
+}
+
 void SampleBenchmark::configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const {
     auto& modes = renderer.getPreferences().swapchain.presentModes;
     modes.clear();
@@ -118,7 +139,16 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
     _width = extent.width;
     _height = extent.height;
     _metadata = metadata(renderer, _options.vsync);
-    const auto path = outputPath(sample, _options.culling);
+    if (isInspector() && _options.inspectorModes != "A") {
+        if (!renderer.getRenderWindow()->initGui()) {
+            return false;
+        }
+        // Keep the frame geometry independent of saved window layouts and user input.
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
+    }
+    const auto name = std::string(sample) + (isInspector() ? "-inspector" : "");
+    const auto path = outputPath(name.c_str(), _options.culling);
     if (path.empty()) {
         LUG_LOG.error("Benchmark: cannot create benchmarks directory");
         return false;
@@ -133,6 +163,9 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
     if (_options.culling) {
         _csv << ",view,culling,candidate_primitives,kept_primitives,culled_primitives,"
                 "candidate_triangles,culled_triangles,invalid_bounds,mean_queue_build_ms";
+    }
+    if (isInspector()) {
+        _csv << ",view,shadow_draw_calls,shadow_resolution,min_sets,max_sets,max_pools";
     }
     _csv << '\n' << std::fixed << std::setprecision(4) << std::flush;
     if (!_csv) {
@@ -161,6 +194,13 @@ bool SampleBenchmark::prepare() {
     }
     _setupMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     _discardFirst = true;
+    if (isInspector()) {
+        using Mode = lug::Graphics::Vulkan::Gui::DepthDisplay::Mode;
+        const char mode = scenario.mode[0];
+        _inspector.setPreview(mode >= 'E' ? Mode::FalseColor : Mode::Inverted, mode == 'F' ? 4 : 1, mode != 'C');
+        _statsOverlay.reset();
+        LUG_LOG.info("Inspector: {} / {}", scenario.view, mode);
+    }
     _warmupFrames = 0;
     _warmupMs = _measuredMs = 0;
     _times.clear();
@@ -170,6 +210,33 @@ bool SampleBenchmark::prepare() {
 }
 
 bool SampleBenchmark::tick(const lug::Graphics::RenderStats& stats, double elapsedMs) {
+    // The counters describe the previous presentation. Draw the new scenario only after advancing.
+    if (!advance(stats, elapsedMs)) {
+        return false;
+    }
+    if (isInspector() && _options.inspectorModes != "A") {
+        drawInspector(stats);
+    }
+    return true;
+}
+
+void SampleBenchmark::drawInspector(const lug::Graphics::RenderStats& stats) {
+    auto& window = *_renderer->getRenderWindow();
+    auto& view = *window.getRenderViews().front();
+    _statsOverlay.record(stats);
+    ImGui::SetNextWindowPos({12.f, 12.f});
+    ImGui::SetNextWindowSizeConstraints({280.f, 0.f}, {280.f, ImGui::GetIO().DisplaySize.y - 24.f});
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    if (ImGui::Begin("Render stats", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        _statsOverlay.draw(view);
+    }
+    ImGui::End();
+    if (_scenarios[_index].mode[0] != 'B') {
+        _inspector.draw(window, view, stats.frame.shadowDrawCalls);
+    }
+}
+
+bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double elapsedMs) {
     if (stats.frame.frameNumber == _lastFrame) {
         return true;
     }
@@ -192,6 +259,17 @@ bool SampleBenchmark::tick(const lug::Graphics::RenderStats& stats, double elaps
         return true;
     }
 
+    if (isInspector()) {
+        const auto sets = stats.resources.descriptorSets;
+        const auto pools = stats.resources.descriptorPools;
+        _minSets = _times.empty() ? sets : std::min(_minSets, sets);
+        _maxSets = _times.empty() ? sets : std::max(_maxSets, sets);
+        _maxPools = _times.empty() ? pools : std::max(_maxPools, pools);
+        if (!stats.frame.shadowDrawCalls || (stats.frame.guiDrawCalls == 0) != (_options.inspectorModes == "A")) {
+            LUG_LOG.error("Benchmark: missing shadow pass or unexpected GUI state");
+            return false;
+        }
+    }
     _times.push_back(elapsedMs);
     _measuredMs += elapsedMs;
     _queueBuildMs += stats.frame.culling.queueBuildTimeMs;
@@ -250,6 +328,11 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
              << ',' << c.candidatePrimitiveSets - c.culledPrimitiveSets << ',' << c.culledPrimitiveSets
              << ',' << c.candidateTriangles << ',' << c.culledTriangles << ',' << c.invalidBounds
              << ',' << std::setprecision(6) << _queueBuildMs / n << std::setprecision(4);
+    }
+    if (isInspector()) {
+        const auto& cascade = _renderer->getWindow()->getRenderViews().front()->getShadowCascade();
+        _csv << ',' << scenario.view << ',' << frame.shadowDrawCalls << ',' << cascade.mapResolution
+             << ',' << _minSets << ',' << _maxSets << ',' << _maxPools;
     }
     _csv << '\n' << std::flush;
     if (!_csv) {

@@ -9,6 +9,7 @@ endif()
 lug_add_desktop_sample(sponza config/sponza.ini)
 target_sources(sponza PRIVATE
     ../common/RenderStatsOverlay.cpp ../common/RenderStatsOverlay.hpp
+    ../common/ShadowMapOverlay.cpp ../common/ShadowMapOverlay.hpp ../common/ShadowMapViewport.hpp
     ../common/BoundsOverlay.cpp ../common/BoundsOverlay.hpp ../common/BoundsProjection.hpp
 )
 target_include_directories(sponza PRIVATE ../common)
