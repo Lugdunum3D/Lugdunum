@@ -100,7 +100,14 @@ public:
 
     // Widgets are built before render targets are recorded. Resolve requested images
     // during rendering, without exposing Vulkan handles to ImGui.
-    uint64_t requestDepthImage(const void* source);
+    struct DepthDisplay {
+        enum class Mode : uint32_t { Raw, Inverted, Contrast, FalseColor };
+        Mode mode{Mode::Inverted};
+        float contrast{2.0f};
+        float brightness{0.1f};
+    };
+
+    uint64_t requestDepthImage(const void* source, const DepthDisplay& display);
     void publishDepthImage(const void* source, VkDescriptorImageInfo image);
     bool waitForDepthReads();
 
@@ -138,6 +145,7 @@ private:
     struct DepthRequest {
         const void* source;
         uint64_t id;
+        DepthDisplay display;
         VkDescriptorImageInfo image;
     };
     std::vector<DepthRequest> _depthRequests;

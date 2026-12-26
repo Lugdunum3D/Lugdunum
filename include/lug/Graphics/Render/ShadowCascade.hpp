@@ -20,6 +20,10 @@ struct LUG_GRAPHICS_API ShadowCascade {
     Math::Geometry::Frustumf frustum; // Full map volume, which may contain unselected primitives.
     float splitNear{0.0f};
     float splitFar{0.0f};
+    // Signed light-space planes after accounting for casters upstream of the camera slice.
+    float lightNear{0.0f};
+    float lightFar{0.0f};
+    bool stabilized{false};
     uint32_t mapResolution{0}; // Requested by the view, independent of stabilization. Zero disables allocation.
 
     // All bounds use the same light view. The caster query can be tighter than the map.

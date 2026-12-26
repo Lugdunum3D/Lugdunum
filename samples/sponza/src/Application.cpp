@@ -65,6 +65,7 @@ bool Application::init(int argc, char* argv[]) {
     _resetCamera = actions.registerAction("Camera.Reset");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
     _toggleBounds = actions.registerAction("Debug.ToggleBounds");
+    _toggleShadowMap = actions.registerAction("Debug.ToggleShadowMap");
     if (!actions.loadFromFile("config/sponza.ini")) {
         return false;
     }
@@ -156,6 +157,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (input.wasPressed(_toggleBounds)) {
         _bounds.toggle();
     }
+    if (input.wasPressed(_toggleShadowMap)) {
+        _shadowMap.toggle();
+    }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;
     }
@@ -165,6 +169,8 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     }
     if (_showGui) {
         drawOverlay();
+        auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
+        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls);
     }
     _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }
@@ -186,20 +192,9 @@ void Application::drawOverlay() {
                                    "C / LAlt        Capture / release\n"
                                    "Home            Reset camera\n"
                                    "F3              Toggle overlay\n"
-                                   "F4              Toggle bounds");
+                                   "F4              Toggle bounds\n"
+                                   "F5              Shadow map inspector");
         }
-    }
-    ImGui::End();
-
-    ImGui::SetNextWindowPos({size.x - 12.0f, 12.0f}, ImGuiCond_FirstUseEver, {1.0f, 0.0f});
-    ImGui::SetNextWindowBgAlpha(0.92f);
-    if (ImGui::Begin("Shadow Map", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
-        const auto& view = *window.getRenderViews().front();
-        const float side = std::max(64.0f, std::min({384.0f, size.x * 0.38f, size.y - 100.0f}));
-        ImGui::Image(window.getShadowMapTextureId(view), {side, side});
-        ImGui::TextDisabled("Sun   /   %u x %u   /   White is near",
-                            view.getShadowCascade().mapResolution, view.getShadowCascade().mapResolution);
     }
     ImGui::End();
 }

@@ -243,8 +243,8 @@ bool Window::initSwapchainCapabilities() {
     return true;
 }
 
-uint64_t Window::getShadowMapTextureId(const ::lug::Graphics::Render::View& view) {
-    return _guiInstance.requestDepthImage(&view);
+uint64_t Window::getShadowMapTextureId(const ::lug::Graphics::Render::View& view, const Gui::DepthDisplay& display) {
+    return _guiInstance.requestDepthImage(&view, display);
 }
 
 void Window::publishShadowMap(const ::lug::Graphics::Render::View& view, VkDescriptorImageInfo image) {

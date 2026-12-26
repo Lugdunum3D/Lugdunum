@@ -216,15 +216,14 @@ bool Gui::initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShad
             }
         }
 
-        VkPushConstantRange pushConstant{
-            /*pushConstant.stageFlags*/ VK_SHADER_STAGE_VERTEX_BIT,
-            /*pushConstant.offset*/ 0,
-            /*pushConstant.size*/ sizeof(PushConstBlock)
-        };
-
+        // Keep the ranges identical across GUI pipelines so the vertex transform
+        // remains valid when switching between fonts and depth previews.
+        static_assert(sizeof(PushConstBlock) == 16 && sizeof(DepthDisplay) == 12, "Match gui-depth.frag");
         API::Builder::PipelineLayout pipelineLayoutBuilder(device);
-
-        pipelineLayoutBuilder.setPushConstants({ pushConstant });
+        pipelineLayoutBuilder.setPushConstants({
+            {VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstBlock)},
+            {VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(PushConstBlock), sizeof(DepthDisplay)}
+        });
         pipelineLayoutBuilder.setDescriptorSetLayouts(std::move(descriptorSetLayouts));
 
         VkResult result{VK_SUCCESS};
@@ -312,9 +311,10 @@ bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
     return true;
 }
 
-uint64_t Gui::requestDepthImage(const void* source) {
+uint64_t Gui::requestDepthImage(const void* source, const DepthDisplay& display) {
     for (const auto& request : _depthRequests) {
-        if (request.source == source) {
+        if (request.source == source && request.display.mode == display.mode &&
+            request.display.contrast == display.contrast && request.display.brightness == display.brightness) {
             return request.id;
         }
     }
@@ -323,7 +323,7 @@ uint64_t Gui::requestDepthImage(const void* source) {
     // transient images so even an expired ID can never be cast to a Texture*.
     const auto id = _nextDepthId;
     _nextDepthId += 2;
-    _depthRequests.push_back({source, id, {}});
+    _depthRequests.push_back({source, id, display, {}});
     return id;
 }
 
@@ -331,7 +331,6 @@ void Gui::publishDepthImage(const void* source, VkDescriptorImageInfo image) {
     for (auto& request : _depthRequests) {
         if (request.source == source) {
             request.image = image;
-            return;
         }
     }
 }
@@ -456,6 +455,8 @@ bool Gui::endFrame(const std::vector<VkSemaphore>& waitSemaphores, uint32_t curr
                     return false;
                 }
                 pipeline = &_depthPipeline;
+                cmd.pushConstants({static_cast<VkPipelineLayout>(*pipeline->getLayout()), VK_SHADER_STAGE_FRAGMENT_BIT,
+                                   sizeof(PushConstBlock), sizeof(DepthDisplay), &request->display});
                 set = _texturesDescriptorSetCache->allocate(*pipeline, request->image);
                 frame.sampledDepth = true;
             } else {
