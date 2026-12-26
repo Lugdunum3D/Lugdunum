@@ -8,8 +8,43 @@ namespace {
 using Mode = lug::Graphics::Vulkan::Gui::DepthDisplay::Mode;
 const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.f};
 
-void drawProjection(const lug::Graphics::Render::ShadowCascade& cascade) {
-    if (!ImGui::CollapsingHeader("Projection", ImGuiTreeNodeFlags_DefaultOpen)) {
+void drawBias(lug::Graphics::Render::Light& sun, const lug::Graphics::Render::ShadowCascade& cascade) {
+    if (!ImGui::CollapsingHeader("Shadow bias", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+
+    auto settings = sun.getDirectionalShadowSettings();
+    bool disabled = !settings.biasEnabled;
+    bool changed = ImGui::Checkbox("Disable bias", &disabled);
+    settings.biasEnabled = !disabled;
+    ImGui::SetItemTooltip("Bypass both offsets while keeping their values.");
+    ImGui::SameLine();
+    if (ImGui::Button("Reset bias")) {
+        const lug::Graphics::Render::DirectionalShadowSettings defaults;
+        settings.depthBias = defaults.depthBias;
+        settings.slopeBias = defaults.slopeBias;
+        settings.biasEnabled = defaults.biasEnabled;
+        changed = true;
+    }
+
+    ImGui::BeginDisabled(!settings.biasEnabled);
+    ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - 86.f);
+    changed |= ImGui::SliderFloat("Depth bias", &settings.depthBias, 0.f, 4.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("Receiver offset in shadow texels. Too much can detach shadows at contact points.");
+    changed |= ImGui::SliderFloat("Slope bias", &settings.slopeBias, 0.f, 4.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("Scale the caster depth offset on surfaces at grazing angles to the sun.");
+    ImGui::PopItemWidth();
+    ImGui::EndDisabled();
+    if (changed) {
+        sun.setDirectionalShadowSettings(settings);
+    }
+
+    // Display the same normalized value that was sent to the shader for the last frame.
+    ImGui::Text("Normalized depth bias   %.7f", cascade.getNormalizedDepthBias());
+}
+
+void drawProjection(const lug::Graphics::Render::ShadowCascade& cascade, bool expanded) {
+    if (!ImGui::CollapsingHeader("Projection", expanded ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None)) {
         return;
     }
     const auto size = cascade.projectionBounds.getSize();
@@ -106,7 +141,7 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
 }
 
 void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-                            uint32_t frameDraws) {
+                            uint32_t frameDraws, lug::Graphics::Render::Light* sun) {
     if (!_enabled) {
         return;
     }
@@ -125,10 +160,13 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
             ImGui::TextColored(accent, "Directional   /   %u x %u", cascade.mapResolution, cascade.mapResolution);
             ImGui::Text("Selected casters  %zu     Draws  %u", cascade.casters.primitiveIndices.size(), frameDraws);
             ImGui::SetItemTooltip("Selected primitives in this view and shadow draws across the last frame after material filtering.");
+            if (sun) {
+                drawBias(*sun, cascade);
+            }
             ImGui::Separator();
             drawControls();
             drawImage(window, view);
-            drawProjection(cascade);
+            drawProjection(cascade, !sun);
         } else {
             ImGui::TextDisabled("No active shadow cascade");
         }

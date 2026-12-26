@@ -144,7 +144,10 @@ bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint
     viewport.addScissor({{0, 0}, {resolution, resolution}});
     pipeline.addInputBinding(sizeof(Math::Vec3f)).addAttributes(VK_FORMAT_R32G32B32_SFLOAT, 0);
     pipeline.setInputAssemblyInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false);
-    pipeline.getRasterizationState().setCullMode(VK_CULL_MODE_BACK_BIT);
+    auto raster = pipeline.getRasterizationState();
+    raster.setCullMode(VK_CULL_MODE_BACK_BIT);
+    raster.enableDepthBias(0.f, 0.f, 0.f);
+    pipeline.setDynamicStates({VK_DYNAMIC_STATE_DEPTH_BIAS});
     auto depth = pipeline.getDepthStencilState();
     depth.enableDepthTest(VK_COMPARE_OP_LESS_OR_EQUAL);
     depth.enableDepthWrite();
@@ -196,6 +199,8 @@ uint32_t ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t fram
     const VkRect2D area{{0, 0}, {cascade.mapResolution, cascade.mapResolution}};
     commands.beginRenderPass(*_opaquePipeline.getRenderPass(), {frame.framebuffer, area, {clear}});
     commands.bindPipeline(_opaquePipeline);
+    // The receiver already applies the constant term. Set the slope even when it is zero.
+    commands.setDepthBias(0.f, 0.f, cascade.slopeBias);
 
     const auto layout = static_cast<VkPipelineLayout>(*_opaquePipeline.getLayout());
     const Math::Mat4x4f lightViewProjection = cascade.projection * cascade.view;

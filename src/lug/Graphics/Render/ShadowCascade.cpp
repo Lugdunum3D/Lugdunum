@@ -144,6 +144,17 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
     return result;
 }
 
+float ShadowCascade::getNormalizedDepthBias() const {
+    // Use the final depth range, including the extension for off-camera casters.
+    const float range = lightFar - lightNear;
+    if (!mapResolution || !isValid() || range <= 0.f) {
+        return 0.f;
+    }
+    const auto extent = projectionBounds.getSize();
+    const float offset = depthBiasTexels * (std::max)(extent.x(), extent.y()) / (mapResolution * range);
+    return std::isfinite(offset) && offset > 0.f ? offset : 0.f;
+}
+
 void ShadowCascade::selectCasters(const RenderScene& scene) {
     casterBounds = {};
     auto& indices = casters.primitiveIndices;

@@ -1,6 +1,5 @@
 #include <lug/Graphics/Vulkan/Render/BufferPool/Light.hpp>
 
-#include <algorithm>
 #include <cstring>
 #include <type_traits>
 #include <lug/Graphics/Render/ShadowCascade.hpp>
@@ -31,10 +30,7 @@ const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
             data.lightIndex = lightIndex;
             data.splitNear = cascade.splitNear;
             data.splitFar = cascade.splitFar;
-            // Initial constant receiver bias: half a shadow texel in normalized depth.
-            const auto extent = cascade.projectionBounds.getSize();
-            data.depthBias = 0.5f * (std::max)(extent.x(), extent.y()) /
-                             (cascade.mapResolution * (cascade.lightFar - cascade.lightNear));
+            data.depthBias = cascade.getNormalizedDepthBias();
         }
         commands.updateBuffer(*buffer->getBuffer(), &data, sizeof(data), buffer->getOffset());
     }

@@ -41,6 +41,14 @@ void View::updateShadowCascade(const RenderScene& scene) {
             cascade.selectCasters(scene);
             if (cascade.isValid()) {
                 cascade.mapResolution = settings.resolution;
+                if (settings.biasEnabled) {
+                    if (std::isfinite(settings.depthBias) && settings.depthBias > 0.f) {
+                        cascade.depthBiasTexels = settings.depthBias;
+                    }
+                    if (std::isfinite(settings.slopeBias) && settings.slopeBias > 0.f) {
+                        cascade.slopeBias = settings.slopeBias;
+                    }
+                }
             }
             _shadowCascade = std::move(cascade);
             return;

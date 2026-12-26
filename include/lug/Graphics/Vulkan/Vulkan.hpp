@@ -123,6 +123,7 @@
     macro(vkUnmapMemory)                                \
     macro(vkCmdSetViewport)                             \
     macro(vkCmdSetScissor)                              \
+    macro(vkCmdSetDepthBias)                            \
     macro(vkCmdSetBlendConstants)                       \
     macro(vkCmdBindVertexBuffers)                       \
     macro(vkCmdBindIndexBuffer)                         \

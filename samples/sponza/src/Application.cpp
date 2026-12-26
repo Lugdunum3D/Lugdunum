@@ -122,14 +122,14 @@ bool Application::initScene() {
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
     lightBuilder.setDirectionalShadowSettings(shadows);
-    auto sun = lightBuilder.build();
-    if (!ambient || !sun) {
+    _sun = lightBuilder.build();
+    if (!ambient || !_sun) {
         return false;
     }
     _scene->getRoot().attachLight(ambient);
     auto* sunNode = _scene->createSceneNode("sun");
     _scene->getRoot().attachChild(*sunNode);
-    sunNode->attachLight(sun);
+    sunNode->attachLight(_sun);
     return true;
 }
 
@@ -176,7 +176,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (_showGui) {
         drawOverlay();
         auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
-        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls);
+        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls, _sun.get());
     }
     _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }

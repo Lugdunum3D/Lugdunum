@@ -24,6 +24,7 @@ private:
     void drawOverlay();
 
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _sun;
     lug::Graphics::Scene::Node* _camera{nullptr};
     lug::Core::FreeMovement _cameraMover;
     lug::Core::Input::ActionId _resetCamera;
