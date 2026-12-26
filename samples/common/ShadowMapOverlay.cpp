@@ -1,6 +1,7 @@
 #include "ShadowMapOverlay.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <imgui.h>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 
@@ -109,8 +110,16 @@ void ShadowMapOverlay::drawControls() {
     }
 }
 
-void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view) {
-    const float side = std::max(1.f, ImGui::GetContentRegionAvail().x);
+void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
+                                 float maxHeight) {
+    // Use the window limit, not last frame's auto-fit size. A scrollbar changes the
+    // available width and must never decide whether the square fits vertically.
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().WindowPadding.y;
+    const float height = std::floor(maxHeight - ImGui::GetCursorPosY() - footer);
+    // Keep a usable preview and allow scrolling on very short windows.
+    const float side = std::max(1.f, std::min(width, std::max(128.f, height)));
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((width - side) * 0.5f));
     ImGui::InvisibleButton("##Depth", {side, side});
     const auto lo = ImGui::GetItemRectMin();
     const auto hi = ImGui::GetItemRectMax();
@@ -152,7 +161,8 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
         ImGui::SetNextWindowPos({size.x - 12.f, 12.f}, ImGuiCond_Always, {1.f, 0.f});
         _displaySize = {size.x, size.y};
     }
-    ImGui::SetNextWindowSizeConstraints({width, 0.f}, {width, std::max(80.f, size.y - 24.f)});
+    const float maxHeight = std::max(80.f, size.y - 24.f);
+    ImGui::SetNextWindowSizeConstraints({width, 0.f}, {width, maxHeight});
     ImGui::SetNextWindowBgAlpha(0.94f);
     if (ImGui::Begin("Shadow Map Inspector", &_enabled, ImGuiWindowFlags_AlwaysAutoResize)) {
         const auto& cascade = view.getShadowCascade();
@@ -163,10 +173,10 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
             if (sun) {
                 drawBias(*sun, cascade);
             }
+            drawProjection(cascade, !sun);
             ImGui::Separator();
             drawControls();
-            drawImage(window, view);
-            drawProjection(cascade, !sun);
+            drawImage(window, view, maxHeight);
         } else {
             ImGui::TextDisabled("No active shadow cascade");
         }

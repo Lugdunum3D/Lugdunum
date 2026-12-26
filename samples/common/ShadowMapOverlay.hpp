@@ -17,7 +17,7 @@ public:
 
 private:
     void drawControls();
-    void drawImage(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view);
+    void drawImage(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view, float maxHeight);
 
     bool _enabled{true};
     bool _showImage{true};
