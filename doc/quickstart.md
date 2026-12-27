@@ -29,14 +29,13 @@ You can download these models online on the [LugBench-Models repository](https:/
 
 ## Requirements
 
-* Have followed the "Lugdunum" chapter of our "Build" documentation.
-* We will use CMake in this guide, but any build tool should work; we just don't support them.
+Follow the [Windows x64 build guide](../README.md#build-on-windows-x64) to set up the dependencies and run Hello. The examples below describe the original engine APIs.
 
 ## Samples
 
 Most of the code snippets below are sourced from our [Samples in the Lugdunum repository](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples).
 
-There are currently 7 samples:
+The original tutorial covered these seven samples.
 
 Sample name         | Description
 --------------------|--------------------------------------------------------
@@ -54,183 +53,15 @@ Sample name         | Description
 
 ### Building
 
-Instructions for building the samples are detailed in the "Build" document in the "Lugdunum" chapter.
-
-:::success
-We encourage you to build them and read their code as you read this document; this helps to understand the code snippets below _in-context_, and it allows you to change the code to see the implications in real-time.
-:::
-
-We wish you a pleasant reading!
+Enable `BUILD_SAMPLES` when configuring the engine from the repository root. See [Build and run a sample](../README.md#5-build-and-run-a-sample) for Hello, Stress and Sponza.
 
 \pagebreak
 
 # Building a project
 
-To build the project with Lugdunum, you need a `CMakeLists.txt` similar to the following code listing. It may seem a little long, but each part is commented in an effort to simplify it as much as possible.
+Use [Hello](../samples/hello/CMakeLists.txt) as a starting point for an in-tree sample. The [shared CMake functions](../samples/Macros.cmake) link the engine and prepare the shaders and sample resources.
 
-```cmake
-cmake_minimum_required(VERSION 3.1)
-
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/modules")
-
-# use macros
-include(${CMAKE_SOURCE_DIR}/cmake/Macros.cmake)
-
-# determine the build type
-lug_set_option(CMAKE_BUILD_TYPE Release STRING "Choose the type of build (Debug or Release)")
-
-
-if(ANDROID)
-    populate_android_infos()
-endif()
-
-# project name
-project(my_project)
-
-# define the executable
-set(EXECUTABLE_NAME "my_project")
-
-# set the path of thirdparty
-lug_set_option(LUG_THIRDPARTY_DIR "${CMAKE_SOURCE_DIR}/thirdparty" STRING "Choose the path for the thirdparty directory")
-
-# use config
-include(${PROJECT_SOURCE_DIR}/cmake/Config.cmake)
-
-# find Vulkan
-find_package(Vulkan)
-if (NOT VULKAN_INCLUDE_DIR)
-    if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/vulkan")
-        message(FATAL_ERROR "Can't find vulkan in the thirdparty directory")
-    endif()
-
-    set(VULKAN_INCLUDE_DIR ${LUG_THIRDPARTY_DIR}/vulkan/include)
-    message(STATUS "Found Vulkan: ${VULKAN_INCLUDE_DIR}")
-endif()
-
-include_directories(${VULKAN_INCLUDE_DIR})
-
-# find fmt
-find_package(Fmt)
-
-if (NOT FMT_INCLUDE_DIR)
-    if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/fmt")
-        message(FATAL_ERROR "Can't find fmt in the thirdparty directory")
-    endif()
-
-    set(FMT_INCLUDE_DIR ${LUG_THIRDPARTY_DIR}/fmt/include)
-    message(STATUS "Found Fmt: ${FMT_INCLUDE_DIR}")
-endif()
-
-include_directories(${FMT_INCLUDE_DIR})
-
-# find Lugdunum
-
-find_package(LUG QUIET COMPONENTS core graphics system window math)
-if (NOT LUG_FOUND)
-    if (NOT EXISTS "${LUG_THIRDPARTY_DIR}/lugdunum")
-        message(FATAL_ERROR "Can't find lugdunum in the thirdparty directory")
-    endif()
-
-    set(LUG_ROOT ${LUG_THIRDPARTY_DIR}/lugdunum)
-    find_package(LUG REQUIRED COMPONENTS core graphics system window math)
-endif()
-
-include_directories(${LUG_INCLUDE_DIR})
-
-
-# source files of your application
-set(SRC
-    src/Application.cpp
-    src/main.cpp
-)
-
-# include files of your application
-set(INC
-    include/Application.hpp
-)
-
-# List of shaders in the directory ${LUG_RESOURCES_DIR}/shader
-set(SHADERS
-    gui.vert
-    gui.frag
-    skybox.frag
-    skybox.vert
-    filtercube.vert
-    prefiltered.frag
-    irradiance.frag
-    genbrdflut.vert
-    genbrdflut.frag
-)
-
-# List of resources in the directory ${LUG_RESOURCES_DIR}
-set(LUG_RESOURCES
-    shaders/forward/shader.vert
-    shaders/forward/shader.frag
-)
-
-# List of resources in the directory ${CMAKE_SOURCE_DIR}/resources
-set(OTHER_RESOURCES
-    img/my_img.png
-    models/my_model.gltf
-)
-
-# create target
-if(LUG_OS_ANDROID)
-    add_library(${EXECUTABLE_NAME} SHARED ${SRC} ${INC})
-    set(EXT_LIBRARIES android)
-
-    set(ANDROID_PROJECT_PATH ${CMAKE_SOURCE_DIR}/android/${EXECUTABLE_NAME})
-    set(ANDROID_PROJECT_ASSETS ${ANDROID_PROJECT_PATH}/src/main/assets)
-    set(ANDROID_PROJECT_SHADERS ${ANDROID_PROJECT_PATH}/src/main/assets/shaders)
-else()
-    add_executable(${EXECUTABLE_NAME} ${SRC} ${INC})
-endif()
-
-include_directories(include)
-lug_add_compile_options(${EXECUTABLE_NAME})
-
-set(THREADS_PREFER_PTHREAD_FLAG ON)
-find_package(Threads REQUIRED)
-
-target_link_libraries(${EXECUTABLE_NAME} ${LUG_LIBRARIES} Threads::Threads ${EXT_LIBRARIES})
-
-# copy / build shaders
-add_shaders(${EXECUTABLE_NAME} ${SHADERS})
-
-# copy lugdunum resources
-add_resources(${EXECUTABLE_NAME} lug_resources ${LUG_RESOURCES_DIR} ${LUG_RESOURCES})
-
-# copy resources
-add_resources(${EXECUTABLE_NAME} my_resources "${CMAKE_SOURCE_DIR}/resources" ${OTHER_RESOURCES})
-```
-
-:::info
-You'll probably need the `cmake/` folder in your project, that you can directly copy from [our repository](https://github.com/Lugdunum3D/Lugdunum/tree/dev/cmake). You'll also need to use the `cmake/Macros.cmake` from the [LugBench directory](https://github.com/Lugdunum3D/LugBench/blob/dev/cmake/Macros.cmake) rather than the one provided by the Lugdunum repository.
-:::
-
-Then, you will need to use the [Third-party builder](https://github.com/Lugdunum3D/ThirdParty-Builder) to build the third-parties.
-The [Third-party builder](https://github.com/Lugdunum3D/ThirdParty-Builder) needs an `.yml` describing all dependencies to build. All possible dependencies are listed in the [`thirdparty.yml`](https://github.com/Lugdunum3D/Lugdunum/blob/dev/thirdparty.yml) at the root of our repository.
-Here is the thirdpary.yml you will need for a basic project:
-```yaml=
-lugdunum:                                                # Builder name
-    repository:
-        tag: 2d91bc649e701b87a187b305fe641e3eecde004a    # Commit hash
-fmt:
-    repository:
-        tag: 07ed4215212324145bee94b94e34656923a4e9b4
-
-imgui:
-    repository:
-        tag: 479e532f184061fee6af9a295a84bc6f5f263852
-
-vulkan:
-    repository:
-        tag: 685295031d092db5417a5254e4f8b3e8024214cf
-```
-
-:::info
-The CMakeLists.txt will search the third-parties in a directory named `thirdparty`
-:::
+The [original standalone project example](https://github.com/Lugdunum3D/Lugdunum/blob/b6d6907d034fdba1ffc278b96598eba1d860f0d4/doc/quickstart.md#building-a-project) documents the dependency layout used in 2018.
 
 # Creating a window
 

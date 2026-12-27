@@ -265,9 +265,9 @@ Move the camera to explore the reflections under four directional lights.
 
 ## Project history
 
-Lugdunum began as a two-year graduation project. The team ended active maintenance in March 2018. The [original documentation](./doc/README.md) and [architecture notes](./doc/architecture.md) describe that version. The old ThirdParty-Builder workflow and its download server are no longer needed for the Windows build above.
+Lugdunum began as a two-year graduation project. The team ended active maintenance in March 2018. The [original documentation](./doc/README.md) and [architecture notes](./doc/architecture.md) describe that version. For current dependencies and build instructions, see [Build on Windows x64](#build-on-windows-x64).
 
-The original test suite uses `BUILD_TESTS` and Google Mock. It has not been validated with the current dependency set. Linux and Android builds also remain unverified on this branch.
+The System, Math and Graphics tests run on Windows x64 with `BUILD_TESTS=ON` and require Google Test and Google Mock in addition to the dependencies above. With CMake 4, pass `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` when configuring these tests. Linux and Android builds remain unverified.
 
 ### Historical toolchains
 
