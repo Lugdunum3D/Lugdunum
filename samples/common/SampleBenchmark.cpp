@@ -79,8 +79,12 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
         if (arg == "--vsync" && !options.vsync) {
             options.vsync = true;
         } else if (!hasProfile && (arg == "--benchmark-shadows" || arg == "--benchmark-shadows-quick")) {
-            options.shadows = true;
+            options.shadows = Shadows::Resolution;
             options.quick = arg == "--benchmark-shadows-quick";
+            hasProfile = true;
+        } else if (!hasProfile && (arg == "--benchmark-shadow-filtering" || arg == "--benchmark-shadow-filtering-quick")) {
+            options.shadows = Shadows::Filtering;
+            options.quick = arg == "--benchmark-shadow-filtering-quick";
             hasProfile = true;
         } else if (!hasProfile && (arg == "--benchmark-inspector" || arg == "--benchmark-inspector-quick")) {
             if (++i == argc) {
@@ -128,19 +132,29 @@ void SampleBenchmark::addInspectorCases(Scenario scenario) {
 
 void SampleBenchmark::addShadowCases(Scenario scenario, lug::Graphics::Render::Light& sun, float maxDistance) {
     const auto configure = scenario.configure;
-    for (const auto test : ShadowBenchmark::cases) {
+    const auto addCase = [&](ShadowBenchmark::Case test) {
         scenario.mode = test.name();
-        scenario.shadowResolution = test.resolution;
+        scenario.shadow = test;
         scenario.configure = [configure, &sun, test, maxDistance]() {
             lug::Graphics::Render::DirectionalShadowSettings settings;
             settings.enabled = test.resolution != 0;
             settings.samplingEnabled = test.sampling;
+            settings.filter = test.filter;
             settings.resolution = test.resolution;
             settings.maxDistance = maxDistance;
             sun.setDirectionalShadowSettings(settings);
             return configure();
         };
         add(scenario);
+    };
+    if (isFiltering()) {
+        for (auto test : ShadowBenchmark::filteringCases) {
+            addCase(test);
+        }
+    } else {
+        for (auto test : ShadowBenchmark::cases) {
+            addCase(test);
+        }
     }
 }
 
@@ -180,7 +194,8 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
     }
-    const auto name = std::string(sample) + (isShadows() ? "-shadows" : isInspector() ? "-inspector" : "");
+    const auto suffix = isFiltering() ? "-shadow-filtering" : isShadows() ? "-shadows" : isInspector() ? "-inspector" : "";
+    const auto name = std::string(sample) + suffix;
     const auto path = outputPath(name.c_str(), _options.culling);
     if (path.empty()) {
         LUG_LOG.error("Benchmark: cannot create benchmarks directory");
@@ -201,6 +216,9 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         _csv << ",view,shadow_draw_calls,shadow_resolution,min_sets,max_sets,max_pools";
     }
     if (isShadows()) {
+        if (isFiltering()) {
+            _csv << ",shadow_filter";
+        }
         _csv << ",view,run,shadow_resolution,shadow_distance,selected_casters,shadow_draw_calls,"
                 "first_frame,last_frame,gpu_samples,gpu_missing";
         for (const auto* metric : {"cpu_queue", "gpu_forward", "gpu_scene", "gpu_shadow"}) {
@@ -246,7 +264,8 @@ bool SampleBenchmark::prepare() {
     if (isShadows()) {
         _samples = {};
         _drainRemaining = 0;
-        LUG_LOG.info("Shadows: {} / {} / {} px", scenario.view, scenario.mode, scenario.shadowResolution);
+        LUG_LOG.info("Shadows: {} / {} / {} px / {}", scenario.view, scenario.mode, scenario.shadow.resolution,
+                     ShadowBenchmark::filterName(scenario.shadow.filterMask()));
     }
     _warmupFrames = 0;
     _warmupMs = _measuredMs = 0;
@@ -307,8 +326,14 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
     }
 
     if (isShadows()) {
-        const auto resolution = _scenarios[_index].shadowResolution;
+        const auto& test = _scenarios[_index].shadow;
+        const auto resolution = test.resolution;
         const auto& frame = stats.frame;
+        if (isFiltering() && frame.shadowFilterMask != test.filterMask()) {
+            LUG_LOG.error("Benchmark: expected shadow filter {}, renderer submitted {}",
+                          ShadowBenchmark::filterName(test.filterMask()), ShadowBenchmark::filterName(frame.shadowFilterMask));
+            return false;
+        }
         const auto& cascade = window->getRenderViews().front()->getShadowCascade();
         if (frame.guiDrawCalls || cascade.mapResolution != resolution ||
             (frame.shadowDrawCalls != 0) != (resolution != 0)) {
@@ -421,6 +446,9 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
     }
     if (isShadows()) {
         const auto& cascade = _renderer->getWindow()->getRenderViews().front()->getShadowCascade();
+        if (isFiltering()) {
+            _csv << ',' << ShadowBenchmark::filterName(frame.shadowFilterMask);
+        }
         _csv << ',' << scenario.view << ',' << 1 + _index / _scenariosPerRun
              << ',' << cascade.mapResolution << ',' << cascade.splitFar
              << ',' << cascade.casters.primitiveIndices.size() << ',' << frame.shadowDrawCalls

@@ -4,13 +4,21 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/RenderStats.hpp>
 
 namespace ShadowBenchmark {
 
+using Filter = lug::Graphics::Render::ShadowFilter;
+
 struct Case {
     uint32_t resolution;
     bool sampling;
+    Filter filter{Filter::Hard};
+
+    uint32_t filterMask() const {
+        return sampling ? 1u << static_cast<uint32_t>(filter) : 0u;
+    }
 
     const char* name() const {
         return !resolution ? "Disabled" : sampling ? "FullShadows" : "DepthOnly";
@@ -22,6 +30,24 @@ constexpr Case cases[] = {
     {0, false}, {512, false}, {512, true}, {1024, true}, {1024, false},
     {2048, false}, {2048, true}, {4096, true}, {4096, false}
 };
+
+// Keep the resolution profile above intact. Rotate the filter order across resolutions.
+constexpr Case filteringCases[] = {
+    {0, false},
+    {1024, false}, {1024, true, Filter::Hard}, {1024, true, Filter::PCF2x2}, {1024, true, Filter::PCF3x3},
+    {2048, false}, {2048, true, Filter::PCF2x2}, {2048, true, Filter::PCF3x3}, {2048, true, Filter::Hard},
+    {4096, false}, {4096, true, Filter::PCF3x3}, {4096, true, Filter::Hard}, {4096, true, Filter::PCF2x2}
+};
+
+inline const char* filterName(uint32_t mask) {
+    switch (mask) {
+        case 0: return "None";
+        case 1u << static_cast<uint32_t>(Filter::Hard): return "Hard";
+        case 1u << static_cast<uint32_t>(Filter::PCF2x2): return "PCF2x2";
+        case 1u << static_cast<uint32_t>(Filter::PCF3x3): return "PCF3x3";
+        default: return "Mixed";
+    }
+}
 
 // Timestamp results follow swapchain image reuse, not presentation order.
 struct Samples {

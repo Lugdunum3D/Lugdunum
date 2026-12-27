@@ -351,6 +351,9 @@ bool Forward::render(
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;
             }
+            if (sun >= 0) {
+                stats.shadowFilterMask |= 1u << static_cast<uint32_t>(filter);
+            }
             frameData.shadowBuffers.push_back(shadowBuffer);
 
             const auto* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer, *shadowBuffer, sampledDepth);

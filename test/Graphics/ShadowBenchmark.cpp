@@ -25,6 +25,38 @@ TEST(ShadowBenchmark, IncludesOneReferenceAndFourMatchedPairs) {
     }
 }
 
+TEST(ShadowBenchmark, FilteringPairsEachResolutionWithOneDepthPassAndThreeFilters) {
+    unsigned disabled = 0;
+    for (auto test : ShadowBenchmark::filteringCases) {
+        if (!test.resolution) {
+            EXPECT_FALSE(test.sampling);
+            ++disabled;
+        }
+    }
+    EXPECT_EQ(disabled, 1u);
+    for (auto resolution : {1024u, 2048u, 4096u}) {
+        unsigned count = 0, depth = 0, filters = 0;
+        for (auto test : ShadowBenchmark::filteringCases) {
+            if (test.resolution == resolution) {
+                ++count;
+                depth += !test.sampling;
+                filters |= test.filterMask();
+            }
+        }
+        EXPECT_EQ(count, 4u);
+        EXPECT_EQ(depth, 1u);
+        EXPECT_EQ(filters, 7u);
+    }
+}
+
+TEST(ShadowBenchmark, ReportsTheSubmittedFilterAndDistinguishesUnsampledDepth) {
+    EXPECT_STREQ(ShadowBenchmark::filterName(0), "None");
+    EXPECT_STREQ(ShadowBenchmark::filterName(1), "Hard");
+    EXPECT_STREQ(ShadowBenchmark::filterName(2), "PCF2x2");
+    EXPECT_STREQ(ShadowBenchmark::filterName(4), "PCF3x3");
+    EXPECT_STREQ(ShadowBenchmark::filterName(6), "Mixed");
+}
+
 TEST(ShadowBenchmark, KeepsDelayedAndOutOfOrderResultsInsideTheMeasuredInterval) {
     Samples samples;
     RenderStats::Frame frame;

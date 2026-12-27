@@ -27,8 +27,8 @@ bool Application::init(int argc, char* argv[]) {
         _bounds.toggle();
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && !options.shadows && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
