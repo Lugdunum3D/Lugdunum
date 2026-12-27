@@ -1,6 +1,6 @@
 # Lugdunum3D
 
-Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Hello](./samples/hello) to see the Damaged Helmet rendered with physically based materials, environment lighting and bloom. Use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
+Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Triangle](#triangle) to build a mesh from three vertices, or try [Hello](#hello) to see the Damaged Helmet with physically based materials, environment lighting and bloom. Use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
 
 ![Hello sample showing the Damaged Helmet](doc/bloom.png)
 
@@ -79,7 +79,24 @@ For an **engine-only build**, use `-DBUILD_SAMPLES=OFF` in the configure command
 
 ### 5. Build and run a sample
 
-Choose [Hello](#hello), [Stress](#stress) or [Sponza](#sponza) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. The `pushd` command sets the working directory so the sample can find its assets. Close the window to return to the repository root with `popd`.
+Choose [Triangle](#triangle), [Hello](#hello), [Stress](#stress) or [Sponza](#sponza) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. Use `pushd` so the executable can find its `shaders` directory. After closing the window, use `popd` to return to the repository root.
+
+#### Triangle
+
+[Triangle](./samples/triangle/src/Application.cpp) builds an indexed mesh in C++. It needs no model or texture files. Complete steps 1–4 above, including the engine's ImGui and glTF2-loader dependencies.
+
+```bat
+cmake --build build --target triangle --parallel 6
+pushd build\samples\triangle
+triangle.exe
+popd
+```
+
+The **Lugdunum / Triangle** window opens at 800 × 600. Resize it to check that the triangle stays centered and keeps its proportions. The camera is fixed.
+
+[<img src="./doc/triangle.png" width="480" alt="Triangle on black with red at the top, blue at the lower left and green at the lower right">](./doc/triangle.png)
+
+See [How Triangle draws its first frame](./doc/quickstart.md#how-triangle-draws-its-first-frame) to follow the data from vertex buffers to the screen.
 
 #### Hello
 
@@ -232,14 +249,7 @@ ctest --test-dir build -R core.input --output-on-failure
 
 ## Other examples
 
-The top-level `BUILD_SAMPLES` option enables Hello, Stress and, when its assets are present, Sponza. The examples below use the original build system and have not been verified with the current toolchain.
-
-### [Triangle](./samples/triangle)
-
-<img src="./doc/triangle.jpg" height="96px" align="left">
-
-Renders a colored triangle.
-<br><br><br><br>
+The following examples use the original build system. The top-level `BUILD_SAMPLES` option skips them.
 
 ### [Sphere PBR](./samples/sphere_pbr)
 
