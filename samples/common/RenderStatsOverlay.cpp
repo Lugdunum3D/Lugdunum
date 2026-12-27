@@ -160,6 +160,9 @@ void RenderStatsOverlay::draw(lug::Graphics::Render::View& view) const {
         counter("Post-processing", frame.postProcessDrawCalls);
         counter("ImGui", frame.guiDrawCalls);
         ImGui::Unindent();
+        if (frame.shadowLayers) {
+            counter("Shadow layers", frame.shadowLayers);
+        }
     }
 
     drawCulling(view, frame.culling);

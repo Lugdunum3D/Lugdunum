@@ -100,8 +100,8 @@ bool Forward::initShadowFallback(const API::CommandBuffer& commands) {
     return true;
 }
 
-bool Forward::updateShadowMap(uint32_t resolution) {
-    if (resolution == _requestedShadowResolution) {
+bool Forward::updateShadowMap(ShadowMapConfig requested) {
+    if (requested.resolution == _requestedShadowMap.resolution && requested.layerCount == _requestedShadowMap.layerCount) {
         return true;
     }
 
@@ -127,9 +127,9 @@ bool Forward::updateShadowMap(uint32_t resolution) {
     }
 
     // Keep rendering without shadows on failure. Retry when the setting changes.
-    _requestedShadowResolution = resolution;
-    if (resolution) {
-        _shadowMapPass = ShadowMapPass::create(_renderer, resolution, _framesData.size());
+    _requestedShadowMap = requested;
+    if (requested.layerCount) {
+        _shadowMapPass = ShadowMapPass::create(_renderer, requested.resolution, _framesData.size(), requested.layerCount);
     }
     return true;
 }
@@ -141,7 +141,9 @@ bool Forward::render(
     const API::Semaphore& drawCompleteSemaphore,
     uint32_t currentImageIndex
 ) {
-    if (!updateShadowMap(_renderView.getShadowCascade().mapResolution)) {
+    const auto& cascades = _renderView.getShadowCascades();
+    const auto layerCount = cascades.layout.count;
+    if (!updateShadowMap({layerCount ? cascades.layers.front().mapResolution : 0u, layerCount})) {
         return false;
     }
 
@@ -193,20 +195,25 @@ bool Forward::render(
         return false;
     }
 
-    const auto& cascade = _renderView.getShadowCascade();
     _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
     using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
     const auto* shadowLight = scene.getShadowLight();
     const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
-    VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
         uint32_t drawCalls = 0;
-        if (!_shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, _renderView.getShadowCascades(), drawCalls)) {
+        if (!_shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascades, drawCalls)) {
             return false;
         }
+        stats.shadowLayers += layerCount;
         stats.shadowDrawCalls += drawCalls;
-        sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
         _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
+    }
+
+    // Until the lighting shader selects a cascade, the first slice cannot cover the full view.
+    const bool singleMap = _shadowMapPass && layerCount == 1;
+    VkDescriptorImageInfo sampledDepth{};
+    if (singleMap) {
+        sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
     } else {
         if (!static_cast<VkSampler>(_fallbackSampler) && !initShadowFallback(frameData.renderCmdBuffer)) {
             LUG_LOG.error("Forward::render: Can't create neutral shadow texture");
@@ -337,6 +344,7 @@ bool Forward::render(
         }
         frameData.shadowBuffers.clear();
 
+        const auto& cascade = _renderView.getShadowCascade();
         const auto& lights = renderQueue.getLights();
         constexpr auto batchSize = BufferPool::LightsPerBatch;
         for (size_t i = 0; i < lights.size(); i += batchSize) {
@@ -349,7 +357,7 @@ bool Forward::render(
                 return false;
             }
 
-            const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
+            const auto sun = singleMap ? renderQueue.getShadowLightIndex(i, count) : -1;
             const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun, filter);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
@@ -920,7 +928,7 @@ void Forward::destroy() {
     _framesData.clear();
     _gpuProfiler.destroy();
     _shadowMapPass.reset();
-    _requestedShadowResolution = 0;
+    _requestedShadowMap = {};
     _fallbackSampler.destroy();
     _shadowFallback.imageView.destroy();
     _shadowFallback.image.destroy();

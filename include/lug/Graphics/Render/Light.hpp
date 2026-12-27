@@ -31,7 +31,7 @@ enum class ShadowFilter : uint8_t {
 struct DirectionalShadowSettings {
     bool enabled{false};
     bool stabilize{true}; // Fit a rotation-invariant square and snap its center to the texel grid.
-    uint8_t cascadeCount{1}; // 1 to 4 CPU cascades. The current Vulkan pass requires a single map.
+    uint8_t cascadeCount{1}; // 1 to 4 depth layers. Only a single map currently contributes to lighting.
     uint32_t resolution{2048};
     float maxDistance{30.0f}; // Positive camera-space depth in scene units.
     float depthBias{0.25f}; // Receiver offset in shadow texels.

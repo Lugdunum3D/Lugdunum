@@ -136,7 +136,12 @@ public:
     const API::ImageView& getSceneOffscreenImageView(uint32_t currentImageIndex) const;
 
 private:
-    bool updateShadowMap(uint32_t resolution);
+    struct ShadowMapConfig {
+        uint32_t resolution{0};
+        uint32_t layerCount{0};
+    };
+
+    bool updateShadowMap(ShadowMapConfig requested);
     bool initShadowFallback(const API::CommandBuffer& commands);
     bool initAttachments(uint32_t nb);
     bool buildFramebuffer(FrameData& frameData);
@@ -154,7 +159,7 @@ private:
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
     std::unique_ptr<ShadowMapPass> _shadowMapPass;
-    uint32_t _requestedShadowResolution{0};
+    ShadowMapConfig _requestedShadowMap;
 
     API::DeviceMemory _fallbackMemory;
     ImageSet _shadowFallback;

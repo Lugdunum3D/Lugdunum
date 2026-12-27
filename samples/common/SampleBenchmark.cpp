@@ -298,7 +298,7 @@ void SampleBenchmark::drawInspector(const lug::Graphics::RenderStats& stats) {
     }
     ImGui::End();
     if (_scenarios[_index].mode[0] != 'B') {
-        _inspector.draw(window, view, stats.frame.shadowDrawCalls);
+        _inspector.draw(window, view, stats.frame);
     }
 }
 

@@ -32,7 +32,7 @@ struct RenderStats {
     struct Gpu {
         uint64_t frameNumber{0};
         uint32_t viewCount{0};
-        uint32_t shadowPasses{0};
+        uint32_t shadowPasses{0}; // One timed interval per view with shadows, including all its layers.
         double shadowMs{0.0};
         double sceneMs{0.0};   // Main pass including optional MSAA resolves.
         double forwardMs{0.0}; // Entire graphics submission, excluding HDR, bloom and GUI.
@@ -45,6 +45,7 @@ struct RenderStats {
         uint32_t drawCalls{0};
         uint32_t sceneDrawCalls{0};
         uint32_t shadowDrawCalls{0};
+        uint32_t shadowLayers{0}; // Depth layers recorded across all views, including clear-only layers.
         uint32_t shadowFilterMask{0}; // One bit per ShadowFilter submitted for lighting across all views.
         uint32_t skyBoxDrawCalls{0};
         uint32_t postProcessDrawCalls{0};

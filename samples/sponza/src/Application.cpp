@@ -183,7 +183,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
         drawOverlay();
         auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
         const auto& renderer = static_cast<const lug::Graphics::Vulkan::Renderer&>(*_graphics.getRenderer());
-        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls, _sun.get(),
+        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame, _sun.get(),
                         renderer.usesShadowComparison());
     }
     _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());

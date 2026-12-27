@@ -161,7 +161,7 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
     }
     if (hovered) {
         const auto texel = _viewport.texel((io.MousePos.x - lo.x + 0.5f) / side, (io.MousePos.y - lo.y + 0.5f) / side,
-                                           view.getShadowCascade().mapResolution);
+                                           view.getShadowCascades().layers.front().mapResolution);
         ImGui::TextColored(accent, "Texel  %d, %d", texel.x(), texel.y());
     } else {
         ImGui::TextDisabled("Hover for texel");
@@ -171,7 +171,8 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
 }
 
 void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-                            uint32_t frameDraws, lug::Graphics::Render::Light* sun, bool comparisonSupported) {
+                            const lug::Graphics::RenderStats::Frame& frame, lug::Graphics::Render::Light* sun,
+                            bool comparisonSupported) {
     if (!_enabled) {
         return;
     }
@@ -186,16 +187,25 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
     ImGui::SetNextWindowSizeConstraints({width, 0.f}, {width, maxHeight});
     ImGui::SetNextWindowBgAlpha(0.94f);
     if (ImGui::Begin("Shadow Map Inspector", &_enabled, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const auto& cascade = view.getShadowCascade();
-        if (cascade.isValid() && cascade.mapResolution) {
+        const auto& cascades = view.getShadowCascades();
+        const auto& cascade = cascades.layers.front();
+        if (cascades.error != lug::Graphics::Render::DirectionalShadowCascades::Error::None) {
+            ImGui::TextDisabled("Invalid shadow configuration");
+        } else if (cascades.layout.count && !frame.shadowLayers) {
+            ImGui::TextDisabled("Shadow map unavailable");
+        } else if (cascades.layout.count) {
+            const bool singleMap = cascades.layout.count == 1;
             ImGui::TextColored(accent, "Directional  %u x %u", cascade.mapResolution, cascade.mapResolution);
-            ImGui::Text("Selected casters  %zu     Draws  %u", cascade.casters.primitiveIndices.size(), frameDraws);
-            ImGui::SetItemTooltip("Selected primitives in this view and shadow draws across the last frame after material filtering.");
-            if (sun) {
+            if (!singleMap) {
+                ImGui::Text("Layer 1 / %u    Depth only", static_cast<unsigned>(cascades.layout.count));
+            }
+            ImGui::Text("Casters  %zu     Total draws  %u", cascade.casters.primitiveIndices.size(), frame.shadowDrawCalls);
+            ImGui::SetItemTooltip("Selected primitives in the displayed layer and shadow draws across the last frame after material filtering.");
+            if (sun && singleMap) {
                 drawFilter(*sun, comparisonSupported);
                 drawBias(*sun, cascade);
             }
-            drawProjection(cascade, !sun);
+            drawProjection(cascade, !sun || !singleMap);
             ImGui::Separator();
             drawControls();
             drawImage(window, view, maxHeight);

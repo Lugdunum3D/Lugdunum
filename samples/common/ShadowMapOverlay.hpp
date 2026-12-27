@@ -2,6 +2,7 @@
 
 #include "ShadowMapViewport.hpp"
 #include <lug/Graphics/Render/Light.hpp>
+#include <lug/Graphics/RenderStats.hpp>
 #include <lug/Graphics/Vulkan/Gui.hpp>
 
 class ShadowMapOverlay {
@@ -13,7 +14,8 @@ public:
         _showImage = showImage;
     }
     void draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-              uint32_t frameDraws, lug::Graphics::Render::Light* sun = nullptr, bool comparisonSupported = false);
+              const lug::Graphics::RenderStats::Frame& frame, lug::Graphics::Render::Light* sun = nullptr,
+              bool comparisonSupported = false);
 
 private:
     void drawControls();
