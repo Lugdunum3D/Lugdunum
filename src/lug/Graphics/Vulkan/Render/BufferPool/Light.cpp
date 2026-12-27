@@ -19,7 +19,7 @@ Shadow::Shadow(Renderer& renderer) : BufferPool(renderer, {
 
 ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
                           int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
-                          ::lug::Graphics::Render::ShadowDebugMode debugMode) {
+                          ::lug::Graphics::Render::ShadowDebugMode debugMode, bool blendEnabled) {
     const auto count = cascades.layout.count;
     if (lightIndex < 0 || lightIndex >= static_cast<int32_t>(LightsPerBatch) ||
         !count || count > cascades.layers.size() ||
@@ -41,18 +41,15 @@ ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascad
         // Selection uses the logical splits. The fitted projection also covers the incoming blend band.
         data.lightViewProjection[i] = layer.projection * layer.view;
         data.splitFar[i] = cascades.layout.intervals[i].farDepth;
-        data.blendStart[i] = cascades.layout.intervals[i].blendStart;
+        // An empty sampling band skips the second PCF lookup without refitting either map.
+        data.blendStart[i] = blendEnabled ? cascades.layout.intervals[i].blendStart : data.splitFar[i];
         data.depthBias[i] = layer.getNormalizedDepthBias();
     }
     return data;
 }
 
-const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
-                                  const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, int32_t lightIndex,
-                                  ::lug::Graphics::Render::ShadowFilter filter,
-                                  ::lug::Graphics::Render::ShadowDebugMode debugMode) {
+const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands, const ShadowData& data) {
     // All disabled batches share immutable data. Never overwrite another view's in-flight projection.
-    const auto data = makeShadowData(cascades, lightIndex, filter, debugMode);
     const bool enabled = data.lightIndex >= 0;
     const auto slot = BufferPool::allocate(enabled ? 1 : 0, enabled);
     const auto* buffer = std::get<1>(slot);

@@ -17,6 +17,7 @@ struct Case {
     bool sampling;
     Filter filter{Filter::Hard};
     uint8_t cascadeCount{1};
+    bool blendEnabled{true};
 
     lug::Graphics::Render::DirectionalShadowSettings settings(float distance) const {
         lug::Graphics::Render::DirectionalShadowSettings result;
@@ -24,6 +25,7 @@ struct Case {
         result.resolution = resolution;
         result.cascadeCount = cascadeCount;
         result.samplingEnabled = sampling;
+        result.blendEnabled = blendEnabled;
         result.filter = filter;
         result.maxDistance = distance;
         return result;
@@ -34,7 +36,13 @@ struct Case {
     }
 
     const char* name() const {
-        return !resolution ? "Disabled" : sampling ? "FullShadows" : "DepthOnly";
+        if (!resolution || !sampling) {
+            return resolution ? "DepthOnly" : "Disabled";
+        }
+        if (!blendEnabled) {
+            return "HardSplit";
+        }
+        return cascadeCount > 1 ? "Blended" : "FullShadows";
     }
 };
 
@@ -53,8 +61,8 @@ constexpr Case filteringCases[] = {
 };
 
 // Isolate depth generation even for the single-map reference. Alternate the order by size.
-constexpr Case depthOnly(uint32_t resolution, uint8_t layers) {
-    return {resolution, false, Filter::Hard, layers};
+constexpr Case depthOnly(uint32_t resolution, uint8_t layers, Filter filter = Filter::Hard) {
+    return {resolution, false, filter, layers};
 }
 
 constexpr Case cascadeCases[] = {
@@ -64,12 +72,32 @@ constexpr Case cascadeCases[] = {
     depthOnly(2048, 1), depthOnly(2048, 2), depthOnly(2048, 3), depthOnly(2048, 4)
 };
 
+// Same PCF sampler and fitted overlap for each group. Only the lighting UBO changes.
+// Alternate the sampling order. A single map has no blended counterpart.
+constexpr Case hardSplit(uint32_t size, uint8_t count) {
+    return {size, true, Filter::PCF3x3, count, false};
+}
+
+constexpr Case blended(uint32_t size, uint8_t count) {
+    return {size, true, Filter::PCF3x3, count, true};
+}
+
+constexpr Case samplingCases[] = {
+    {0, false},
+    depthOnly(2048, 1, Filter::PCF3x3), hardSplit(2048, 1),
+    depthOnly(1024, 3, Filter::PCF3x3), hardSplit(1024, 3), blended(1024, 3),
+    blended(1024, 4), hardSplit(1024, 4), depthOnly(1024, 4, Filter::PCF3x3),
+    depthOnly(1536, 3, Filter::PCF3x3), hardSplit(1536, 3), blended(1536, 3),
+    blended(2048, 3), hardSplit(2048, 3), depthOnly(2048, 3, Filter::PCF3x3)
+};
+
 // A clear-only layer is valid. An allocation failure also gives zero draws, but records no layers.
 inline bool matchesCascades(const Case& test, const lug::Graphics::Render::DirectionalShadowCascades& cascades,
                             const lug::Graphics::RenderStats::Frame& frame) {
     const uint32_t count = test.resolution ? test.cascadeCount : 0;
     const auto& maps = frame.shadowMaps;
-    if (frame.guiDrawCalls || frame.shadowFilterMask || test.sampling ||
+    const uint32_t bands = count && test.sampling && test.blendEnabled ? count - 1 : 0;
+    if (frame.guiDrawCalls || frame.shadowFilterMask != test.filterMask() || maps.blendBands != bands ||
         cascades.error != lug::Graphics::Render::DirectionalShadowCascades::Error::None ||
         count > maps.layers.size() || cascades.layout.count != count || frame.shadowLayers != count ||
         (maps.allocatedBytes != 0) != (test.resolution != 0)) {

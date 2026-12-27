@@ -78,6 +78,79 @@ TEST(ShadowBenchmark, CascadeMatrixHasOneReferenceAndTwelveDepthOnlyCases) {
     }
 }
 
+TEST(ShadowBenchmark, SamplingCoversFiveMatchedConfigurationsWithoutDuplicateBaselines) {
+    unsigned total = 0, disabled = 0;
+    for (const auto& test : ShadowBenchmark::samplingCases) {
+        ++total;
+        const auto settings = test.settings(30.f);
+        if (!test.resolution) {
+            ++disabled;
+            EXPECT_STREQ(test.name(), "Disabled");
+            EXPECT_FALSE(settings.enabled);
+            EXPECT_FALSE(settings.samplingEnabled);
+            continue;
+        }
+        EXPECT_TRUE(settings.enabled);
+        EXPECT_TRUE(settings.stabilize);
+        EXPECT_EQ(settings.filter, ShadowBenchmark::Filter::PCF3x3);
+        EXPECT_EQ(settings.samplingEnabled, test.sampling);
+        EXPECT_EQ(settings.blendEnabled, test.blendEnabled);
+        EXPECT_FLOAT_EQ(settings.transitionFraction, 0.1f);
+        EXPECT_FLOAT_EQ(settings.splitLambda, 0.5f);
+        EXPECT_FLOAT_EQ(settings.depthBias, 0.25f);
+        EXPECT_FLOAT_EQ(settings.slopeBias, 1.f);
+        EXPECT_FLOAT_EQ(test.settings(100.f).maxDistance, 100.f);
+    }
+    EXPECT_EQ(total, 15u);
+    EXPECT_EQ(disabled, 1u);
+    struct Target { uint32_t size, count; };
+    for (auto target : {Target{2048, 1}, Target{1024, 3}, Target{1024, 4}, Target{1536, 3}, Target{2048, 3}}) {
+        unsigned depth = 0, hard = 0, blended = 0;
+        for (const auto& test : ShadowBenchmark::samplingCases) {
+            if (test.resolution != target.size || test.cascadeCount != target.count) {
+                continue;
+            }
+            if (!test.sampling) {
+                EXPECT_STREQ(test.name(), "DepthOnly");
+                ++depth;
+            } else if (test.blendEnabled) {
+                EXPECT_STREQ(test.name(), "Blended");
+                ++blended;
+            } else {
+                EXPECT_STREQ(test.name(), "HardSplit");
+                ++hard;
+            }
+        }
+        EXPECT_EQ(depth, 1u);
+        EXPECT_EQ(hard, 1u);
+        EXPECT_EQ(blended, target.count > 1 ? 1u : 0u);
+    }
+}
+
+TEST(ShadowBenchmark, RejectsUnexpectedSamplingOrBlendBandsEvenWithTheRightDrawCount) {
+    const auto hard = ShadowBenchmark::hardSplit(2048, 3);
+    const auto blended = ShadowBenchmark::blended(2048, 3);
+    lug::Graphics::Render::DirectionalShadowCascades cascades;
+    RenderStats::Frame frame;
+    cascades.layout.count = 3;
+    frame.shadowLayers = frame.shadowMaps.emptyLayers = 3;
+    frame.shadowMaps.allocatedBytes = 1u << 26;
+    for (unsigned i = 0; i < 3; ++i) {
+        cascades.layers[i].mapResolution = 2048;
+    }
+    EXPECT_FALSE(ShadowBenchmark::matchesCascades(hard, cascades, frame));
+    frame.shadowFilterMask = 1; // Fallback to unfiltered comparisons.
+    EXPECT_FALSE(ShadowBenchmark::matchesCascades(hard, cascades, frame));
+    frame.shadowFilterMask = 4;
+    EXPECT_TRUE(ShadowBenchmark::matchesCascades(hard, cascades, frame));
+    EXPECT_FALSE(ShadowBenchmark::matchesCascades(blended, cascades, frame));
+    frame.shadowMaps.blendBands = 2;
+    EXPECT_TRUE(ShadowBenchmark::matchesCascades(blended, cascades, frame));
+    EXPECT_FALSE(ShadowBenchmark::matchesCascades(hard, cascades, frame));
+    ++frame.guiDrawCalls;
+    EXPECT_FALSE(ShadowBenchmark::matchesCascades(blended, cascades, frame));
+}
+
 TEST(ShadowBenchmark, DistinguishesEmptyDepthLayersFromMissingTargets) {
     lug::Graphics::Render::DirectionalShadowCascades cascades;
     RenderStats::Frame frame;

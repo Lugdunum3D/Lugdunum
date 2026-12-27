@@ -772,6 +772,18 @@ TEST_F(DirectionalShadows, SharesOffScreenCastersAcrossTheBandAndReusesEachList)
     const auto* second = b.casters.primitiveIndices.data();
     ASSERT_NE(first, second);
 
+    // Disabling the second lookup retains the off-camera caster in both maps.
+    const auto projection = b.projection;
+    settings.samplingEnabled = true;
+    settings.blendEnabled = false;
+    sun->setDirectionalShadowSettings(settings);
+    ASSERT_TRUE(snapshot.getShadowLight()->shadows.blendEnabled);
+    prepare();
+    ASSERT_FALSE(snapshot.getShadowLight()->shadows.blendEnabled);
+    EXPECT_EQ(b.projection, projection);
+    EXPECT_LT(b.splitNear, a.splitFar);
+    EXPECT_EQ(b.casters.primitiveIndices, (std::vector<std::size_t>{1, 2, 3, 4}));
+
     settings.transitionFraction = 0.f;
     settings.biasEnabled = false;
     sun->setDirectionalShadowSettings(settings);

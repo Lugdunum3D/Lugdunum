@@ -357,14 +357,18 @@ bool Forward::render(
 
             // Only the batch owning the sun can sample the array. Depth-only views return -1.
             const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(
-                frameData.transferCmdBuffer, cascades, sun, filter, _renderView.getShadowDebugMode());
+            const auto shadowData = BufferPool::makeShadowData(
+                cascades, sun, filter, _renderView.getShadowDebugMode(), shadowLight && shadowLight->shadows.blendEnabled);
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, shadowData);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;
             }
-            if (sun >= 0) {
-                stats.shadowFilterMask |= 1u << static_cast<uint32_t>(filter);
+            if (shadowData.lightIndex >= 0) {
+                stats.shadowFilterMask |= 1u << shadowData.filterMode;
+                for (uint32_t layer = 0; layer + 1 < shadowData.cascadeCount; ++layer) {
+                    stats.shadowMaps.blendBands += shadowData.blendStart[layer] < shadowData.splitFar[layer];
+                }
             }
             frameData.shadowBuffers.push_back(shadowBuffer);
 

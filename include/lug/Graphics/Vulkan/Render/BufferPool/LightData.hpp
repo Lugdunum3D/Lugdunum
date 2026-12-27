@@ -43,7 +43,8 @@ static_assert(offsetof(ShadowData, lightViewProjection) == 0 && sizeof(Math::Mat
 LUG_GRAPHICS_API ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
                                           int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
                                           ::lug::Graphics::Render::ShadowDebugMode debugMode =
-                                              ::lug::Graphics::Render::ShadowDebugMode::Normal);
+                                              ::lug::Graphics::Render::ShadowDebugMode::Normal,
+                                          bool blendEnabled = true);
 
 } // BufferPool
 } // Render

@@ -90,6 +90,10 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             options.shadows = Shadows::Cascades;
             options.quick = arg == "--benchmark-shadow-cascades-quick";
             hasProfile = true;
+        } else if (!hasProfile && (arg == "--benchmark-shadow-sampling" || arg == "--benchmark-shadow-sampling-quick")) {
+            options.shadows = Shadows::Sampling;
+            options.quick = arg == "--benchmark-shadow-sampling-quick";
+            hasProfile = true;
         } else if (!hasProfile && (arg == "--benchmark-inspector" || arg == "--benchmark-inspector-quick")) {
             if (++i == argc) {
                 return false;
@@ -145,7 +149,11 @@ void SampleBenchmark::addShadowCases(Scenario scenario, lug::Graphics::Render::L
         };
         add(scenario);
     };
-    if (isCascades()) {
+    if (isSampling()) {
+        for (auto test : ShadowBenchmark::samplingCases) {
+            addCase(test);
+        }
+    } else if (isCascades()) {
         for (auto test : ShadowBenchmark::cascadeCases) {
             addCase(test);
         }
@@ -196,7 +204,12 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
     }
-    const auto suffix = isCascades() ? "-shadow-cascades" : isFiltering() ? "-shadow-filtering" :
+    if (isSampling() && !renderer.usesShadowComparison()) {
+        LUG_LOG.error("Benchmark: shadow sampling requires hardware PCF 3x3");
+        return false;
+    }
+    const auto suffix = isSampling() ? "-shadow-sampling" : isCascades() ? "-shadow-cascades" :
+                        isFiltering() ? "-shadow-filtering" :
                         isShadows() ? "-shadows" : isInspector() ? "-inspector" : "";
     const auto name = std::string(sample) + suffix;
     const auto path = outputPath(name.c_str(), _options.culling);
@@ -221,6 +234,9 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
     if (isShadows()) {
         if (isCascades()) {
             _csv << ",cascade_count,empty_layers,shadow_memory_bytes,split_lambda,transition_fraction";
+            if (isSampling()) {
+                _csv << ",blend_bands";
+            }
             for (unsigned i = 1; i <= lug::Graphics::Render::MaxShadowCascades; ++i) {
                 _csv << ",layer_" << i << "_casters,layer_" << i << "_draw_calls";
             }
@@ -328,7 +344,11 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
         _discardFirst = false;
         return true;
     }
-    if (_warmupFrames < 5 || _warmupMs < (_options.quick ? 250.0 : 3000.0)) {
+    // The first few seconds after launch can bias the unshadowed reference.
+    // Only the first quick sampling case needs this extra warm-up.
+    const bool prime = isSampling() && _options.quick && _index == 0;
+    const double warmupMs = prime ? 5000.0 : (_options.quick ? 250.0 : 3000.0);
+    if (_warmupFrames < 5 || _warmupMs < warmupMs) {
         ++_warmupFrames;
         _warmupMs += elapsedMs;
         return true;
@@ -338,16 +358,18 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
         const auto& test = _scenarios[_index].shadow;
         const auto resolution = test.resolution;
         const auto& frame = stats.frame;
-        if (isFiltering() && frame.shadowFilterMask != test.filterMask()) {
+        if ((isFiltering() || isSampling()) && frame.shadowFilterMask != test.filterMask()) {
             LUG_LOG.error("Benchmark: expected shadow filter {}, renderer submitted {}",
                           ShadowBenchmark::filterName(test.filterMask()), ShadowBenchmark::filterName(frame.shadowFilterMask));
             return false;
         }
         const auto& view = *window->getRenderViews().front();
         if (isCascades()) {
-            if (!ShadowBenchmark::matchesCascades(test, view.getShadowCascades(), frame)) {
-                LUG_LOG.error("Benchmark: inconsistent cascade data for frame {} ({} layers, {} draws, {} bytes)",
-                              frame.frameNumber, frame.shadowLayers, frame.shadowDrawCalls, frame.shadowMaps.allocatedBytes);
+            if (view.getShadowDebugMode() != lug::Graphics::Render::ShadowDebugMode::Normal ||
+                !ShadowBenchmark::matchesCascades(test, view.getShadowCascades(), frame)) {
+                LUG_LOG.error("Benchmark: inconsistent cascade data for frame {} ({} layers, {} draws, {} bytes, {} bands)",
+                              frame.frameNumber, frame.shadowLayers, frame.shadowDrawCalls,
+                              frame.shadowMaps.allocatedBytes, frame.shadowMaps.blendBands);
                 return false;
             }
         } else if (frame.guiDrawCalls || view.getShadowCascade().mapResolution != resolution ||
@@ -475,6 +497,9 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
             const auto settings = scenario.shadow.settings(last.splitFar);
             _csv << ',' << frame.shadowLayers << ',' << frame.shadowMaps.emptyLayers << ',' << frame.shadowMaps.allocatedBytes
                  << ',' << settings.splitLambda << ',' << settings.transitionFraction;
+            if (isSampling()) {
+                _csv << ',' << frame.shadowMaps.blendBands;
+            }
             for (uint32_t i = 0; i < frame.shadowMaps.layers.size(); ++i) {
                 if (i < count) {
                     const auto& layer = frame.shadowMaps.layers[i];

@@ -41,6 +41,7 @@ struct DirectionalShadowSettings {
     ShadowFilter filter{ShadowFilter::Hard};
     float splitLambda{0.5f}; // Perspective splits: 0 = uniform, 1 = logarithmic.
     float transitionFraction{0.1f}; // Fraction of each outgoing interval shared with the next map.
+    bool blendEnabled{true}; // Disable interpolation without changing map coverage or caster selection.
 };
 
 /**

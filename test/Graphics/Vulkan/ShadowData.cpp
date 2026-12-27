@@ -154,6 +154,28 @@ TEST(ShadowUniform, KeepsLogicalSplitsWhenTheFittedSlicesOverlap) {
     EXPECT_EQ(hard.blendStart, hard.splitFar);
 }
 
+TEST(ShadowUniform, HardSplitsKeepTheFittedOverlapAndOnlyDisableInterpolation) {
+    for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
+        const auto cascades = fitCascades(count);
+        const auto blended = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
+        const auto hard = makeShadowData(cascades, 0, ShadowFilter::PCF3x3, Render::ShadowDebugMode::Normal, false);
+        ASSERT_EQ(hard.cascadeCount, count);
+        EXPECT_EQ(hard.filterMode, 2u);
+        EXPECT_EQ(hard.lightViewProjection, blended.lightViewProjection);
+        EXPECT_EQ(hard.depthBias, blended.depthBias);
+        EXPECT_EQ(hard.splitFar, blended.splitFar);
+        EXPECT_EQ(hard.blendStart, hard.splitFar);
+        for (int i = 0; i + 1 < count; ++i) {
+            const float middle = (blended.blendStart[i] + blended.splitFar[i]) * 0.5f;
+            EXPECT_LT(cascades.layers[i + 1].splitNear, middle);
+            EXPECT_NEAR(nextCascadeWeight(blended, middle), 0.5f, 1e-5f);
+            EXPECT_FLOAT_EQ(nextCascadeWeight(hard, middle), 0.f);
+            EXPECT_EQ(cascadeAtDepth(hard, middle), i);
+            EXPECT_EQ(cascadeAtDepth(hard, hard.splitFar[i]), i + 1);
+        }
+    }
+}
+
 TEST(ShadowUniform, DebugOnlyAffectsTheBatchThatSamplesTheSun) {
     using Mode = Render::ShadowDebugMode;
     const auto cascades = fitCascades(3);

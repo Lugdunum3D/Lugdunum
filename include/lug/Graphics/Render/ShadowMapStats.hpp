@@ -18,6 +18,7 @@ struct ShadowMapStats {
 
     std::array<Layer, MaxShadowCascades> layers{};
     uint32_t emptyLayers{0}; // Cleared without a draw, counted separately for each view.
+    uint32_t blendBands{0}; // Nonempty transition bands submitted for lighting, summed across views.
     uint64_t allocatedBytes{0}; // Depth image allocations for all swapchain slots, including alignment.
 };
 
