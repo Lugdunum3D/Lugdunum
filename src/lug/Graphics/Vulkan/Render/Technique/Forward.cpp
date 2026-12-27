@@ -201,7 +201,8 @@ bool Forward::render(
     const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
     if (_shadowMapPass) {
         uint32_t drawCalls = 0;
-        if (!_shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascades, drawCalls)) {
+        if (!_shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascades,
+                                    drawCalls, &stats.shadowMaps)) {
             return false;
         }
         stats.shadowLayers += layerCount;

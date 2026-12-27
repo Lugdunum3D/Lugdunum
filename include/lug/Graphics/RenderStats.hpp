@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <lug/Graphics/Render/ShadowMapStats.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -52,6 +53,7 @@ struct RenderStats {
         uint32_t guiDrawCalls{0};
         uint64_t triangles{0}; // Scene triangles submitted, including instances.
 
+        Render::ShadowMapStats shadowMaps;
         Gpu gpu;
         Culling culling;
         uint32_t descriptorCacheHits{0};

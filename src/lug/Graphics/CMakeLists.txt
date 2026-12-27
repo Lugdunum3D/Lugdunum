@@ -193,6 +193,7 @@ set(INC
     ${INCROOT}/Render/Mesh.inl
     ${INCROOT}/Render/RenderScene.hpp
     ${INCROOT}/Render/ShadowCascade.hpp
+    ${INCROOT}/Render/ShadowMapStats.hpp
     ${INCROOT}/Render/SkyBox.hpp
     ${INCROOT}/Render/SkyBox.inl
     ${INCROOT}/Render/Target.hpp

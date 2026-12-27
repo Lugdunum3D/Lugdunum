@@ -24,7 +24,7 @@ class Renderer;
 
 class SampleBenchmark {
 public:
-    enum class Shadows { None, Resolution, Filtering };
+    enum class Shadows { None, Resolution, Filtering, Cascades };
 
     struct Options {
         bool quick{false};
@@ -54,6 +54,7 @@ public:
     void addInspectorCases(Scenario scenario);
     bool isShadows() const { return _options.shadows != Shadows::None; }
     bool isFiltering() const { return _options.shadows == Shadows::Filtering; }
+    bool isCascades() const { return _options.shadows == Shadows::Cascades; }
     void addShadowCases(Scenario scenario, lug::Graphics::Render::Light& sun, float maxDistance);
     bool start(lug::Graphics::Vulkan::Renderer& renderer, const char* sample);
     // Returns false when the application should stop, including on an export error.

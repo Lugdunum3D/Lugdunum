@@ -35,7 +35,7 @@ bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options)) {
-            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
@@ -68,7 +68,7 @@ bool Application::init(int argc, char* argv[]) {
 
     if (_benchmark) {
         if (_benchmark->isShadows()) {
-            // The camera backs up to 88.4 units for the largest grid. Cover all three with one split.
+            // The camera backs up to 88.4 units for the largest grid. Use the same shadow distance for all three grids.
             for (std::size_t preset = 0; preset < gridSizes.size(); ++preset) {
                 if (gridSizes[preset] >= 10) {
                     _benchmark->addShadowCases({"helmets", true, [this, preset]() {

@@ -248,7 +248,8 @@ bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint
 
 bool ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t frameIndex,
                            const ::lug::Graphics::Render::RenderScene& scene,
-                           const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, uint32_t& drawCalls) const {
+                           const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, uint32_t& drawCalls,
+                           ::lug::Graphics::Render::ShadowMapStats* stats) const {
     drawCalls = 0;
     const auto count = cascades.layout.count;
     if (frameIndex >= _frames.size() || !count || count != _frames[frameIndex].layers.size()) {
@@ -268,7 +269,16 @@ bool ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t frameInd
 
     // Even empty layers need their clear and layout transition.
     for (uint32_t i = 0; i < count; ++i) {
-        drawCalls += recordLayer(commands, frame.layers[i].framebuffer, scene, cascades.layers[i]);
+        const auto draws = recordLayer(commands, frame.layers[i].framebuffer, scene, cascades.layers[i]);
+        drawCalls += draws;
+        if (stats) {
+            stats->layers[i].drawCalls += draws;
+            stats->layers[i].selectedCasters += static_cast<uint32_t>(cascades.layers[i].casters.primitiveIndices.size());
+            stats->emptyLayers += draws == 0;
+        }
+    }
+    if (stats) {
+        stats->allocatedBytes += _memory.getSize();
     }
 
     // A shadow texel can be sampled from any screen pixel. Do not restrict the dependency by region.

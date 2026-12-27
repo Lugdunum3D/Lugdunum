@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <lug/Graphics/Export.hpp>
+#include <lug/Graphics/Render/ShadowMapStats.hpp>
 #include <lug/Graphics/Render/Visibility.hpp>
 #include <lug/Math/Geometry/BoundingBox.hpp>
 #include <lug/Math/Geometry/Frustum.hpp>
@@ -13,8 +14,6 @@ namespace Render {
 
 class RenderScene;
 struct DirectionalShadowSettings;
-
-constexpr uint8_t MaxShadowCascades = 4;
 
 /// Logical intervals in linear camera depth. The last interval includes its far plane.
 struct LUG_GRAPHICS_API ShadowCascadeLayout {

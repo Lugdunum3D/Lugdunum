@@ -18,6 +18,7 @@ namespace Render {
 struct DirectionalShadowCascades;
 class RenderScene;
 struct ShadowCascade;
+struct ShadowMapStats;
 } // Render
 
 namespace Vulkan {
@@ -38,9 +39,11 @@ public:
                                                   std::size_t frameCount, uint32_t layerCount = 1);
 
     /// Record all layers before sampling. An empty map is a successful pass with zero draws.
+    /// If supplied, accumulate per-layer statistics into the current frame.
     bool record(const API::CommandBuffer& commands, uint32_t frameIndex,
                 const ::lug::Graphics::Render::RenderScene& scene,
-                const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, uint32_t& drawCalls) const;
+                const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, uint32_t& drawCalls,
+                ::lug::Graphics::Render::ShadowMapStats* stats = nullptr) const;
 
     VkDescriptorImageInfo getRawDepth(uint32_t frameIndex) const;
     VkDescriptorImageInfo getLightingDepth(uint32_t frameIndex, bool pcf) const;
