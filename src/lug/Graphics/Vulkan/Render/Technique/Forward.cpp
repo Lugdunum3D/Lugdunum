@@ -345,7 +345,6 @@ bool Forward::render(
         }
         frameData.shadowBuffers.clear();
 
-        const auto& cascade = _renderView.getShadowCascade();
         const auto& lights = renderQueue.getLights();
         constexpr auto batchSize = BufferPool::LightsPerBatch;
         for (size_t i = 0; i < lights.size(); i += batchSize) {
@@ -358,13 +357,14 @@ bool Forward::render(
                 return false;
             }
 
-            const auto sun = singleMap ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun, filter);
+            // Upload the full view only for the batch owning the sun, even before multi-layer sampling.
+            const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascades, sun, filter);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;
             }
-            if (sun >= 0) {
+            if (singleMap && sun >= 0) {
                 stats.shadowFilterMask |= 1u << static_cast<uint32_t>(filter);
             }
             frameData.shadowBuffers.push_back(shadowBuffer);

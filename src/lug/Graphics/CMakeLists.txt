@@ -312,6 +312,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/BufferPool/Chunk.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/Chunk.inl
     ${INCROOT}/Vulkan/Render/BufferPool/Light.hpp
+    ${INCROOT}/Vulkan/Render/BufferPool/LightData.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/Material.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.inl

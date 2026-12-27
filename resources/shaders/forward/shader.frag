@@ -61,12 +61,14 @@ layout(std140, set = 1, binding = 0) uniform lightDataBlock {
 };
 
 layout(std140, set = 1, binding = 1) uniform shadowBlock {
-    mat4 lightViewProjection;
+    mat4 lightViewProjection[4];
+    vec4 splitFar;
+    vec4 blendStart;
+    vec4 depthBias;
     int lightIndex;
-    float splitNear;
-    float splitFar;
-    float depthBias;
+    uint cascadeCount;
     uint filterMode;
+    float splitNear;
 } shadow;
 
 #if SHADOW_COMPARISON
@@ -226,11 +228,11 @@ float sunPcf3x3(vec2 uv, float reference) {
 float sunVisibility(vec3 position) {
     // The stabilized map can extend beyond the camera slice used to collect casters.
     const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
-    if (cameraDepth < shadow.splitNear || cameraDepth > shadow.splitFar) {
+    if (cameraDepth < shadow.splitNear || cameraDepth > shadow.splitFar.x) {
         return 1.0;
     }
 
-    const vec4 clip = shadow.lightViewProjection * vec4(position, 1.0);
+    const vec4 clip = shadow.lightViewProjection[0] * vec4(position, 1.0);
     const vec3 ndc = clip.xyz / clip.w;
     // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
     const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
@@ -239,7 +241,7 @@ float sunVisibility(vec3 position) {
         return 1.0;
     }
 
-    const float reference = ndc.z - shadow.depthBias;
+    const float reference = ndc.z - shadow.depthBias.x;
 #if SHADOW_COMPARISON
     // Match ShadowFilter in Render/Light.hpp. PCF2x2 uses a single linear comparison.
     const uint hard = 0u;
@@ -499,7 +501,7 @@ void main() {
                     const float intensity = max(0.0, pow(theta, lights[i].falloffExponent));
                     Lo += lightFinalColor * intensity;
                 }
-            } else if (i == shadow.lightIndex) {
+            } else if (i == shadow.lightIndex && shadow.cascadeCount == 1u) {
                 Lo += lightFinalColor * sunVisibility(inPositionWorldSpace);
             } else {
                 Lo += lightFinalColor;
