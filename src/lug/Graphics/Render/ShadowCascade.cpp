@@ -36,6 +36,53 @@ float sliceRadius(const std::array<Math::Vec3f, 8>& corners, const Math::Vec3f& 
 
 } // namespace
 
+ShadowCascadeLayout ShadowCascadeLayout::compute(float cameraNear, float cameraFar,
+                                                 const DirectionalShadowSettings& settings, bool orthographic) {
+    const auto count = settings.cascadeCount;
+    const float lambda = settings.splitLambda;
+    const float blend = settings.transitionFraction;
+    if (!count || count > MaxShadowCascades || !std::isfinite(cameraFar) || !std::isfinite(settings.maxDistance) ||
+        !(lambda >= 0.f && lambda <= 1.f && blend >= 0.f && blend <= 1.f)) {
+        return {};
+    }
+    const float farDepth = (std::min)(cameraFar, settings.maxDistance);
+    if (!(cameraNear >= 0.f && cameraNear < farDepth) || (!orthographic && cameraNear == 0.f)) {
+        return {};
+    }
+
+    ShadowCascadeLayout layout;
+    layout.count = count;
+    const double n = cameraNear;
+    const double f = farDepth;
+    float start = cameraNear;
+    for (uint8_t i = 0; i < count; ++i) {
+        auto& interval = layout.intervals[i];
+        interval.nearDepth = start;
+        if (i + 1 == count) {
+            // Keep the exact endpoint, including the original single-map case.
+            interval.farDepth = interval.blendStart = farDepth;
+            break;
+        }
+
+        const double t = static_cast<double>(i + 1) / count;
+        const double uniform = n + (f - n) * t;
+        double split = uniform;
+        if (!orthographic && lambda > 0.f) {
+            const double logarithmic = n * std::pow(f / n, t);
+            split = (1.0 - lambda) * uniform + lambda * logarithmic;
+        }
+        // Check the actual float boundaries consumed by the projection and shader.
+        const float end = static_cast<float>(split);
+        if (!(start < end && end < farDepth)) {
+            return {};
+        }
+        interval.farDepth = end;
+        interval.blendStart = static_cast<float>((1.0 - blend) * end + static_cast<double>(blend) * start);
+        start = end;
+    }
+    return layout;
+}
+
 ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math::Mat4x4f& cameraProjection,
                                  float splitNear, float splitFar, const Math::Vec3f& lightDirection,
                                  uint32_t resolution, bool stabilize) {

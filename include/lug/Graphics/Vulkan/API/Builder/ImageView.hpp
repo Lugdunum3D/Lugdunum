@@ -31,6 +31,7 @@ public:
     void setFormat(VkFormat format);
     void setViewType(VkImageViewType viewType);
     void setAspectFlags(VkImageAspectFlags aspectFlags);
+    void setBaseArrayLayer(uint32_t baseArrayLayer);
     void setLayerCount(uint32_t layerCount);
     void setLevelCount(uint32_t levelCount);
 
@@ -45,6 +46,7 @@ private:
     VkFormat _format{VK_FORMAT_UNDEFINED};
     VkImageViewType _viewType{VK_IMAGE_VIEW_TYPE_2D};
     VkImageAspectFlags _aspectFlags{VK_IMAGE_ASPECT_COLOR_BIT};
+    uint32_t _baseArrayLayer{0};
     uint32_t _layerCount{1};
     uint32_t _levelCount{1};
 };

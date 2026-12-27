@@ -100,8 +100,8 @@ bool Forward::initShadowFallback(const API::CommandBuffer& commands) {
     return true;
 }
 
-bool Forward::updateShadowMap(uint32_t resolution) {
-    if (resolution == _requestedShadowResolution) {
+bool Forward::updateShadowMap(ShadowMapConfig requested) {
+    if (requested.resolution == _requestedShadowMap.resolution && requested.layerCount == _requestedShadowMap.layerCount) {
         return true;
     }
 
@@ -127,9 +127,9 @@ bool Forward::updateShadowMap(uint32_t resolution) {
     }
 
     // Keep rendering without shadows on failure. Retry when the setting changes.
-    _requestedShadowResolution = resolution;
-    if (resolution) {
-        _shadowMapPass = ShadowMapPass::create(_renderer, resolution, _framesData.size());
+    _requestedShadowMap = requested;
+    if (requested.layerCount) {
+        _shadowMapPass = ShadowMapPass::create(_renderer, requested.resolution, _framesData.size(), requested.layerCount);
     }
     return true;
 }
@@ -141,7 +141,9 @@ bool Forward::render(
     const API::Semaphore& drawCompleteSemaphore,
     uint32_t currentImageIndex
 ) {
-    if (!updateShadowMap(_renderView.getShadowCascade().mapResolution)) {
+    const auto& cascades = _renderView.getShadowCascades();
+    const auto layerCount = cascades.layout.count;
+    if (!updateShadowMap({layerCount ? cascades.layers.front().mapResolution : 0u, layerCount})) {
         return false;
     }
 
@@ -193,16 +195,24 @@ bool Forward::render(
         return false;
     }
 
-    const auto& cascade = _renderView.getShadowCascade();
     _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
     using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
     const auto* shadowLight = scene.getShadowLight();
     const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
+    if (_shadowMapPass) {
+        uint32_t drawCalls = 0;
+        if (!_shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascades,
+                                    drawCalls, &stats.shadowMaps)) {
+            return false;
+        }
+        stats.shadowLayers += layerCount;
+        stats.shadowDrawCalls += drawCalls;
+        _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
+    }
+
     VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
-        stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascade);
         sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
-        _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
     } else {
         if (!static_cast<VkSampler>(_fallbackSampler) && !initShadowFallback(frameData.renderCmdBuffer)) {
             LUG_LOG.error("Forward::render: Can't create neutral shadow texture");
@@ -345,14 +355,20 @@ bool Forward::render(
                 return false;
             }
 
+            // Only the batch owning the sun can sample the array. Depth-only views return -1.
             const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun, filter);
+            const auto shadowData = BufferPool::makeShadowData(
+                cascades, sun, filter, _renderView.getShadowDebugMode(), shadowLight && shadowLight->shadows.blendEnabled);
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, shadowData);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;
             }
-            if (sun >= 0) {
-                stats.shadowFilterMask |= 1u << static_cast<uint32_t>(filter);
+            if (shadowData.lightIndex >= 0) {
+                stats.shadowFilterMask |= 1u << shadowData.filterMode;
+                for (uint32_t layer = 0; layer + 1 < shadowData.cascadeCount; ++layer) {
+                    stats.shadowMaps.blendBands += shadowData.blendStart[layer] < shadowData.splitFar[layer];
+                }
             }
             frameData.shadowBuffers.push_back(shadowBuffer);
 
@@ -916,7 +932,7 @@ void Forward::destroy() {
     _framesData.clear();
     _gpuProfiler.destroy();
     _shadowMapPass.reset();
-    _requestedShadowResolution = 0;
+    _requestedShadowMap = {};
     _fallbackSampler.destroy();
     _shadowFallback.imageView.destroy();
     _shadowFallback.image.destroy();

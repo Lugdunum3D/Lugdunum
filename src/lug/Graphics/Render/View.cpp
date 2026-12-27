@@ -22,36 +22,61 @@ Math::Geometry::Frustumf View::getCullingFrustum() const {
     return Math::Geometry::Frustumf::fromViewProjection(_camera->getProjectionMatrix() * _camera->getViewMatrix());
 }
 
+const ShadowCascade& View::getShadowCascade() const {
+    static const ShadowCascade empty;
+    return _shadowCascades.layout.count > 1 ? empty : _shadowCascades.layers[0];
+}
+
 void View::updateShadowCascade(const RenderScene& scene) {
     // Follow the live camera even when its visibility query is frozen or disabled.
-    if (_camera && _camera->getParent()) {
-        if (const auto* light = scene.getShadowLight()) {
-            const auto& settings = light->shadows;
-            const float farPlane = _camera->getZFar();
-            if (settings.cascadeCount != 1 || settings.resolution == 0 ||
-                !std::isfinite(settings.maxDistance) || !std::isfinite(farPlane)) {
-                _shadowCascade = {};
-                return;
-            }
-            auto cascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
-                                              _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
-                                              light->data.direction, settings.resolution, settings.stabilize);
-            // Reuse the per-view index buffer across frames.
-            cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
-            cascade.selectCasters(scene);
-            if (cascade.isValid() && settings.biasEnabled) {
-                if (std::isfinite(settings.depthBias) && settings.depthBias > 0.f) {
-                    cascade.depthBiasTexels = settings.depthBias;
-                }
-                if (std::isfinite(settings.slopeBias) && settings.slopeBias > 0.f) {
-                    cascade.slopeBias = settings.slopeBias;
-                }
-            }
-            _shadowCascade = std::move(cascade);
+    const auto* light = scene.getShadowLight();
+    using Error = DirectionalShadowCascades::Error;
+    if (!_camera || !_camera->getParent() || !light) {
+        if (_shadowCascades.layout.count || _shadowCascades.error != Error::None) {
+            _shadowCascades = {};
+        }
+        return;
+    }
+
+    const auto& settings = light->shadows;
+    const auto& projection = _camera->getProjectionMatrix();
+    // In both engine projections the last row determines whether clip W depends on depth.
+    const bool orthographic = projection(3, 2) == 0.f;
+    const auto layout = ShadowCascadeLayout::compute(_camera->getZNear(), _camera->getZFar(), settings, orthographic);
+    if (!layout.count || !settings.resolution) {
+        _shadowCascades = {};
+        _shadowCascades.error = !layout.count ? Error::InvalidLayout : Error::InvalidProjection;
+        return;
+    }
+
+    const auto& world = _camera->getParent()->getTransform();
+    for (uint8_t i = 0; i < layout.count; ++i) {
+        auto cascade = ShadowCascade::fit(world, projection, layout.coverageNear(i), layout.intervals[i].farDepth,
+                                         light->data.direction, settings.resolution, settings.stabilize);
+        auto& layer = _shadowCascades.layers[i];
+        // Reuse each list independently. Off-screen casters may affect more than one map.
+        cascade.casters.primitiveIndices.swap(layer.casters.primitiveIndices);
+        cascade.selectCasters(scene);
+        if (!cascade.isValid()) {
+            _shadowCascades = {};
+            _shadowCascades.error = Error::InvalidProjection;
             return;
         }
+        if (settings.biasEnabled) {
+            if (std::isfinite(settings.depthBias) && settings.depthBias > 0.f) {
+                cascade.depthBiasTexels = settings.depthBias;
+            }
+            if (std::isfinite(settings.slopeBias) && settings.slopeBias > 0.f) {
+                cascade.slopeBias = settings.slopeBias;
+            }
+        }
+        layer = std::move(cascade);
     }
-    _shadowCascade = {};
+    for (uint8_t i = layout.count; i < _shadowCascades.layout.count; ++i) {
+        _shadowCascades.layers[i] = {};
+    }
+    _shadowCascades.layout = layout;
+    _shadowCascades.error = Error::None;
 }
 
 void View::setFrustumFrozen(bool frozen) {

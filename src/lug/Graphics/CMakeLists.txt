@@ -193,6 +193,7 @@ set(INC
     ${INCROOT}/Render/Mesh.inl
     ${INCROOT}/Render/RenderScene.hpp
     ${INCROOT}/Render/ShadowCascade.hpp
+    ${INCROOT}/Render/ShadowMapStats.hpp
     ${INCROOT}/Render/SkyBox.hpp
     ${INCROOT}/Render/SkyBox.inl
     ${INCROOT}/Render/Target.hpp
@@ -311,6 +312,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/BufferPool/Chunk.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/Chunk.inl
     ${INCROOT}/Vulkan/Render/BufferPool/Light.hpp
+    ${INCROOT}/Vulkan/Render/BufferPool/LightData.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/Material.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.inl

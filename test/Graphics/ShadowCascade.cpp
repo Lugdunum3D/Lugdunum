@@ -284,6 +284,18 @@ public:
     bool endFrame() override { return true; }
 };
 
+TEST(ShadowDebug, IndependentOfOtherViewsAndSnapshotUpdates) {
+    using Mode = Render::ShadowDebugMode;
+    ShadowView left;
+    ShadowView right;
+    EXPECT_EQ(left.getShadowDebugMode(), Mode::Normal);
+    left.setShadowDebugMode(Mode::Cascades);
+    right.setShadowDebugMode(Mode::Transitions);
+    left.updateShadowCascade(Render::RenderScene{});
+    EXPECT_EQ(left.getShadowDebugMode(), Mode::Cascades);
+    EXPECT_EQ(right.getShadowDebugMode(), Mode::Transitions);
+}
+
 class DirectionalShadows : public testing::Test {
 protected:
     Graphics graphics{"DirectionalShadows", {0, 1, 0}};
@@ -330,6 +342,8 @@ TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     EXPECT_EQ(defaults.resolution, 2048u);
     EXPECT_EQ(defaults.filter, Render::ShadowFilter::Hard);
     EXPECT_EQ(defaults.cascadeCount, 1u);
+    EXPECT_FLOAT_EQ(defaults.splitLambda, 0.5f);
+    EXPECT_FLOAT_EQ(defaults.transitionFraction, 0.1f);
     EXPECT_TRUE(defaults.stabilize);
     EXPECT_FLOAT_EQ(defaults.maxDistance, 30.f);
     snapshot.extract(*scene);
@@ -648,15 +662,229 @@ TEST_F(DirectionalShadows, ClampsToTheCameraAndRejectsUnsupportedSettings) {
         EXPECT_FALSE(view.getShadowCascade().isValid());
     }
     settings.maxDistance = 10.f;
-    settings.cascadeCount = 2;
+    settings.cascadeCount = Render::MaxShadowCascades + 1;
     sun->setDirectionalShadowSettings(settings);
     prepare();
+    EXPECT_EQ(view.getShadowCascades().layout.count, 0u);
     EXPECT_FALSE(view.getShadowCascade().isValid());
     settings.cascadeCount = 1;
     settings.resolution = 0;
     sun->setDirectionalShadowSettings(settings);
     prepare();
     EXPECT_FALSE(view.getShadowCascade().isValid());
+}
+
+TEST_F(DirectionalShadows, SingleLayerMatchesTheOriginalFitAndCasterSelection) {
+    TestMesh parts{Geometry::BoundingBoxf{{-1, 50, -6}, {1, 52, -4}}, Geometry::BoundingBoxf{}};
+    scene->getRoot().attachMeshInstance(&parts);
+    for (bool stable : {true, false}) {
+        settings.stabilize = stable;
+        sun->setDirectionalShadowSettings(settings);
+        prepare();
+        const auto& result = view.getShadowCascades();
+        ASSERT_EQ(result.layout.count, 1u);
+        const auto& actual = result.layers[0];
+        EXPECT_EQ(&actual, &view.getShadowCascade());
+        const auto camera = view.getCamera();
+        auto reference = ShadowCascade::fit(camera->getParent()->getTransform(), camera->getProjectionMatrix(),
+                                            0.05f, 30.f, {0, -1, 0}, settings.resolution, stable);
+        reference.selectCasters(snapshot);
+        reference.depthBiasTexels = settings.depthBias;
+        EXPECT_EQ(actual.view, reference.view);
+        EXPECT_EQ(actual.projection, reference.projection);
+        EXPECT_EQ(actual.casters.primitiveIndices, reference.casters.primitiveIndices);
+        EXPECT_EQ(actual.getNormalizedDepthBias(), reference.getNormalizedDepthBias());
+    }
+}
+
+TEST_F(DirectionalShadows, FitsBothMapsAcrossTheEntireTransitionIncludingFilterMargins) {
+    sun->setDirection({-0.45f, -1.f, 0.12f});
+    settings.cascadeCount = 4;
+    settings.resolution = 1024;
+    sun->setDirectionalShadowSettings(settings);
+    const auto& result = view.getShadowCascades();
+    for (float yaw : {0.f, 41.f, 90.f, 179.f}) {
+        auto* eye = view.getCamera()->getParent();
+        eye->setRotation(Geometry::radians(yaw), {0, 1, 0});
+        prepare();
+        ASSERT_EQ(result.layout.count, 4u);
+        for (uint8_t i = 0; i + 1 < result.layout.count; ++i) {
+            const auto& split = result.layout.intervals[i];
+            const auto& next = result.layers[i + 1];
+            EXPECT_EQ(next.splitNear, split.blendStart);
+            ASSERT_LT(next.splitNear, split.farDepth);
+            for (float z : {split.blendStart, split.farDepth}) {
+                const float h = z * std::tan(Geometry::radians(65.f) * 0.5f);
+                const float w = h * 16.f / 9.f;
+                for (const auto* layer : {&result.layers[i], &next}) {
+                    ASSERT_TRUE(layer->isValid());
+                    const auto matrix = layer->projection * layer->view * eye->getTransform();
+                    for (float x : {-w, w}) {
+                        for (float y : {-h, h}) {
+                            const auto clip = matrix * Vec4f{x, y, -z, 1.f};
+                            EXPECT_GE((1.f - std::abs(clip.x())) * 512.f, 2.f - 1e-3f);
+                            EXPECT_GE((1.f - std::abs(clip.y())) * 512.f, 2.f - 1e-3f);
+                            EXPECT_GE(clip.z(), -1e-5f);
+                            EXPECT_LE(clip.z(), 1.f + 1e-5f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_F(DirectionalShadows, SharesOffScreenCastersAcrossTheBandAndReusesEachList) {
+    using Box = Geometry::BoundingBoxf;
+    TestMesh parts{Box{{-1, 0, -3}, {1, 1, -2}},         // First layer only.
+                   Box{{-1, 40, -9.6f}, {1, 41, -9.4f}}, // Off camera, inside the blend band.
+                   Box{{-1, 0, -16}, {1, 1, -15}},       // Second layer only.
+                   Box{{-1, 0, -14}, {1, 1, -8}},        // Straddles the logical split.
+                   Box{},                                 // Unknown bounds.
+                   Box{{-1, 0, -24}, {1, 1, -23}}};      // Past both receiver volumes.
+    scene->getRoot().attachMeshInstance(&parts);
+    settings.cascadeCount = 2;
+    settings.maxDistance = 20.f;
+    settings.splitLambda = 0.f;
+    settings.samplingEnabled = false; // Depth-only still needs all shadow lists.
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+
+    const auto& result = view.getShadowCascades();
+    ASSERT_EQ(result.layout.count, 2u);
+    EXPECT_FALSE(view.getShadowCascade().isValid());
+    Render::Visibility camera;
+    snapshot.computeVisibility(view.getCullingFrustum(), camera);
+    EXPECT_EQ(camera.primitiveIndices, (std::vector<std::size_t>{0, 2, 3, 4, 5}));
+    const auto& a = result.layers[0];
+    const auto& b = result.layers[1];
+    EXPECT_EQ(a.casters.primitiveIndices, (std::vector<std::size_t>{0, 1, 3, 4}));
+    EXPECT_EQ(b.casters.primitiveIndices, (std::vector<std::size_t>{1, 2, 3, 4}));
+    for (const auto* layer : {&a, &b}) {
+        EXPECT_EQ(layer->casters.stats.invalidBounds, 1u);
+        EXPECT_EQ(layer->casters.stats.candidatePrimitiveSets, 6u);
+        EXPECT_EQ(layer->casters.stats.culledPrimitiveSets, 2u);
+        EXPECT_LT(layer->lightNear, 0.f);
+        const float texel = layer->projectionBounds.getSize().x() / settings.resolution;
+        EXPECT_FLOAT_EQ(layer->getNormalizedDepthBias(), settings.depthBias * texel / (layer->lightFar - layer->lightNear));
+    }
+    const auto* first = a.casters.primitiveIndices.data();
+    const auto* second = b.casters.primitiveIndices.data();
+    ASSERT_NE(first, second);
+
+    // Disabling the second lookup retains the off-camera caster in both maps.
+    const auto projection = b.projection;
+    settings.samplingEnabled = true;
+    settings.blendEnabled = false;
+    sun->setDirectionalShadowSettings(settings);
+    ASSERT_TRUE(snapshot.getShadowLight()->shadows.blendEnabled);
+    prepare();
+    ASSERT_FALSE(snapshot.getShadowLight()->shadows.blendEnabled);
+    EXPECT_EQ(b.projection, projection);
+    EXPECT_LT(b.splitNear, a.splitFar);
+    EXPECT_EQ(b.casters.primitiveIndices, (std::vector<std::size_t>{1, 2, 3, 4}));
+
+    settings.transitionFraction = 0.f;
+    settings.biasEnabled = false;
+    sun->setDirectionalShadowSettings(settings);
+    view.updateShadowCascade(snapshot);
+    EXPECT_EQ(b.casters.primitiveIndices, (std::vector<std::size_t>{1, 2, 3, 4}));
+    prepare();
+    EXPECT_EQ(a.splitFar, b.splitNear);
+    EXPECT_EQ(a.casters.primitiveIndices, (std::vector<std::size_t>{0, 1, 3, 4}));
+    EXPECT_EQ(b.casters.primitiveIndices, (std::vector<std::size_t>{2, 3, 4}));
+    EXPECT_EQ(first, a.casters.primitiveIndices.data());
+    EXPECT_EQ(second, b.casters.primitiveIndices.data());
+    EXPECT_FLOAT_EQ(a.getNormalizedDepthBias(), 0.f);
+    EXPECT_FLOAT_EQ(b.slopeBias, 0.f);
+
+    scene->getRoot().setCastShadows(false);
+    prepare();
+    for (const auto* layer : {&a, &b}) {
+        EXPECT_TRUE(layer->isValid());
+        EXPECT_TRUE(layer->casters.primitiveIndices.empty());
+        EXPECT_EQ(layer->casters.stats.candidatePrimitiveSets, 0u);
+        EXPECT_EQ(layer->lightNear, 0.f);
+    }
+}
+
+TEST_F(DirectionalShadows, KeepsIndependentLayoutsForPerspectiveAndOrthographicViews) {
+    settings.cascadeCount = 3;
+    settings.splitLambda = 1.f;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    const auto& perspective = view.getShadowCascades();
+    ASSERT_EQ(perspective.layout.count, 3u);
+    EXPECT_NEAR(perspective.layers[0].splitFar, 0.421716f, 1e-5f);
+    const auto original = perspective.layers[2].view;
+
+    ShadowView other;
+    Builder::Camera camera(renderer);
+    camera.setType(Builder::Camera::Type::Orthographic);
+    camera.setXMag(12.f);
+    camera.setYMag(8.f);
+    camera.setZNear(0.f);
+    camera.setZFar(12.f);
+    auto eye = camera.build();
+    scene->createSceneNode("orthographic")->attachCamera(eye);
+    other.attachCamera(eye);
+    other.updateShadowCascade(snapshot);
+    const auto& ortho = other.getShadowCascades();
+    ASSERT_EQ(ortho.layout.count, 3u);
+    EXPECT_FLOAT_EQ(ortho.layers[0].splitFar, 4.f);
+    EXPECT_FLOAT_EQ(ortho.layers[1].splitFar, 8.f);
+    EXPECT_FLOAT_EQ(ortho.layers[2].splitFar, 12.f);
+    EXPECT_EQ(original, perspective.layers[2].view);
+    EXPECT_FLOAT_EQ(perspective.layers[2].splitFar, 30.f);
+
+    view.setFrustumFrozen(true);
+    view.getCamera()->getParent()->setPosition({20, 0, 0});
+    view.updateShadowCascade(snapshot);
+    EXPECT_TRUE(view.isFrustumFrozen());
+    EXPECT_NE(original, perspective.layers[2].view);
+    other.attachCamera(nullptr);
+    EXPECT_EQ(ortho.layout.count, 0u);
+    EXPECT_EQ(perspective.layout.count, 3u);
+}
+
+TEST_F(DirectionalShadows, ShrinkingOrInvalidatingALayoutClearsInactiveLayers) {
+    TestMesh mesh{Geometry::BoundingBoxf{}};
+    scene->getRoot().attachMeshInstance(&mesh);
+    const auto& result = view.getShadowCascades();
+    using Error = Render::DirectionalShadowCascades::Error;
+    const uint8_t counts[] = {4, 2, 1, 4, 0, 3, 5};
+    for (uint8_t count : counts) {
+        settings.cascadeCount = count;
+        sun->setDirectionalShadowSettings(settings);
+        prepare();
+        const uint8_t expected = count > Render::MaxShadowCascades ? 0 : count;
+        ASSERT_EQ(result.layout.count, expected);
+        EXPECT_EQ(result.error, expected ? Error::None : Error::InvalidLayout);
+        for (uint8_t i = 0; i < Render::MaxShadowCascades; ++i) {
+            EXPECT_EQ(result.layers[i].isValid(), i < expected);
+            EXPECT_EQ(result.layers[i].casters.primitiveIndices.size(), i < expected ? 1u : 0u);
+            EXPECT_EQ(result.layers[i].mapResolution, i < expected ? settings.resolution : 0u);
+        }
+    }
+    settings.cascadeCount = 4;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    ASSERT_EQ(result.layout.count, 4u);
+    settings.resolution = 5; // No space for the guard and snapping.
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_EQ(result.layout.count, 0u);
+    EXPECT_EQ(result.error, Error::InvalidProjection);
+    for (const auto& layer : result.layers) {
+        EXPECT_FALSE(layer.isValid());
+        EXPECT_TRUE(layer.casters.primitiveIndices.empty());
+    }
+
+    settings.enabled = false;
+    sun->setDirectionalShadowSettings(settings);
+    prepare();
+    EXPECT_EQ(result.layout.count, 0u);
+    EXPECT_EQ(result.error, Error::None);
 }
 
 TEST_F(DirectionalShadows, CastShadowsIsCapturedPerInstanceForEveryPrimitive) {

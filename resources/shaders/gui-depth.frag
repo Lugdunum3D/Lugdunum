@@ -7,6 +7,7 @@ layout (push_constant) uniform Display {
     layout (offset = 16) uint mode;
     float contrast;
     float brightness;
+    uint layer;
 } display;
 
 const uint rawDepth = 0u;
@@ -33,7 +34,9 @@ vec3 palette(float value)
 
 void main()
 {
-    float depth = texture(depthMap, vec3(inUV, 0.0)).r;
+    // The target may have shrunk after the UI recorded its request.
+    uint layer = min(display.layer, uint(textureSize(depthMap, 0).z) - 1u);
+    float depth = texture(depthMap, vec3(inUV, float(layer))).r;
     vec3 color = vec3(0.0);
     if (display.mode == rawDepth) {
         color = vec3(depth);

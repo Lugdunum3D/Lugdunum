@@ -218,7 +218,8 @@ bool Gui::initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShad
 
         // Keep the ranges identical across GUI pipelines so the vertex transform
         // remains valid when switching between fonts and depth previews.
-        static_assert(sizeof(PushConstBlock) == 16 && sizeof(DepthDisplay) == 12, "Match gui-depth.frag");
+        static_assert(sizeof(PushConstBlock) == 16 && sizeof(DepthDisplay) == 16 &&
+                      offsetof(DepthDisplay, layer) == 12, "Match gui-depth.frag");
         API::Builder::PipelineLayout pipelineLayoutBuilder(device);
         pipelineLayoutBuilder.setPushConstants({
             {VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstBlock)},
@@ -313,7 +314,7 @@ bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
 
 uint64_t Gui::requestDepthImage(const void* source, const DepthDisplay& display) {
     for (const auto& request : _depthRequests) {
-        if (request.source == source && request.display.mode == display.mode &&
+        if (request.source == source && request.display.layer == display.layer && request.display.mode == display.mode &&
             request.display.contrast == display.contrast && request.display.brightness == display.brightness) {
             return request.id;
         }

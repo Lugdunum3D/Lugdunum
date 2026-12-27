@@ -141,8 +141,14 @@ public:
     /// Maps the frozen clip volume back to world space when isFrustumFrozen().
     const Math::Mat4x4f& getFrozenInverseViewProjection() const;
 
-    /// Light volume and caster indices for the last rendered snapshot. Invalid without an enabled sun.
-    const ShadowCascade& getShadowCascade() const { return _shadowCascade; }
+    void setShadowDebugMode(ShadowDebugMode mode) { _shadowDebugMode = mode; }
+    ShadowDebugMode getShadowDebugMode() const { return _shadowDebugMode; }
+
+    /// Per-layer projections and caster indices for the last extracted snapshot.
+    const DirectionalShadowCascades& getShadowCascades() const { return _shadowCascades; }
+
+    /// Single-map consumers must never sample just the first slice of a multi-cascade layout.
+    const ShadowCascade& getShadowCascade() const;
 
     /**
      * @brief      Update the viewport and scissor
@@ -162,7 +168,8 @@ protected:
     Scissor _scissor{};
     Math::Vec3f _clearColor{0.0f, 0.0f, 0.0f};
     Resource::SharedPtr<Camera::Camera> _camera{nullptr};
-    ShadowCascade _shadowCascade;
+    DirectionalShadowCascades _shadowCascades;
+    ShadowDebugMode _shadowDebugMode{ShadowDebugMode::Normal};
     bool _frustumCullingEnabled{true};
     Math::Geometry::Frustumf _frozenFrustum;
     Math::Mat4x4f _frozenInverseViewProjection{Math::Mat4x4f::identity()};

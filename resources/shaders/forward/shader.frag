@@ -61,12 +61,15 @@ layout(std140, set = 1, binding = 0) uniform lightDataBlock {
 };
 
 layout(std140, set = 1, binding = 1) uniform shadowBlock {
-    mat4 lightViewProjection;
+    mat4 lightViewProjection[4];
+    vec4 splitFar;
+    vec4 blendStart;
+    vec4 depthBias;
     int lightIndex;
-    float splitNear;
-    float splitFar;
-    float depthBias;
+    uint cascadeCount;
     uint filterMode;
+    float splitNear;
+    uint debugMode;
 } shadow;
 
 #if SHADOW_COMPARISON
@@ -199,11 +202,11 @@ vec3 Uncharted2Tonemap(vec3 x) {
 
 #if SHADOW_COMPARISON
 // Explicit gradients select LOD 0 even after per-fragment early returns.
-float compareSunDepth(vec2 uv, float reference) {
-    return textureGrad(shadowMap, vec4(uv, 0.0, reference), vec2(0.0), vec2(0.0));
+float compareSunDepth(vec2 uv, float layer, float reference) {
+    return textureGrad(shadowMap, vec4(uv, layer, reference), vec2(0.0), vec2(0.0));
 }
 
-float sunPcf3x3(vec2 uv, float reference) {
+float sunPcf3x3(vec2 uv, float layer, float reference) {
     // Interpolate the [1, 2, 1] kernel between adjacent texel centers.
     // Group its four weights per axis into two bilinear taps (Castano).
     const vec2 size = vec2(textureSize(shadowMap, 0).xy);
@@ -215,37 +218,21 @@ float sunPcf3x3(vec2 uv, float reference) {
     const vec2 lo = (center - 1.0 + (2.0 - phase) / w0) / size;
     const vec2 hi = (center + 1.0 + phase / w1) / size;
 
-    const float top = w0.x * compareSunDepth(lo, reference)
-                    + w1.x * compareSunDepth(vec2(hi.x, lo.y), reference);
-    const float bottom = w0.x * compareSunDepth(vec2(lo.x, hi.y), reference)
-                       + w1.x * compareSunDepth(hi, reference);
+    const float top = w0.x * compareSunDepth(lo, layer, reference)
+                    + w1.x * compareSunDepth(vec2(hi.x, lo.y), layer, reference);
+    const float bottom = w0.x * compareSunDepth(vec2(lo.x, hi.y), layer, reference)
+                       + w1.x * compareSunDepth(hi, layer, reference);
     return (w0.y * top + w1.y * bottom) * (1.0 / 16.0);
 }
 #endif
 
-float sunVisibility(vec3 position) {
-    // The stabilized map can extend beyond the camera slice used to collect casters.
-    const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
-    if (cameraDepth < shadow.splitNear || cameraDepth > shadow.splitFar) {
-        return 1.0;
-    }
-
-    const vec4 clip = shadow.lightViewProjection * vec4(position, 1.0);
-    const vec3 ndc = clip.xyz / clip.w;
-    // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
-    const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))) ||
-        ndc.z < 0.0 || ndc.z > 1.0) {
-        return 1.0;
-    }
-
-    const float reference = ndc.z - shadow.depthBias;
+float filterSunDepth(vec2 uv, float layer, float reference) {
 #if SHADOW_COMPARISON
     // Match ShadowFilter in Render/Light.hpp. PCF2x2 uses a single linear comparison.
     const uint hard = 0u;
     const uint pcf3x3 = 2u;
     if (shadow.filterMode == pcf3x3) {
-        return sunPcf3x3(uv, reference);
+        return sunPcf3x3(uv, layer, reference);
     }
     vec2 sampleUV = uv;
     if (shadow.filterMode == hard) {
@@ -254,11 +241,92 @@ float sunVisibility(vec3 position) {
         const vec2 size = vec2(textureSize(shadowMap, 0).xy);
         sampleUV = (floor(uv * size) + 0.5) / size;
     }
-    return compareSunDepth(sampleUV, reference);
+    return compareSunDepth(sampleUV, layer, reference);
 #else
-    const float closest = textureLod(shadowMap, vec3(uv, 0.0), 0.0).r;
+    const float closest = textureLod(shadowMap, vec3(uv, layer), 0.0).r;
     return reference <= closest ? 1.0 : 0.0;
 #endif
+}
+
+bool sampleSunCascade(vec3 position, uint cascade, out float visibility) {
+    // An invalid projection must not brighten a valid neighbour in the overlap.
+    visibility = 1.0;
+    const vec4 clip = shadow.lightViewProjection[cascade] * vec4(position, 1.0);
+    if (clip.w <= 0.0) {
+        return false;
+    }
+    const vec3 ndc = clip.xyz / clip.w;
+    // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
+    const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))) ||
+        ndc.z < 0.0 || ndc.z > 1.0) {
+        return false;
+    }
+
+    visibility = filterSunDepth(uv, float(cascade), ndc.z - shadow.depthBias[cascade]);
+    return true;
+}
+
+// An index equal to cascadeCount denotes a receiver outside shadow coverage.
+struct SunSelection {
+    uint layer;
+    bool overlap;
+    float weight;
+};
+
+SunSelection selectSunCascade(vec3 position) {
+    const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
+    if (shadow.cascadeCount == 0u || cameraDepth < shadow.splitNear ||
+        cameraDepth > shadow.splitFar[shadow.cascadeCount - 1u]) {
+        return SunSelection(shadow.cascadeCount, false, 0.0);
+    }
+
+    // Interior splits belong to the next cascade. The final far plane is inclusive.
+    uint cascade = 0u;
+    while (cascade + 1u < shadow.cascadeCount && cameraDepth >= shadow.splitFar[cascade]) {
+        ++cascade;
+    }
+    const float start = shadow.blendStart[cascade];
+    const float end = shadow.splitFar[cascade];
+    const bool overlap = cascade + 1u < shadow.cascadeCount && start < end && cameraDepth >= start;
+    return SunSelection(cascade, overlap, overlap ? smoothstep(start, end, cameraDepth) : 0.0);
+}
+
+float sunVisibility(vec3 position, inout SunSelection selection) {
+    if (selection.layer >= shadow.cascadeCount) {
+        return 1.0;
+    }
+    float current;
+    const bool valid = sampleSunCascade(position, selection.layer, current);
+    // Keep diagnostics in sync with fallback to a single valid projection.
+    float next;
+    if (!selection.overlap || !sampleSunCascade(position, selection.layer + 1u, next)) {
+        selection.overlap = false;
+        if (!valid) {
+            selection.layer = shadow.cascadeCount;
+        }
+        return current;
+    }
+    if (!valid) {
+        selection.layer++;
+        selection.overlap = false;
+        return next;
+    }
+    return mix(current, next, selection.weight);
+}
+
+vec3 visualizeSunCascade(vec3 color, SunSelection selection) {
+    const uint transitions = 2u;
+    if (selection.layer >= shadow.cascadeCount || (shadow.debugMode == transitions && !selection.overlap)) {
+        return color;
+    }
+    const vec3 palette[4] = vec3[4](vec3(0.03, 0.90, 0.19), vec3(0.04, 0.29, 1.00),
+                                    vec3(1.00, 0.36, 0.02), vec3(0.65, 0.08, 1.00));
+    vec3 tint = palette[selection.layer];
+    if (selection.overlap) {
+        tint = mix(tint, palette[selection.layer + 1u], selection.weight);
+    }
+    return mix(color, tint, shadow.debugMode == transitions ? 0.75 : 0.42);
 }
 
 void main() {
@@ -453,6 +521,11 @@ void main() {
     }
     #endif
 
+    // Debugging also shows the camera slices on surfaces facing away from the sun.
+    SunSelection selection;
+    if (shadow.debugMode != 0u) {
+        selection = selectSunCascade(inPositionWorldSpace);
+    }
     for (int i = 0; i < lightsNb; ++i) {
         // Ambient Light (0) : No position + No direction
         // Direction (1) : Position + Direction + No falloffAngle
@@ -500,7 +573,10 @@ void main() {
                     Lo += lightFinalColor * intensity;
                 }
             } else if (i == shadow.lightIndex) {
-                Lo += lightFinalColor * sunVisibility(inPositionWorldSpace);
+                if (shadow.debugMode == 0u) {
+                    selection = selectSunCascade(inPositionWorldSpace);
+                }
+                Lo += lightFinalColor * sunVisibility(inPositionWorldSpace, selection);
             } else {
                 Lo += lightFinalColor;
             }
@@ -511,8 +587,8 @@ void main() {
 
     color += emissive;
 
-    // Final output
-    outSceneColor = vec4(color, 1.0);
+    // The overlay must not inject energy into the bloom pass.
+    outSceneColor = vec4(shadow.debugMode == 0u ? color : visualizeSunCascade(color, selection), 1.0);
 
     float brightness = (color.r * 0.2126) + (color.g * 0.7152) + (color.b * 0.0722);
     if (brightness > bloom.blurThreshold) {

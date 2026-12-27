@@ -86,6 +86,14 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             options.shadows = Shadows::Filtering;
             options.quick = arg == "--benchmark-shadow-filtering-quick";
             hasProfile = true;
+        } else if (!hasProfile && (arg == "--benchmark-shadow-cascades" || arg == "--benchmark-shadow-cascades-quick")) {
+            options.shadows = Shadows::Cascades;
+            options.quick = arg == "--benchmark-shadow-cascades-quick";
+            hasProfile = true;
+        } else if (!hasProfile && (arg == "--benchmark-shadow-sampling" || arg == "--benchmark-shadow-sampling-quick")) {
+            options.shadows = Shadows::Sampling;
+            options.quick = arg == "--benchmark-shadow-sampling-quick";
+            hasProfile = true;
         } else if (!hasProfile && (arg == "--benchmark-inspector" || arg == "--benchmark-inspector-quick")) {
             if (++i == argc) {
                 return false;
@@ -136,18 +144,20 @@ void SampleBenchmark::addShadowCases(Scenario scenario, lug::Graphics::Render::L
         scenario.mode = test.name();
         scenario.shadow = test;
         scenario.configure = [configure, &sun, test, maxDistance]() {
-            lug::Graphics::Render::DirectionalShadowSettings settings;
-            settings.enabled = test.resolution != 0;
-            settings.samplingEnabled = test.sampling;
-            settings.filter = test.filter;
-            settings.resolution = test.resolution;
-            settings.maxDistance = maxDistance;
-            sun.setDirectionalShadowSettings(settings);
+            sun.setDirectionalShadowSettings(test.settings(maxDistance));
             return configure();
         };
         add(scenario);
     };
-    if (isFiltering()) {
+    if (isSampling()) {
+        for (auto test : ShadowBenchmark::samplingCases) {
+            addCase(test);
+        }
+    } else if (isCascades()) {
+        for (auto test : ShadowBenchmark::cascadeCases) {
+            addCase(test);
+        }
+    } else if (isFiltering()) {
         for (auto test : ShadowBenchmark::filteringCases) {
             addCase(test);
         }
@@ -194,7 +204,13 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
     }
-    const auto suffix = isFiltering() ? "-shadow-filtering" : isShadows() ? "-shadows" : isInspector() ? "-inspector" : "";
+    if (isSampling() && !renderer.usesShadowComparison()) {
+        LUG_LOG.error("Benchmark: shadow sampling requires hardware PCF 3x3");
+        return false;
+    }
+    const auto suffix = isSampling() ? "-shadow-sampling" : isCascades() ? "-shadow-cascades" :
+                        isFiltering() ? "-shadow-filtering" :
+                        isShadows() ? "-shadows" : isInspector() ? "-inspector" : "";
     const auto name = std::string(sample) + suffix;
     const auto path = outputPath(name.c_str(), _options.culling);
     if (path.empty()) {
@@ -216,7 +232,16 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         _csv << ",view,shadow_draw_calls,shadow_resolution,min_sets,max_sets,max_pools";
     }
     if (isShadows()) {
-        if (isFiltering()) {
+        if (isCascades()) {
+            _csv << ",cascade_count,empty_layers,shadow_memory_bytes,split_lambda,transition_fraction";
+            if (isSampling()) {
+                _csv << ",blend_bands";
+            }
+            for (unsigned i = 1; i <= lug::Graphics::Render::MaxShadowCascades; ++i) {
+                _csv << ",layer_" << i << "_casters,layer_" << i << "_draw_calls";
+            }
+        }
+        if (isFiltering() || isCascades()) {
             _csv << ",shadow_filter";
         }
         _csv << ",view,run,shadow_resolution,shadow_distance,selected_casters,shadow_draw_calls,"
@@ -264,8 +289,8 @@ bool SampleBenchmark::prepare() {
     if (isShadows()) {
         _samples = {};
         _drainRemaining = 0;
-        LUG_LOG.info("Shadows: {} / {} / {} px / {}", scenario.view, scenario.mode, scenario.shadow.resolution,
-                     ShadowBenchmark::filterName(scenario.shadow.filterMask()));
+        LUG_LOG.info("Shadows: {} / {} / {} px / {} layers / {}", scenario.view, scenario.mode, scenario.shadow.resolution,
+                     scenario.shadow.resolution ? scenario.shadow.cascadeCount : 0, ShadowBenchmark::filterName(scenario.shadow.filterMask()));
     }
     _warmupFrames = 0;
     _warmupMs = _measuredMs = 0;
@@ -298,7 +323,7 @@ void SampleBenchmark::drawInspector(const lug::Graphics::RenderStats& stats) {
     }
     ImGui::End();
     if (_scenarios[_index].mode[0] != 'B') {
-        _inspector.draw(window, view, stats.frame.shadowDrawCalls);
+        _inspector.draw(window, view, stats.frame);
     }
 }
 
@@ -319,7 +344,11 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
         _discardFirst = false;
         return true;
     }
-    if (_warmupFrames < 5 || _warmupMs < (_options.quick ? 250.0 : 3000.0)) {
+    // The first few seconds after launch can bias the unshadowed reference.
+    // Only the first quick sampling case needs this extra warm-up.
+    const bool prime = isSampling() && _options.quick && _index == 0;
+    const double warmupMs = prime ? 5000.0 : (_options.quick ? 250.0 : 3000.0);
+    if (_warmupFrames < 5 || _warmupMs < warmupMs) {
         ++_warmupFrames;
         _warmupMs += elapsedMs;
         return true;
@@ -329,14 +358,22 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
         const auto& test = _scenarios[_index].shadow;
         const auto resolution = test.resolution;
         const auto& frame = stats.frame;
-        if (isFiltering() && frame.shadowFilterMask != test.filterMask()) {
+        if ((isFiltering() || isSampling()) && frame.shadowFilterMask != test.filterMask()) {
             LUG_LOG.error("Benchmark: expected shadow filter {}, renderer submitted {}",
                           ShadowBenchmark::filterName(test.filterMask()), ShadowBenchmark::filterName(frame.shadowFilterMask));
             return false;
         }
-        const auto& cascade = window->getRenderViews().front()->getShadowCascade();
-        if (frame.guiDrawCalls || cascade.mapResolution != resolution ||
-            (frame.shadowDrawCalls != 0) != (resolution != 0)) {
+        const auto& view = *window->getRenderViews().front();
+        if (isCascades()) {
+            if (view.getShadowDebugMode() != lug::Graphics::Render::ShadowDebugMode::Normal ||
+                !ShadowBenchmark::matchesCascades(test, view.getShadowCascades(), frame)) {
+                LUG_LOG.error("Benchmark: inconsistent cascade data for frame {} ({} layers, {} draws, {} bytes, {} bands)",
+                              frame.frameNumber, frame.shadowLayers, frame.shadowDrawCalls,
+                              frame.shadowMaps.allocatedBytes, frame.shadowMaps.blendBands);
+                return false;
+            }
+        } else if (frame.guiDrawCalls || view.getShadowCascade().mapResolution != resolution ||
+                   (frame.shadowDrawCalls != 0) != (resolution != 0)) {
             LUG_LOG.error("Benchmark: unexpected GUI, shadow pass or cascade resolution");
             return false;
         }
@@ -354,6 +391,10 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
                 return false;
             }
             if (_samples.missing()) {
+                if (isCascades()) {
+                    LUG_LOG.error("Benchmark: incomplete cascade timings, {} missing GPU samples", _samples.missing());
+                    return false;
+                }
                 LUG_LOG.warn("Benchmark: {} missing GPU samples", _samples.missing());
             }
             return finishScenario(_lastMeasured);
@@ -445,13 +486,35 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
              << ',' << _minSets << ',' << _maxSets << ',' << _maxPools;
     }
     if (isShadows()) {
-        const auto& cascade = _renderer->getWindow()->getRenderViews().front()->getShadowCascade();
-        if (isFiltering()) {
+        const auto& cascades = _renderer->getWindow()->getRenderViews().front()->getShadowCascades();
+        const auto count = cascades.layout.count;
+        const auto& last = cascades.layers[count ? count - 1 : 0];
+        uint64_t selected = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            selected += frame.shadowMaps.layers[i].selectedCasters;
+        }
+        if (isCascades()) {
+            const auto settings = scenario.shadow.settings(last.splitFar);
+            _csv << ',' << frame.shadowLayers << ',' << frame.shadowMaps.emptyLayers << ',' << frame.shadowMaps.allocatedBytes
+                 << ',' << settings.splitLambda << ',' << settings.transitionFraction;
+            if (isSampling()) {
+                _csv << ',' << frame.shadowMaps.blendBands;
+            }
+            for (uint32_t i = 0; i < frame.shadowMaps.layers.size(); ++i) {
+                if (i < count) {
+                    const auto& layer = frame.shadowMaps.layers[i];
+                    _csv << ',' << layer.selectedCasters << ',' << layer.drawCalls;
+                } else {
+                    _csv << ",,"; // Distinguish an inactive layer from a zero-draw clear.
+                }
+            }
+        }
+        if (isFiltering() || isCascades()) {
             _csv << ',' << ShadowBenchmark::filterName(frame.shadowFilterMask);
         }
         _csv << ',' << scenario.view << ',' << 1 + _index / _scenariosPerRun
-             << ',' << cascade.mapResolution << ',' << cascade.splitFar
-             << ',' << cascade.casters.primitiveIndices.size() << ',' << frame.shadowDrawCalls
+             << ',' << last.mapResolution << ',' << last.splitFar
+             << ',' << selected << ',' << frame.shadowDrawCalls
              << ',' << _samples.firstFrame << ',' << frame.frameNumber
              << ',' << _samples.forward.size() << ',' << _samples.missing();
         for (auto* values : {&_samples.queue, &_samples.forward, &_samples.scene, &_samples.shadow}) {

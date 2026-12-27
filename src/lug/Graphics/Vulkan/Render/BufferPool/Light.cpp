@@ -17,23 +17,43 @@ Shadow::Shadow(Renderer& renderer) : BufferPool(renderer, {
     renderer.getDevice().getQueue("queue_transfer")->getQueueFamily()->getIdx()
 }) {}
 
-const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
-                                  const ::lug::Graphics::Render::ShadowCascade& cascade, int32_t lightIndex,
-                                  ::lug::Graphics::Render::ShadowFilter filter) {
+ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
+                          int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
+                          ::lug::Graphics::Render::ShadowDebugMode debugMode, bool blendEnabled) {
+    const auto count = cascades.layout.count;
+    if (lightIndex < 0 || lightIndex >= static_cast<int32_t>(LightsPerBatch) ||
+        !count || count > cascades.layers.size() ||
+        cascades.error != ::lug::Graphics::Render::DirectionalShadowCascades::Error::None) {
+        return {};
+    }
+
+    ShadowData data;
+    data.lightIndex = lightIndex;
+    data.debugMode = static_cast<uint32_t>(debugMode);
+    data.cascadeCount = count;
+    data.filterMode = static_cast<uint32_t>(filter);
+    data.splitNear = cascades.layout.intervals[0].nearDepth;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& layer = cascades.layers[i];
+        if (!layer.isValid() || !layer.mapResolution) {
+            return {};
+        }
+        // Selection uses the logical splits. The fitted projection also covers the incoming blend band.
+        data.lightViewProjection[i] = layer.projection * layer.view;
+        data.splitFar[i] = cascades.layout.intervals[i].farDepth;
+        // An empty sampling band skips the second PCF lookup without refitting either map.
+        data.blendStart[i] = blendEnabled ? cascades.layout.intervals[i].blendStart : data.splitFar[i];
+        data.depthBias[i] = layer.getNormalizedDepthBias();
+    }
+    return data;
+}
+
+const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands, const ShadowData& data) {
     // All disabled batches share immutable data. Never overwrite another view's in-flight projection.
-    const bool enabled = lightIndex >= 0 && cascade.isValid() && cascade.mapResolution;
+    const bool enabled = data.lightIndex >= 0;
     const auto slot = BufferPool::allocate(enabled ? 1 : 0, enabled);
     const auto* buffer = std::get<1>(slot);
     if (buffer && std::get<0>(slot)) {
-        ShadowData data;
-        if (enabled) {
-            data.lightViewProjection = cascade.projection * cascade.view;
-            data.lightIndex = lightIndex;
-            data.splitNear = cascade.splitNear;
-            data.splitFar = cascade.splitFar;
-            data.depthBias = cascade.getNormalizedDepthBias();
-            data.filterMode = static_cast<uint32_t>(filter);
-        }
         commands.updateBuffer(*buffer->getBuffer(), &data, sizeof(data), buffer->getOffset());
     }
     return buffer;

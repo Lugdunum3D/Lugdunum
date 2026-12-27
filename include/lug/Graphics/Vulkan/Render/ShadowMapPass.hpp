@@ -15,8 +15,10 @@ namespace lug {
 namespace Graphics {
 
 namespace Render {
+struct DirectionalShadowCascades;
 class RenderScene;
 struct ShadowCascade;
+struct ShadowMapStats;
 } // Render
 
 namespace Vulkan {
@@ -33,12 +35,15 @@ namespace Render {
 class ShadowMapPass final {
 public:
     static bool supportsComparison(const Renderer& renderer);
-    static std::unique_ptr<ShadowMapPass> create(const Renderer& renderer, uint32_t resolution, std::size_t frameCount);
+    static std::unique_ptr<ShadowMapPass> create(const Renderer& renderer, uint32_t resolution,
+                                                  std::size_t frameCount, uint32_t layerCount = 1);
 
-    /// Record the depth pass and return the number of draws after material filtering.
-    uint32_t record(const API::CommandBuffer& commands, uint32_t frameIndex,
-                    const ::lug::Graphics::Render::RenderScene& scene,
-                    const ::lug::Graphics::Render::ShadowCascade& cascade) const;
+    /// Record all layers before sampling. An empty map is a successful pass with zero draws.
+    /// If supplied, accumulate per-layer statistics into the current frame.
+    bool record(const API::CommandBuffer& commands, uint32_t frameIndex,
+                const ::lug::Graphics::Render::RenderScene& scene,
+                const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, uint32_t& drawCalls,
+                ::lug::Graphics::Render::ShadowMapStats* stats = nullptr) const;
 
     VkDescriptorImageInfo getRawDepth(uint32_t frameIndex) const;
     VkDescriptorImageInfo getLightingDepth(uint32_t frameIndex, bool pcf) const;
@@ -51,11 +56,19 @@ private:
 
     bool initPipeline(const Renderer& renderer, VkFormat format, uint32_t resolution);
 
+    uint32_t recordLayer(const API::CommandBuffer& commands, const API::Framebuffer& framebuffer,
+                         const ::lug::Graphics::Render::RenderScene& scene,
+                         const ::lug::Graphics::Render::ShadowCascade& cascade) const;
+
+    struct Layer {
+        API::ImageView attachment;
+        API::Framebuffer framebuffer;
+    };
+
     struct Frame {
         API::Image depth;
-        API::ImageView attachment;
         API::ImageView sampledArray;
-        API::Framebuffer framebuffer;
+        std::vector<Layer> layers;
     };
 
     // Views reference their image and images reference the shared allocation.

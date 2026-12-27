@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <imgui.h>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 
@@ -31,7 +32,7 @@ void drawFilter(lug::Graphics::Render::Light& sun, bool comparisonSupported) {
 }
 
 void drawBias(lug::Graphics::Render::Light& sun, const lug::Graphics::Render::ShadowCascade& cascade) {
-    if (!ImGui::CollapsingHeader("Shadow bias", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader("Shadow bias")) {
         return;
     }
 
@@ -65,6 +66,24 @@ void drawBias(lug::Graphics::Render::Light& sun, const lug::Graphics::Render::Sh
     ImGui::Text("Normalized depth bias   %.7f", cascade.getNormalizedDepthBias());
 }
 
+void drawLayerSelector(ShadowMapViewport& viewport, uint32_t count) {
+    const ImVec4 colors[] = {{0.25f, 0.94f, 0.46f, 1.f}, {0.38f, 0.68f, 1.f, 1.f},
+                             {1.f, 0.65f, 0.24f, 1.f}, {0.83f, 0.50f, 1.f, 1.f}};
+    static_assert(IM_ARRAYSIZE(colors) == lug::Graphics::Render::MaxShadowCascades, "Missing cascade color");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Layer");
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {0.5f, 0.5f});
+    for (uint32_t i = 0; i < count; ++i) {
+        ImGui::SameLine(i ? 0.f : 70.f);
+        ImGui::PushStyleColor(ImGuiCol_Text, colors[i]);
+        if (ImGui::Selectable(std::to_string(i + 1).c_str(), i == viewport.layer(), 0, {36.f, ImGui::GetFrameHeight()})) {
+            viewport.selectLayer(i, count);
+        }
+        ImGui::PopStyleColor();
+    }
+    ImGui::PopStyleVar();
+}
+
 void drawProjection(const lug::Graphics::Render::ShadowCascade& cascade, bool expanded) {
     if (!ImGui::CollapsingHeader("Projection", expanded ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None)) {
         return;
@@ -78,6 +97,81 @@ void drawProjection(const lug::Graphics::Render::ShadowCascade& cascade, bool ex
     ImGui::Text("Stabilization        %s", cascade.stabilized ? "On" : "Off");
 }
 } // namespace
+
+void ShadowMapOverlay::drawSettings(lug::Graphics::Render::Light& sun, lug::Graphics::Render::View& view) {
+    using lug::Graphics::Render::MaxShadowCascades;
+    using lug::Graphics::Render::ShadowDebugMode;
+    int mode = static_cast<int>(view.getShadowDebugMode());
+    const char* modes[] = {"Normal", "Cascades", "Transitions"};
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Scene");
+    ImGui::SameLine(70.f);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    if (ImGui::Combo("##ShadowDebug", &mode, modes, IM_ARRAYSIZE(modes))) {
+        view.setShadowDebugMode(static_cast<ShadowDebugMode>(mode));
+    }
+    ImGui::SetItemTooltip("Tint the scene by cascade or highlight only the blended regions.");
+
+    if (!ImGui::CollapsingHeader("Cascade settings")) {
+        return;
+    }
+    auto settings = sun.getDirectionalShadowSettings();
+    // Stage allocation changes only. Other controls always edit the live settings.
+    if (!_pendingCount) {
+        _pendingCount = settings.cascadeCount;
+        _pendingResolution = settings.resolution;
+    }
+    ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - 102.f);
+    ImGui::SliderInt("Cascades", &_pendingCount, 1, MaxShadowCascades, "%d", ImGuiSliderFlags_AlwaysClamp);
+    const uint32_t sizes[] = {512, 1024, 1536, 2048, 4096};
+    const auto resolution = std::to_string(_pendingResolution);
+    if (ImGui::BeginCombo("Resolution", resolution.c_str())) {
+        for (auto size : sizes) {
+            if (ImGui::Selectable(std::to_string(size).c_str(), size == _pendingResolution)) {
+                _pendingResolution = size;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    const bool pending = _pendingCount != settings.cascadeCount || _pendingResolution != settings.resolution;
+    ImGui::BeginDisabled(!pending);
+    const bool apply = ImGui::Button("Apply");
+    ImGui::SameLine();
+    const bool cancel = ImGui::Button("Cancel");
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("Count & size only");
+    ImGui::Separator();
+
+    if (apply) {
+        settings.cascadeCount = static_cast<uint8_t>(_pendingCount);
+        settings.resolution = _pendingResolution;
+    }
+    if (apply || cancel || !pending) {
+        _pendingCount = 0;
+    }
+    bool changed = ImGui::SliderFloat("Max distance", &settings.maxDistance, 1.f, 100.f, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::SliderFloat("Split lambda", &settings.splitLambda, 0.f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("0 = uniform splits, 1 = logarithmic splits.");
+    float percent = settings.transitionFraction * 100.f;
+    if (ImGui::SliderFloat("Transition", &percent, 0.f, 100.f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+        settings.transitionFraction = percent / 100.f;
+        changed = true;
+    }
+    ImGui::PopItemWidth();
+    changed |= ImGui::Checkbox("Stabilization", &settings.stabilize);
+    ImGui::SameLine();
+    if (ImGui::Button("Reset defaults")) {
+        settings = _defaults;
+        view.setShadowDebugMode(ShadowDebugMode::Normal);
+        _pendingCount = 0;
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Restore all sample shadow settings immediately, including map count and resolution.");
+    if (apply || changed) {
+        sun.setDirectionalShadowSettings(settings);
+    }
+}
 
 void ShadowMapOverlay::drawControls() {
     const char* modes[] = {"Raw depth", "Inverted depth", "Contrast", "False color"};
@@ -93,7 +187,7 @@ void ShadowMapOverlay::drawControls() {
     ImGui::SameLine();
     if (ImGui::Button("Reset", {64.f, 0.f})) {
         _display = {};
-        _viewport = {};
+        _viewport.setZoom(1);
     }
 
     ImGui::AlignTextToFramePadding();
@@ -156,12 +250,13 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
     if (_showImage && ImGui::IsItemVisible()) {
         const auto& uv = _viewport.origin();
         const float span = _viewport.span();
+        _display.layer = _viewport.layer();
         ImGui::GetWindowDrawList()->AddImage(window.getShadowMapTextureId(view, _display), lo, hi,
                                             {uv.x(), uv.y()}, {uv.x() + span, uv.y() + span});
     }
     if (hovered) {
         const auto texel = _viewport.texel((io.MousePos.x - lo.x + 0.5f) / side, (io.MousePos.y - lo.y + 0.5f) / side,
-                                           view.getShadowCascade().mapResolution);
+                                           view.getShadowCascades().layers[_viewport.layer()].mapResolution);
         ImGui::TextColored(accent, "Texel  %d, %d", texel.x(), texel.y());
     } else {
         ImGui::TextDisabled("Hover for texel");
@@ -170,8 +265,9 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
     ImGui::TextDisabled(_viewport.zoom() > 1 ? "Drag to pan" : "Zoom to pan");
 }
 
-void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-                            uint32_t frameDraws, lug::Graphics::Render::Light* sun, bool comparisonSupported) {
+void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, lug::Graphics::Render::View& view,
+                            const lug::Graphics::RenderStats::Frame& frame, lug::Graphics::Render::Light* sun,
+                            bool comparisonSupported) {
     if (!_enabled) {
         return;
     }
@@ -186,11 +282,32 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
     ImGui::SetNextWindowSizeConstraints({width, 0.f}, {width, maxHeight});
     ImGui::SetNextWindowBgAlpha(0.94f);
     if (ImGui::Begin("Shadow Map Inspector", &_enabled, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const auto& cascade = view.getShadowCascade();
-        if (cascade.isValid() && cascade.mapResolution) {
-            ImGui::TextColored(accent, "Directional  %u x %u", cascade.mapResolution, cascade.mapResolution);
-            ImGui::Text("Selected casters  %zu     Draws  %u", cascade.casters.primitiveIndices.size(), frameDraws);
-            ImGui::SetItemTooltip("Selected primitives in this view and shadow draws across the last frame after material filtering.");
+        const auto& cascades = view.getShadowCascades();
+        if (sun) {
+            drawSettings(*sun, view);
+        }
+        const auto count = cascades.layout.count;
+        _viewport.selectLayer(_viewport.layer(), count);
+        if (cascades.error != lug::Graphics::Render::DirectionalShadowCascades::Error::None) {
+            ImGui::TextDisabled("Invalid shadow configuration");
+        } else if (count && !frame.shadowLayers) {
+            ImGui::TextDisabled("Shadow map unavailable");
+        } else if (count) {
+            drawLayerSelector(_viewport, count);
+            const auto layer = _viewport.layer();
+            const auto& cascade = cascades.layers[layer];
+            const auto& split = cascades.layout.intervals[layer];
+            ImGui::TextColored(accent, "%u x %u    Split %.2f - %.2f m", cascade.mapResolution, cascade.mapResolution,
+                               split.nearDepth, split.farDepth);
+            ImGui::SetItemTooltip("Logical interval in camera depth. Projection includes the incoming overlap.");
+            if (split.blendStart < split.farDepth) {
+                ImGui::Text("Blend from %.2f m", split.blendStart);
+            } else {
+                ImGui::TextDisabled("No outgoing blend");
+            }
+            ImGui::Text("Casters  %zu    Layer draws  %u", cascade.casters.primitiveIndices.size(),
+                        frame.shadowMaps.layers[layer].drawCalls);
+            ImGui::SetItemTooltip("Selected casters in this view. Draws for this layer across views after material filtering.");
             if (sun) {
                 drawFilter(*sun, comparisonSupported);
                 drawBias(*sun, cascade);
@@ -204,4 +321,7 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
         }
     }
     ImGui::End();
+    if (!_enabled && sun) {
+        view.setShadowDebugMode(lug::Graphics::Render::ShadowDebugMode::Normal);
+    }
 }
