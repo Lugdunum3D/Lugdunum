@@ -35,19 +35,16 @@ void View::updateShadowCascade(const RenderScene& scene) {
             }
             auto cascade = ShadowCascade::fit(_camera->getParent()->getTransform(), _camera->getProjectionMatrix(),
                                               _camera->getZNear(), (std::min)(farPlane, settings.maxDistance),
-                                              light->data.direction, settings.stabilize ? settings.resolution : 0);
+                                              light->data.direction, settings.resolution, settings.stabilize);
             // Reuse the per-view index buffer across frames.
             cascade.casters.primitiveIndices.swap(_shadowCascade.casters.primitiveIndices);
             cascade.selectCasters(scene);
-            if (cascade.isValid()) {
-                cascade.mapResolution = settings.resolution;
-                if (settings.biasEnabled) {
-                    if (std::isfinite(settings.depthBias) && settings.depthBias > 0.f) {
-                        cascade.depthBiasTexels = settings.depthBias;
-                    }
-                    if (std::isfinite(settings.slopeBias) && settings.slopeBias > 0.f) {
-                        cascade.slopeBias = settings.slopeBias;
-                    }
+            if (cascade.isValid() && settings.biasEnabled) {
+                if (std::isfinite(settings.depthBias) && settings.depthBias > 0.f) {
+                    cascade.depthBiasTexels = settings.depthBias;
+                }
+                if (std::isfinite(settings.slopeBias) && settings.slopeBias > 0.f) {
+                    cascade.slopeBias = settings.slopeBias;
                 }
             }
             _shadowCascade = std::move(cascade);

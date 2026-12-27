@@ -108,8 +108,9 @@ TEST(ShadowProjection, StableScaleCoversAllCornersThroughAFullRotation) {
                         const auto point = world * Vec3f{x, y, -distance};
                         EXPECT_TRUE(cascade.receiverBounds.contains(cascade.view * point));
                         const auto clip = vp * Vec4f{point, 1.f};
-                        EXPECT_LE(std::abs(clip.x()), 1.f);
-                        EXPECT_LE(std::abs(clip.y()), 1.f);
+                        // A two-texel footprint must fit even during rotation.
+                        EXPECT_LE(std::abs(clip.x()), 1.f - 4.f / 1024.f);
+                        EXPECT_LE(std::abs(clip.y()), 1.f - 4.f / 1024.f);
                         EXPECT_GE(clip.z(), -1e-5f);
                         EXPECT_LE(clip.z(), 1.f + 1e-5f);
                     }
@@ -124,7 +125,7 @@ TEST(ShadowProjection, StableScaleCoversAllCornersThroughAFullRotation) {
 TEST(ShadowProjection, SnapsBothAxesAtHalfTexelForPositiveAndNegativePositions) {
     const auto projection = Geometry::ortho(-2.f, 4.f, -1.f, 3.f, 1.f, 100.f);
     const Vec3f sun{0, 0, -1};
-    for (uint32_t resolution : {2u, 511u, 1024u, 2048u}) {
+    for (uint32_t resolution : {6u, 511u, 1024u, 2048u}) {
         const auto at = [&](float offset) {
             const auto camera = Geometry::translate<float>({-1.f + offset, -1.f - offset, 0.f});
             return ShadowCascade::fit(camera, projection, 1.f, 8.f, sun, resolution);
@@ -133,7 +134,7 @@ TEST(ShadowProjection, SnapsBothAxesAtHalfTexelForPositiveAndNegativePositions) 
         ASSERT_TRUE(initial.isValid());
         const float pitch = 2.f / (initial.projection(0, 0) * resolution);
         // Off-center ortho slice has half-extents (3, 2, 3.5).
-        EXPECT_NEAR(pitch * (resolution - 1), 2.f * std::sqrt(25.25f), 1e-4f);
+        EXPECT_NEAR(pitch * (resolution - 5), 2.f * std::sqrt(25.25f), 1e-4f);
         for (float sign : {-1.f, 1.f}) {
             const auto small = at(sign * 0.49f * pitch);
             ASSERT_TRUE(small.isValid());
@@ -156,12 +157,19 @@ TEST(ShadowProjection, SnapsBothAxesAtHalfTexelForPositiveAndNegativePositions) 
 
 TEST(ShadowProjection, ReservesSpaceForSnappingAtTheEdgeOfTheSlice) {
     const auto projection = Geometry::ortho(-4.f, 4.f, -0.01f, 0.01f, 1.f, 100.f);
-    const auto world = Geometry::translate<float>({0.52f, 0.f, 0.f});
-    const auto cascade = ShadowCascade::fit(world, projection, 1.f, 1.02f, {0, 0, -1}, 8);
-    ASSERT_TRUE(cascade.isValid());
-    const auto vp = cascade.projection * cascade.view;
-    EXPECT_GE((vp * Vec4f{-3.48f, 0, -1, 1}).x(), -1.f);
-    EXPECT_LE((vp * Vec4f{4.52f, 0, -1, 1}).x(), 1.f);
+    const auto initial = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 1.02f, {0, 0, -1}, 64);
+    ASSERT_TRUE(initial.isValid());
+    const float pitch = initial.projectionBounds.getSize().x() / 64.f;
+    for (float phase : {-0.501f, -0.5f, -0.499f, 0.499f, 0.5f, 0.501f}) {
+        const auto world = Geometry::translate<float>({phase * pitch, 0.f, 0.f});
+        const auto cascade = ShadowCascade::fit(world, projection, 1.f, 1.02f, {0, 0, -1}, 64);
+        ASSERT_TRUE(cascade.isValid());
+        const auto vp = cascade.projection * cascade.view * world;
+        for (float x : {-4.f, 4.f}) {
+            const float edge = (vp * Vec4f{x, 0, -1, 1}).x();
+            EXPECT_GE((1.f - std::abs(edge)) * 32.f, 2.f - 1e-5f);
+        }
+    }
 }
 
 TEST(ShadowProjection, KeepsScaledOffCenterSliceInsideAtLargeCoordinates) {
@@ -213,9 +221,42 @@ TEST(ShadowProjection, ReceiverGuardFollowsTheSliceInsideTheSnappedMap) {
             const auto hi = cascade.view * (world * Vec3f{4, 3, -1});
             EXPECT_TRUE(query.contains(lo));
             EXPECT_TRUE(query.contains(hi));
+            // Compare against the unpadded slice to isolate the filter from the
+            // floating-point safety margin, which grows with world coordinates.
+            const auto slice = ShadowCascade::fit(world, projection, 1.f, 8.f, sun);
+            ASSERT_TRUE(slice.isValid());
             for (uint8_t axis = 0; axis < 2; ++axis) {
-                EXPECT_NEAR(query.getMin()(axis), (std::max)(map.getMin()(axis), lo(axis) - texel), 1e-4f);
-                EXPECT_NEAR(query.getMax()(axis), (std::min)(map.getMax()(axis), hi(axis) + texel), 1e-4f);
+                EXPECT_LE(query.getMin()(axis), lo(axis) - 2.f * texel);
+                EXPECT_GE(query.getMax()(axis), hi(axis) + 2.f * texel);
+                const float shift = cascade.view(axis, 3);
+                const float start = slice.receiverBounds.getMin()(axis) + shift;
+                const float end = slice.receiverBounds.getMax()(axis) + shift;
+                EXPECT_NEAR(start - query.getMin()(axis), 2.f * texel, 1e-5f);
+                EXPECT_NEAR(query.getMax()(axis) - end, 2.f * texel, 1e-5f);
+            }
+        }
+    }
+}
+
+TEST(ShadowProjection, TightMapPadsEachAxisByTwoFinalTexels) {
+    const auto projection = Geometry::ortho(-2.f, 4.f, -1.f, 3.f, 1.f, 100.f);
+    const auto world = Geometry::translate<float>({10, -2, 4});
+    for (uint32_t size : {5u, 64u, 511u, 2048u}) {
+        const auto cascade = ShadowCascade::fit(world, projection, 1.f, 8.f, {0, 0, -1}, size, false);
+        ASSERT_TRUE(cascade.isValid());
+        EXPECT_FALSE(cascade.stabilized);
+        EXPECT_EQ(cascade.mapResolution, size);
+        EXPECT_EQ(cascade.projectionBounds.getMin(), cascade.receiverBounds.getMin());
+        EXPECT_EQ(cascade.projectionBounds.getMax(), cascade.receiverBounds.getMax());
+        const auto extent = cascade.projectionBounds.getSize();
+        EXPECT_NEAR(extent.x() * (size - 4) / size, 6.f, 1e-4f);
+        EXPECT_NEAR(extent.y() * (size - 4) / size, 4.f, 1e-4f);
+        const auto vp = cascade.projection * cascade.view * world;
+        for (float x : {-2.f, 4.f}) {
+            for (float y : {-1.f, 3.f}) {
+                const auto clip = vp * Vec4f{x, y, -1, 1};
+                EXPECT_NEAR(std::abs(clip.x()), 1.f - 4.f / size, 2e-5f);
+                EXPECT_NEAR(std::abs(clip.y()), 1.f - 4.f / size, 2e-5f);
             }
         }
     }
@@ -352,14 +393,17 @@ TEST_F(DirectionalShadows, ReceiverBiasUsesTheFinalDepthRangeAndTexelSize) {
     settings.resolution = 1024;
     sun->setDirectionalShadowSettings(settings);
     prepare();
-    EXPECT_FLOAT_EQ(cascade.getNormalizedDepthBias(), bias * 0.5f);
+    // The tight fit spans resolution - 4 usable texels, not the full map.
+    const float finerTexel = texel * (512.f - 4.f) / (1024.f - 4.f);
+    const float finerBias = finerTexel / (cascade.lightFar - cascade.lightNear);
+    EXPECT_FLOAT_EQ(cascade.getNormalizedDepthBias(), finerBias);
 
     TestMesh upstream{Geometry::BoundingBoxf{{0, 40, -2}, {1, 41, -1}}};
     scene->getRoot().attachMeshInstance(&upstream);
     prepare();
     ASSERT_LT(cascade.lightNear, 0.f);
-    EXPECT_LT(cascade.getNormalizedDepthBias(), bias * 0.5f);
-    EXPECT_FLOAT_EQ(cascade.getNormalizedDepthBias() * (cascade.lightFar - cascade.lightNear), texel * 0.5f);
+    EXPECT_LT(cascade.getNormalizedDepthBias(), finerBias);
+    EXPECT_FLOAT_EQ(cascade.getNormalizedDepthBias() * (cascade.lightFar - cascade.lightNear), finerTexel);
 }
 
 TEST_F(DirectionalShadows, RejectsInvalidBiasTermsIndependently) {
@@ -408,6 +452,25 @@ TEST_F(DirectionalShadows, RequestsDepthStorageOnlyForValidCascadesEvenWithoutSt
     EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
 }
 
+TEST_F(DirectionalShadows, RejectsMapsWithoutRoomForTheGuardAndClearsPreviousResults) {
+    for (bool stable : {true, false}) {
+        settings.stabilize = stable;
+        const uint32_t minimum = stable ? 6u : 5u;
+        settings.resolution = minimum;
+        sun->setDirectionalShadowSettings(settings);
+        prepare();
+        ASSERT_TRUE(view.getShadowCascade().isValid());
+        EXPECT_EQ(view.getShadowCascade().mapResolution, minimum);
+        for (uint32_t size = minimum; size-- > 0;) {
+            settings.resolution = size;
+            sun->setDirectionalShadowSettings(settings);
+            prepare();
+            EXPECT_FALSE(view.getShadowCascade().isValid());
+            EXPECT_EQ(view.getShadowCascade().mapResolution, 0u);
+        }
+    }
+}
+
 TEST_F(DirectionalShadows, StabilizationUsesSnapshotSettingsAndExtendsOnlyDepth) {
     sun->setDirection({0, 0, -1});
     auto* eye = view.getCamera()->getParent();
@@ -426,7 +489,7 @@ TEST_F(DirectionalShadows, StabilizationUsesSnapshotSettingsAndExtendsOnlyDepth)
     EXPECT_EQ(stable.projection * stable.view, expected.projection * expected.view);
 
     prepare();
-    const auto tight = ShadowCascade::fit(world, projection, 0.05f, 30.f, {0, 0, -1});
+    const auto tight = ShadowCascade::fit(world, projection, 0.05f, 30.f, {0, 0, -1}, 512, false);
     const auto& actual = view.getShadowCascade();
     EXPECT_EQ(actual.projection * actual.view, tight.projection * tight.view);
     EXPECT_NE(actual.projection, stable.projection);
@@ -669,9 +732,9 @@ TEST_F(DirectionalShadows, RejectsUnusedMapAreaButKeepsGuardContactsAndUpstreamC
         Box{{-1, 0, 18}, {1, 1, 20}},                              // Upstream outside camera.
         Box{{3, 0, 50}, {4, 1, 80}},                               // Unused XY must not extend Z.
         Box{{0, -3, -6}, {1, -2, -5}},                             // Inside the map, outside the query.
-        Box{{2.f + 0.75f * texel, 0, -5}, {3, 1, -4}},             // Guard only.
+        Box{{2.f + 1.75f * texel, 0, -5}, {3, 1, -4}},             // Guard only.
         Box{{edge, 0, -6}, {3, 1, -5}},                            // Exact lateral contact.
-        Box{{2.f + 1.25f * texel, 0, -6}, {3, 1, -5}},             // Beyond the guard.
+        Box{{2.f + 2.25f * texel, 0, -6}, {3, 1, -5}},             // Beyond the guard.
         Box{{-1, 0, -14}, {1, 1, -11}},                            // Downstream.
         Box{{0, 0, -11}, {1, 1, -10}},                             // Far boundary.
         Box{}                                                       // Unknown bounds.
@@ -691,6 +754,31 @@ TEST_F(DirectionalShadows, RejectsUnusedMapAreaButKeepsGuardContactsAndUpstreamC
     for (uint8_t col = 0; col < 4; ++col) {
         EXPECT_FLOAT_EQ(original(0, col), extended(0, col));
         EXPECT_FLOAT_EQ(original(1, col), extended(1, col));
+    }
+}
+
+TEST_F(DirectionalShadows, KeepsUpstreamCastersInTheOuterBandAtAllFourCorners) {
+    using Box = Geometry::BoundingBoxf;
+    const auto projection = Geometry::ortho(-2.f, 2.f, -1.f, 1.f, 1.f, 10.f);
+    for (bool stable : {true, false}) {
+        auto cascade = ShadowCascade::fit(Mat4x4f::identity(), projection, 1.f, 10.f, {0, 0, -1}, 64, stable);
+        ASSERT_TRUE(cascade.isValid());
+        const Vec3f texel = cascade.projectionBounds.getSize() / 64.f;
+        const float x = 2.f + 1.75f * texel.x();
+        const float y = 1.f + 1.75f * texel.y();
+        const float beyondX = 2.f + 2.25f * texel.x();
+        const float beyondY = 1.f + 2.25f * texel.y();
+        TestMesh parts{
+            Box{{x, y, 4}, {x, y, 4}}, Box{{-x, y, 4}, {-x, y, 4}},
+            Box{{x, -y, 4}, {x, -y, 4}}, Box{{-x, -y, 4}, {-x, -y, 4}},
+            Box{{beyondX, 0, 30}, {beyondX, 0, 30}}, Box{{0, -beyondY, 30}, {0, -beyondY, 30}}
+        };
+        scene->getRoot().attachMeshInstance(&parts);
+        snapshot.extract(*scene);
+        cascade.selectCasters(snapshot);
+        EXPECT_EQ(cascade.casters.primitiveIndices, (std::vector<std::size_t>{0, 1, 2, 3}));
+        EXPECT_NEAR(cascade.casterBounds.getMax().z(), 5.f, 1e-4f);
+        scene->getRoot().detachMeshInstance();
     }
 }
 

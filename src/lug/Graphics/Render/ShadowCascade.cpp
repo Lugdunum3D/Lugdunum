@@ -13,6 +13,10 @@ namespace Render {
 
 namespace {
 
+// A 3x3 PCF kernel interpolated between texel centers can touch four texels per axis.
+// Reserve the same support for all sampling modes so switching filters keeps the grid fixed.
+constexpr uint32_t filterGuardTexels = 2;
+
 // Measure offsets before translating the camera so the radius is independent of its position.
 float sliceRadius(const std::array<Math::Vec3f, 8>& corners, const Math::Vec3f& center,
                   const Math::Mat4x4f& cameraToWorld) {
@@ -34,11 +38,18 @@ float sliceRadius(const std::array<Math::Vec3f, 8>& corners, const Math::Vec3f& 
 
 ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math::Mat4x4f& cameraProjection,
                                  float splitNear, float splitFar, const Math::Vec3f& lightDirection,
-                                 uint32_t stabilizationResolution) {
+                                 uint32_t resolution, bool stabilize) {
+    const bool stabilized = resolution && stabilize;
+    // Measure both margins in texels of the final map, before computing the pitch.
+    const double usableTexels = static_cast<double>(resolution) - 2 * filterGuardTexels - (stabilized ? 1 : 0);
+    if (resolution && usableTexels <= 0.0) {
+        return {};
+    }
+
     const float length = lightDirection.length();
     const float projectionDet = cameraProjection.det();
     const float worldDet = cameraToWorld.det();
-    if (stabilizationResolution == 1 || !(splitNear >= 0.f && splitNear < splitFar) ||
+    if (!(splitNear >= 0.f && splitNear < splitFar) ||
         !std::isfinite(splitFar) ||
         length == 0.f || !std::isfinite(length) || projectionDet == 0.f || !std::isfinite(projectionDet) ||
         worldDet == 0.f || !std::isfinite(worldDet)) {
@@ -95,7 +106,7 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
                          (std::max)({1.f, lo.length(), hi.length()});
     result.view(2, 3) = -hi.z() - margin;
     const float depth = hi.z() - lo.z() + 2.f * margin;
-    if (stabilizationResolution) {
+    if (stabilized) {
         result.stabilized = true;
         Math::Vec3f center(0.f);
         for (const auto& corner : corners) {
@@ -105,10 +116,8 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
         const auto lightCenter = cameraToLight * center;
         const float radius = sliceRadius(corners, center, cameraToWorld);
 
-        // Snapping can move the center half a texel on either axis. Reserve that space
-        // inside the final square: halfExtent - halfExtent / resolution >= radius.
-        const double resolution = stabilizationResolution;
-        const float halfExtent = static_cast<float>(radius * resolution / (resolution - 1.0));
+        // The snapped center can move by half a texel on either axis.
+        const float halfExtent = static_cast<float>(static_cast<double>(radius) * resolution / usableTexels);
         if (!(halfExtent > 0.f) || !std::isfinite(halfExtent)) {
             return {};
         }
@@ -121,9 +130,8 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
         result.view(1, 3) = -snap(lightCenter.y());
         result.projectionBounds = {{-halfExtent, -halfExtent, -depth}, {halfExtent, halfExtent, 0.f}};
 
-        // The slice bounds precede snapping. Translate them into the final light view,
-        // keeping a one-texel guard for neighboring samples inside the map.
-        const float guard = margin + static_cast<float>(texel);
+        // Keep only casters that can affect the slice or a neighboring filter sample.
+        const float guard = margin + static_cast<float>(filterGuardTexels * texel);
         const float tx = result.view(0, 3);
         const float ty = result.view(1, 3);
         result.receiverBounds = {
@@ -131,14 +139,19 @@ ShadowCascade ShadowCascade::fit(const Math::Mat4x4f& cameraToWorld, const Math:
             {(std::min)(halfExtent, hi.x() + tx + guard), (std::min)(halfExtent, hi.y() + ty + guard), 0.f}
         };
     } else {
-        result.receiverBounds = {{lo.x() - margin, lo.y() - margin, -depth},
-                                 {hi.x() + margin, hi.y() + margin, 0.f}};
+        // A tight rectangular projection has a different texel pitch on each axis.
+        const double padScale = resolution ? filterGuardTexels / usableTexels : 0.0;
+        const float padX = margin + static_cast<float>((hi.x() - lo.x() + 2.0 * margin) * padScale);
+        const float padY = margin + static_cast<float>((hi.y() - lo.y() + 2.0 * margin) * padScale);
+        result.receiverBounds = {{lo.x() - padX, lo.y() - padY, -depth},
+                                 {hi.x() + padX, hi.y() + padY, 0.f}};
         result.projectionBounds = result.receiverBounds;
     }
     result.updateProjection(0.f);
     if (!result.isValid()) {
         return {};
     }
+    result.mapResolution = resolution;
     result.splitNear = splitNear;
     result.splitFar = splitFar;
     return result;
