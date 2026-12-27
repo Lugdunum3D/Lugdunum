@@ -33,7 +33,8 @@ namespace Render {
 class ShadowMapPass final {
 public:
     static bool supportsComparison(const Renderer& renderer);
-    static std::unique_ptr<ShadowMapPass> create(const Renderer& renderer, uint32_t resolution, std::size_t frameCount);
+    static std::unique_ptr<ShadowMapPass> create(const Renderer& renderer, uint32_t resolution,
+                                                  std::size_t frameCount, uint32_t layerCount = 1);
 
     /// Record the depth pass and return the number of draws after material filtering.
     uint32_t record(const API::CommandBuffer& commands, uint32_t frameIndex,
@@ -51,11 +52,15 @@ private:
 
     bool initPipeline(const Renderer& renderer, VkFormat format, uint32_t resolution);
 
+    struct Layer {
+        API::ImageView attachment;
+        API::Framebuffer framebuffer;
+    };
+
     struct Frame {
         API::Image depth;
-        API::ImageView attachment;
         API::ImageView sampledArray;
-        API::Framebuffer framebuffer;
+        std::vector<Layer> layers;
     };
 
     // Views reference their image and images reference the shared allocation.

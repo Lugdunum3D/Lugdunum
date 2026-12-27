@@ -25,7 +25,7 @@ bool ImageView::build(API::ImageView& imageView, VkResult* returnResult) {
             /* createInfo.subresourceRange.aspectMask */ _aspectFlags,
             /* createInfo.subresourceRange.baseMipLevel */ 0,
             /* createInfo.subresourceRange.levelCount */ _levelCount,
-            /* createInfo.subresourceRange.baseArrayLayer */ 0,
+            /* createInfo.subresourceRange.baseArrayLayer */ _baseArrayLayer,
             /* createInfo.subresourceRange.layerCount */ _layerCount
         }
     };

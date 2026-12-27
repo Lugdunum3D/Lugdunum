@@ -28,7 +28,7 @@ constexpr uint32_t matrixSize = sizeof(Math::Mat4x4f);
 static_assert(matrixSize == 64, "Shadow transforms must match the two GLSL mat4 push constants");
 constexpr VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 
-VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution, bool comparison) {
+VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution, uint32_t layerCount, bool comparison) {
     const auto& limits = gpu.properties.limits;
     if (resolution > limits.maxFramebufferWidth || resolution > limits.maxFramebufferHeight ||
         resolution > limits.maxViewportDimensions[0] || resolution > limits.maxViewportDimensions[1]) {
@@ -50,7 +50,7 @@ VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution, b
         if (vkGetPhysicalDeviceImageFormatProperties(gpu.handle, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                                      depthUsage, 0, &properties) == VK_SUCCESS &&
             resolution <= properties.maxExtent.width && resolution <= properties.maxExtent.height &&
-            (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+            layerCount <= properties.maxArrayLayers && (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
             return format;
         }
     }
@@ -60,7 +60,7 @@ VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution, b
 } // namespace
 
 bool ShadowMapPass::supportsComparison(const Renderer& renderer) {
-    return selectDepthFormat(*renderer.getDevice().getPhysicalDeviceInfo(), 1, true) != VK_FORMAT_UNDEFINED;
+    return selectDepthFormat(*renderer.getDevice().getPhysicalDeviceInfo(), 1, 1, true) != VK_FORMAT_UNDEFINED;
 }
 
 VkDescriptorImageInfo ShadowMapPass::getRawDepth(uint32_t frameIndex) const {
@@ -76,11 +76,16 @@ VkDescriptorImageInfo ShadowMapPass::getLightingDepth(uint32_t frameIndex, bool 
     return info;
 }
 
-std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, uint32_t resolution, std::size_t frameCount) {
+std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, uint32_t resolution,
+                                                     std::size_t frameCount, uint32_t layerCount) {
+    if (!resolution || !frameCount || !layerCount || layerCount > ::lug::Graphics::Render::MaxShadowCascades) {
+        LUG_LOG.warn("ShadowMapPass: Invalid target (resolution {}, frames {}, layers {})", resolution, frameCount, layerCount);
+        return nullptr;
+    }
     const auto& device = renderer.getDevice();
-    const auto format = selectDepthFormat(*device.getPhysicalDeviceInfo(), resolution, renderer.usesShadowComparison());
-    if (!resolution || !frameCount || format == VK_FORMAT_UNDEFINED) {
-        LUG_LOG.warn("ShadowMapPass: No supported sampled depth target for resolution {}", resolution);
+    const auto format = selectDepthFormat(*device.getPhysicalDeviceInfo(), resolution, layerCount, renderer.usesShadowComparison());
+    if (format == VK_FORMAT_UNDEFINED) {
+        LUG_LOG.warn("ShadowMapPass: No supported sampled depth target for resolution {} with {} layers", resolution, layerCount);
         return nullptr;
     }
 
@@ -94,7 +99,7 @@ std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, u
     image.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
     image.setExtent({resolution, resolution, 1});
     image.setUsage(depthUsage);
-    image.setArrayLayers(1);
+    image.setArrayLayers(layerCount);
 
     API::Builder::DeviceMemory memory(device);
     memory.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -118,24 +123,35 @@ std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, u
         API::Builder::ImageView view(device, frame.depth);
         view.setFormat(format);
         view.setAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT);
-        if (!view.build(frame.attachment, &result)) {
-            LUG_LOG.error("ShadowMapPass: Failed to create depth attachment view ({})", result);
-            return nullptr;
-        }
         view.setViewType(VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+        view.setLayerCount(layerCount);
         if (!view.build(frame.sampledArray, &result)) {
             LUG_LOG.error("ShadowMapPass: Failed to create depth array view ({})", result);
             return nullptr;
         }
 
-        API::Builder::Framebuffer framebuffer(device);
-        framebuffer.setRenderPass(pass->_opaquePipeline.getRenderPass());
-        framebuffer.addAttachment(&frame.attachment);
-        framebuffer.setWidth(resolution);
-        framebuffer.setHeight(resolution);
-        if (!framebuffer.build(frame.framebuffer, &result)) {
-            LUG_LOG.error("ShadowMapPass: Failed to create depth framebuffer ({})", result);
-            return nullptr;
+        // Each framebuffer writes one slice of the same sampled array.
+        frame.layers.resize(layerCount);
+        view.setViewType(VK_IMAGE_VIEW_TYPE_2D);
+        view.setLayerCount(1);
+        for (uint32_t i = 0; i < layerCount; ++i) {
+            auto& layer = frame.layers[i];
+            view.setBaseArrayLayer(i);
+            if (!view.build(layer.attachment, &result)) {
+                LUG_LOG.error("ShadowMapPass: Failed to create depth view for layer {} ({})", i, result);
+                return nullptr;
+            }
+
+            API::Builder::Framebuffer framebuffer(device);
+            framebuffer.setRenderPass(pass->_opaquePipeline.getRenderPass());
+            framebuffer.addAttachment(&layer.attachment);
+            framebuffer.setWidth(resolution);
+            framebuffer.setHeight(resolution);
+            framebuffer.setLayers(1);
+            if (!framebuffer.build(layer.framebuffer, &result)) {
+                LUG_LOG.error("ShadowMapPass: Failed to create framebuffer for layer {} ({})", i, result);
+                return nullptr;
+            }
         }
     }
 
@@ -234,10 +250,15 @@ uint32_t ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t fram
                                const ::lug::Graphics::Render::RenderScene& scene,
                                const ::lug::Graphics::Render::ShadowCascade& cascade) const {
     const auto& frame = _frames[frameIndex];
+    // This entry point records a single cascade and transitions just one layer.
+    if (frame.layers.size() != 1) {
+        LUG_LOG.error("ShadowMapPass: Single-cascade recording requires a single-layer target");
+        return 0;
+    }
     VkClearValue clear{};
     clear.depthStencil = {1.f, 0};
     const VkRect2D area{{0, 0}, {cascade.mapResolution, cascade.mapResolution}};
-    commands.beginRenderPass(*_opaquePipeline.getRenderPass(), {frame.framebuffer, area, {clear}});
+    commands.beginRenderPass(*_opaquePipeline.getRenderPass(), {frame.layers.front().framebuffer, area, {clear}});
     commands.bindPipeline(_opaquePipeline);
     // The receiver already applies the constant term. Set the slope even when it is zero.
     commands.setDepthBias(0.f, 0.f, cascade.slopeBias);
