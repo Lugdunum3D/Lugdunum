@@ -241,13 +241,6 @@ The top-level `BUILD_SAMPLES` option enables Hello, Stress and, when its assets 
 Renders a colored triangle.
 <br><br><br><br>
 
-### [Cube](./samples/cube)
-
-<img src="./doc/cube.jpg" height="96px" align="left">
-
-This basic example draws a procedurally generated rotating cube.
-<br><br><br><br>
-
 ### [Sphere PBR](./samples/sphere_pbr)
 
 <img src="./doc/sphere_pbr.jpg" height="96px" align="left">
