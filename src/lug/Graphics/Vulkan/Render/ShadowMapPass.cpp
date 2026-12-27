@@ -28,7 +28,7 @@ constexpr uint32_t matrixSize = sizeof(Math::Mat4x4f);
 static_assert(matrixSize == 64, "Shadow transforms must match the two GLSL mat4 push constants");
 constexpr VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 
-VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution) {
+VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution, bool comparison) {
     const auto& limits = gpu.properties.limits;
     if (resolution > limits.maxFramebufferWidth || resolution > limits.maxFramebufferHeight ||
         resolution > limits.maxViewportDimensions[0] || resolution > limits.maxViewportDimensions[1]) {
@@ -37,6 +37,15 @@ VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution) {
 
     // The image builder takes a sorted set, so choose the precision in preference order here.
     for (auto format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}) {
+        if (comparison) {
+            // Vulkan permits implementation-specific comparison weights without this bit.
+            // Require conventional bilinear weights for the optimized kernels.
+            VkFormatProperties features{};
+            vkGetPhysicalDeviceFormatProperties(gpu.handle, format, &features);
+            if (!(features.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
+                continue;
+            }
+        }
         VkImageFormatProperties properties{};
         if (vkGetPhysicalDeviceImageFormatProperties(gpu.handle, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                                      depthUsage, 0, &properties) == VK_SUCCESS &&
@@ -50,9 +59,26 @@ VkFormat selectDepthFormat(const PhysicalDeviceInfo& gpu, uint32_t resolution) {
 
 } // namespace
 
+bool ShadowMapPass::supportsComparison(const Renderer& renderer) {
+    return selectDepthFormat(*renderer.getDevice().getPhysicalDeviceInfo(), 1, true) != VK_FORMAT_UNDEFINED;
+}
+
+VkDescriptorImageInfo ShadowMapPass::getRawDepth(uint32_t frameIndex) const {
+    return {static_cast<VkSampler>(_raw), static_cast<VkImageView>(_frames[frameIndex].sampledArray),
+            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+}
+
+VkDescriptorImageInfo ShadowMapPass::getLightingDepth(uint32_t frameIndex, bool pcf) const {
+    auto info = getRawDepth(frameIndex);
+    if (static_cast<VkSampler>(_hard)) {
+        info.sampler = static_cast<VkSampler>(pcf ? _pcf : _hard);
+    }
+    return info;
+}
+
 std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, uint32_t resolution, std::size_t frameCount) {
     const auto& device = renderer.getDevice();
-    const auto format = selectDepthFormat(*device.getPhysicalDeviceInfo(), resolution);
+    const auto format = selectDepthFormat(*device.getPhysicalDeviceInfo(), resolution, renderer.usesShadowComparison());
     if (!resolution || !frameCount || format == VK_FORMAT_UNDEFINED) {
         LUG_LOG.warn("ShadowMapPass: No supported sampled depth target for resolution {}", resolution);
         return nullptr;
@@ -121,9 +147,23 @@ std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, u
     sampler.setAddressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
     sampler.setAddressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
     sampler.setBorderColor(VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE);
-    if (!sampler.build(pass->_sampler, &result)) {
-        LUG_LOG.error("ShadowMapPass: Failed to create depth sampler ({})", result);
+    if (!sampler.build(pass->_raw, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to create raw depth sampler ({})", result);
         return nullptr;
+    }
+
+    if (renderer.usesShadowComparison()) {
+        sampler.enableComparison(VK_COMPARE_OP_LESS_OR_EQUAL);
+        if (!sampler.build(pass->_hard, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create hard shadow sampler ({})", result);
+            return nullptr;
+        }
+        sampler.setMinFilter(VK_FILTER_LINEAR);
+        sampler.setMagFilter(VK_FILTER_LINEAR);
+        if (!sampler.build(pass->_pcf, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create PCF sampler ({})", result);
+            return nullptr;
+        }
     }
 
     return pass;

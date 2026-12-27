@@ -33,17 +33,18 @@ struct LUG_GRAPHICS_API ShadowCascade {
 
     // All bounds use the same light view. The caster query can be tighter than the map.
     Math::Geometry::BoundingBoxf projectionBounds; // Map footprint and depth before extending towards the light.
-    Math::Geometry::BoundingBoxf receiverBounds;   // Camera slice plus a one-texel XY guard when stabilized.
+    Math::Geometry::BoundingBoxf receiverBounds;   // Camera slice padded for the filter footprint in XY.
     Math::Geometry::BoundingBoxf casterBounds; // Union of selected, known bounds only.
     Visibility casters; // Candidates count only primitives with castShadows enabled.
 
     bool isValid() const { return frustum.isValid(); }
 
     /// The world-space direction follows the light rays. Invalid input returns an empty cascade.
-    /// Use zero for a tight XY fit, or the shadow map width (at least two texels) for a stable square.
+    /// A map reserves two texels per edge, plus half a texel for snapping when stabilized.
+    /// Resolution zero gives the unpadded camera slice for geometry-only queries.
     static ShadowCascade fit(const Math::Mat4x4f& cameraToWorld, const Math::Mat4x4f& cameraProjection,
                              float splitNear, float splitFar, const Math::Vec3f& lightDirection,
-                             uint32_t stabilizationResolution = 0);
+                             uint32_t resolution = 0, bool stabilize = true);
 
     /// Query the full snapshot and refit the depth range from scratch, even on repeated calls.
     void selectCasters(const RenderScene& scene);

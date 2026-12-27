@@ -4,6 +4,7 @@
 
 #include <lug/Config.hpp>
 #include <lug/Graphics/Render/Light.hpp>
+#include <lug/Graphics/Render/RenderScene.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/DescriptorSetLayout.hpp>
@@ -48,11 +49,10 @@ Forward::~Forward() {
 }
 
 bool Forward::initShadowFallback(const API::CommandBuffer& commands) {
-    // A sampler2DArray descriptor must remain valid even for scenes without a sun.
-    // The shader reads raw depth from .r, so a single white UNORM texel suffices.
+    // The descriptor must match the model shader even when no sun is active.
     const auto& device = _renderer.getDevice();
     API::Builder::Image image(device);
-    image.setPreferedFormats({VK_FORMAT_R8_UNORM});
+    image.setPreferedFormats({VK_FORMAT_D16_UNORM});
     image.setFeatureFlags(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
     image.setExtent({1, 1, 1});
     image.setUsage(VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
@@ -65,8 +65,11 @@ bool Forward::initShadowFallback(const API::CommandBuffer& commands) {
     API::Builder::ImageView view(device, _shadowFallback.image);
     view.setFormat(_shadowFallback.image.getFormat());
     view.setViewType(VK_IMAGE_VIEW_TYPE_2D_ARRAY);
-    view.setAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT);
+    view.setAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT);
     API::Builder::Sampler sampler(device);
+    if (_renderer.usesShadowComparison()) {
+        sampler.enableComparison(VK_COMPARE_OP_LESS_OR_EQUAL);
+    }
     sampler.setMinFilter(VK_FILTER_NEAREST);
     sampler.setMagFilter(VK_FILTER_NEAREST);
     sampler.setMipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST);
@@ -78,15 +81,16 @@ bool Forward::initShadowFallback(const API::CommandBuffer& commands) {
     barrier.imageMemoryBarriers.resize(1);
     auto& transition = barrier.imageMemoryBarriers.front();
     transition.image = &_shadowFallback.image;
+    transition.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
     transition.srcAccessMask = 0;
     transition.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     transition.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     commands.pipelineBarrier(barrier, 0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-    const VkClearColorValue white{{1.f, 1.f, 1.f, 1.f}};
-    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(static_cast<VkCommandBuffer>(commands), static_cast<VkImage>(_shadowFallback.image),
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &white, 1, &range);
+    const VkClearDepthStencilValue lit{1.f, 0};
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    vkCmdClearDepthStencilImage(static_cast<VkCommandBuffer>(commands), static_cast<VkImage>(_shadowFallback.image),
+                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &lit, 1, &range);
 
     transition.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     transition.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -191,11 +195,14 @@ bool Forward::render(
 
     const auto& cascade = _renderView.getShadowCascade();
     _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
+    using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
+    const auto* shadowLight = scene.getShadowLight();
+    const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
     VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
         stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascade);
-        sampledDepth = _shadowMapPass->getSampledDepth(currentImageIndex);
-        _renderer.getRenderWindow()->publishShadowMap(_renderView, sampledDepth);
+        sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
+        _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
     } else {
         if (!static_cast<VkSampler>(_fallbackSampler) && !initShadowFallback(frameData.renderCmdBuffer)) {
             LUG_LOG.error("Forward::render: Can't create neutral shadow texture");
@@ -339,10 +346,13 @@ bool Forward::render(
             }
 
             const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun);
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun, filter);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;
+            }
+            if (sun >= 0) {
+                stats.shadowFilterMask |= 1u << static_cast<uint32_t>(filter);
             }
             frameData.shadowBuffers.push_back(shadowBuffer);
 

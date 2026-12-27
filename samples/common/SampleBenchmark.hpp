@@ -24,11 +24,13 @@ class Renderer;
 
 class SampleBenchmark {
 public:
+    enum class Shadows { None, Resolution, Filtering };
+
     struct Options {
         bool quick{false};
         bool vsync{false};
         bool culling{false};
-        bool shadows{false};
+        Shadows shadows{Shadows::None};
         std::string inspectorModes; // A alone (no ImGui), or an ordered sequence of B through F.
     };
 
@@ -40,7 +42,7 @@ public:
         std::size_t gridSide{0};
         const char* mode{""};
         bool bloom{false};
-        uint32_t shadowResolution{0};
+        ShadowBenchmark::Case shadow{};
     };
 
     static bool parseOptions(int argc, char* argv[], Options& options);
@@ -50,7 +52,8 @@ public:
     void addCullingPair(Scenario scenario);
     bool isInspector() const { return !_options.inspectorModes.empty(); }
     void addInspectorCases(Scenario scenario);
-    bool isShadows() const { return _options.shadows; }
+    bool isShadows() const { return _options.shadows != Shadows::None; }
+    bool isFiltering() const { return _options.shadows == Shadows::Filtering; }
     void addShadowCases(Scenario scenario, lug::Graphics::Render::Light& sun, float maxDistance);
     bool start(lug::Graphics::Vulkan::Renderer& renderer, const char* sample);
     // Returns false when the application should stop, including on an export error.

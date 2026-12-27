@@ -27,8 +27,8 @@ bool Application::init(int argc, char* argv[]) {
         _bounds.toggle();
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && !options.shadows && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
@@ -124,6 +124,9 @@ bool Application::initScene() {
     lightBuilder.setDirection({-0.45f, -1.0f, _benchmark && !_benchmark->isShadows() ? 0.55f : 0.12f});
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
+    if (!_benchmark) {
+        shadows.filter = Render::ShadowFilter::PCF3x3;
+    }
     lightBuilder.setDirectionalShadowSettings(shadows);
     _sun = lightBuilder.build();
     if (!ambient || !_sun) {
@@ -179,7 +182,9 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (_showGui) {
         drawOverlay();
         auto& window = *static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow());
-        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls, _sun.get());
+        const auto& renderer = static_cast<const lug::Graphics::Vulkan::Renderer&>(*_graphics.getRenderer());
+        _shadowMap.draw(window, *window.getRenderViews().front(), stats.frame.shadowDrawCalls, _sun.get(),
+                        renderer.usesShadowComparison());
     }
     _bounds.draw(_scene->getRoot(), *getWindow()->getRenderViews().front());
 }

@@ -56,7 +56,7 @@ bool Pipeline::initModel() {
                     _renderer.getInfo().shadersRoot,
                     _renderer.getInfo().renderTechnique,
                     Pipeline::ShaderBuilder::Type::Fragment,
-                    _id
+                    _id, _renderer.usesShadowComparison()
                 );
             } catch(const System::Exception& e) {
                 LUG_LOG.error("{}", e.what());

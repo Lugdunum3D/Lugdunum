@@ -94,6 +94,7 @@
     macro(vkBeginCommandBuffer)                         \
     macro(vkCmdPipelineBarrier)                         \
     macro(vkCmdClearColorImage)                         \
+    macro(vkCmdClearDepthStencilImage)                  \
     macro(vkEndCommandBuffer)                           \
     macro(vkResetCommandBuffer)                         \
     macro(vkQueueSubmit)                                \

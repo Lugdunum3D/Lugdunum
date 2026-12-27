@@ -45,6 +45,7 @@ struct RenderStats {
         uint32_t drawCalls{0};
         uint32_t sceneDrawCalls{0};
         uint32_t shadowDrawCalls{0};
+        uint32_t shadowFilterMask{0}; // One bit per ShadowFilter submitted for lighting across all views.
         uint32_t skyBoxDrawCalls{0};
         uint32_t postProcessDrawCalls{0};
         uint32_t guiDrawCalls{0};

@@ -35,7 +35,7 @@ bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options)) {
-            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-shadows[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+            LUG_LOG.error("Usage: stress [(--benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);

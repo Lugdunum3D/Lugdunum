@@ -9,6 +9,27 @@ namespace {
 using Mode = lug::Graphics::Vulkan::Gui::DepthDisplay::Mode;
 const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.f};
 
+void drawFilter(lug::Graphics::Render::Light& sun, bool comparisonSupported) {
+    using Filter = lug::Graphics::Render::ShadowFilter;
+    const char* filters[] = {"Hard", "PCF 2x2", "PCF 3x3"};
+    auto settings = sun.getDirectionalShadowSettings();
+    int selected = static_cast<int>(comparisonSupported ? settings.filter : Filter::Hard);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Filter");
+    ImGui::SameLine(70.f);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    ImGui::BeginDisabled(!comparisonSupported);
+    if (ImGui::Combo("##ShadowFilter", &selected, filters, IM_ARRAYSIZE(filters))) {
+        settings.filter = static_cast<Filter>(selected);
+        sun.setDirectionalShadowSettings(settings);
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", comparisonSupported ? "Filter sun visibility. The preview always shows unfiltered depth."
+                                                   : "Bilinear depth comparison unavailable. Using hard shadows.");
+    }
+}
+
 void drawBias(lug::Graphics::Render::Light& sun, const lug::Graphics::Render::ShadowCascade& cascade) {
     if (!ImGui::CollapsingHeader("Shadow bias", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
@@ -150,7 +171,7 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
 }
 
 void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-                            uint32_t frameDraws, lug::Graphics::Render::Light* sun) {
+                            uint32_t frameDraws, lug::Graphics::Render::Light* sun, bool comparisonSupported) {
     if (!_enabled) {
         return;
     }
@@ -167,10 +188,11 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
     if (ImGui::Begin("Shadow Map Inspector", &_enabled, ImGuiWindowFlags_AlwaysAutoResize)) {
         const auto& cascade = view.getShadowCascade();
         if (cascade.isValid() && cascade.mapResolution) {
-            ImGui::TextColored(accent, "Directional   /   %u x %u", cascade.mapResolution, cascade.mapResolution);
+            ImGui::TextColored(accent, "Directional  %u x %u", cascade.mapResolution, cascade.mapResolution);
             ImGui::Text("Selected casters  %zu     Draws  %u", cascade.casters.primitiveIndices.size(), frameDraws);
             ImGui::SetItemTooltip("Selected primitives in this view and shadow draws across the last frame after material filtering.");
             if (sun) {
+                drawFilter(*sun, comparisonSupported);
                 drawBias(*sun, cascade);
             }
             drawProjection(cascade, !sun);
