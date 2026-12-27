@@ -246,19 +246,54 @@ bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint
     return true;
 }
 
-uint32_t ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t frameIndex,
-                               const ::lug::Graphics::Render::RenderScene& scene,
-                               const ::lug::Graphics::Render::ShadowCascade& cascade) const {
-    const auto& frame = _frames[frameIndex];
-    // This entry point records a single cascade and transitions just one layer.
-    if (frame.layers.size() != 1) {
-        LUG_LOG.error("ShadowMapPass: Single-cascade recording requires a single-layer target");
-        return 0;
+bool ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t frameIndex,
+                           const ::lug::Graphics::Render::RenderScene& scene,
+                           const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, uint32_t& drawCalls) const {
+    drawCalls = 0;
+    const auto count = cascades.layout.count;
+    if (frameIndex >= _frames.size() || !count || count != _frames[frameIndex].layers.size()) {
+        LUG_LOG.error("ShadowMapPass: No matching target for frame {} and {} cascades", frameIndex, count);
+        return false;
     }
+
+    // Reject a stale configuration before recording any part of the array.
+    const auto& frame = _frames[frameIndex];
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& cascade = cascades.layers[i];
+        if (!cascade.isValid() || cascade.mapResolution != frame.depth.getExtent().width) {
+            LUG_LOG.error("ShadowMapPass: Invalid projection or resolution for layer {}", i);
+            return false;
+        }
+    }
+
+    // Even empty layers need their clear and layout transition.
+    for (uint32_t i = 0; i < count; ++i) {
+        drawCalls += recordLayer(commands, frame.layers[i].framebuffer, scene, cascades.layers[i]);
+    }
+
+    // A shadow texel can be sampled from any screen pixel. Do not restrict the dependency by region.
+    API::CommandBuffer::CmdPipelineBarrier barrier;
+    API::CommandBuffer::CmdPipelineBarrier::ImageMemoryBarrier sampled{};
+    sampled.image = &frame.depth;
+    sampled.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    sampled.subresourceRange.layerCount = count;
+    sampled.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    sampled.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    sampled.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    sampled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    barrier.imageMemoryBarriers.push_back(sampled);
+    commands.pipelineBarrier(barrier, 0, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    return true;
+}
+
+uint32_t ShadowMapPass::recordLayer(const API::CommandBuffer& commands, const API::Framebuffer& framebuffer,
+                                    const ::lug::Graphics::Render::RenderScene& scene,
+                                    const ::lug::Graphics::Render::ShadowCascade& cascade) const {
     VkClearValue clear{};
     clear.depthStencil = {1.f, 0};
     const VkRect2D area{{0, 0}, {cascade.mapResolution, cascade.mapResolution}};
-    commands.beginRenderPass(*_opaquePipeline.getRenderPass(), {frame.layers.front().framebuffer, area, {clear}});
+    commands.beginRenderPass(*_opaquePipeline.getRenderPass(), {framebuffer, area, {clear}});
     commands.bindPipeline(_opaquePipeline);
     // The receiver already applies the constant term. Set the slope even when it is zero.
     commands.setDepthBias(0.f, 0.f, cascade.slopeBias);
@@ -297,19 +332,6 @@ uint32_t ShadowMapPass::record(const API::CommandBuffer& commands, uint32_t fram
         ++drawCalls;
     }
     commands.endRenderPass();
-
-    // A shadow texel can be sampled from any screen pixel. Do not restrict the dependency by region.
-    API::CommandBuffer::CmdPipelineBarrier barrier;
-    API::CommandBuffer::CmdPipelineBarrier::ImageMemoryBarrier sampled{};
-    sampled.image = &frame.depth;
-    sampled.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    sampled.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    sampled.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    sampled.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    sampled.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    barrier.imageMemoryBarriers.push_back(sampled);
-    commands.pipelineBarrier(barrier, 0, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     return drawCalls;
 }
 

@@ -200,7 +200,11 @@ bool Forward::render(
     const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
     VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
-        stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascade);
+        uint32_t drawCalls = 0;
+        if (!_shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, _renderView.getShadowCascades(), drawCalls)) {
+            return false;
+        }
+        stats.shadowDrawCalls += drawCalls;
         sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
         _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
     } else {
