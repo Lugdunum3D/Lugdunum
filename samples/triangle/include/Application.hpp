@@ -1,26 +1,21 @@
 #pragma once
 
 #include <lug/Core/Application.hpp>
-#include <lug/Graphics/Render/Mesh.hpp>
+#include <lug/Graphics/Scene/Scene.hpp>
 
-class Application : public ::lug::Core::Application {
+class Application final : public lug::Core::Application {
 public:
     Application();
-
-    Application(const Application&) = delete;
-    Application(Application&&) = delete;
-
-    Application& operator=(const Application&) = delete;
-    Application& operator=(Application&&) = delete;
-
-    ~Application() override final = default;
-
     bool init(int argc, char* argv[]);
-    bool initTriangleMesh();
 
-    void onEvent(const lug::Window::Event& event) override final;
-    void onFrame(const lug::System::Time& elapsedTime) override final;
+    void onEvent(const lug::Window::Event& event) override;
+    void onFrame(const lug::System::Time&) override {}
 
 private:
-    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Mesh> _triangleMesh;
+    bool createScene();
+    bool createTriangle();
+    bool createCamera();
+    bool createLight();
+
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
 };

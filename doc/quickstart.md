@@ -8,19 +8,19 @@ menu:
 
 # Introduction
 
-Welcome to Lugdunum's quickstart tutorial! In this chapter, we run you through some examples on how to use our 3D engine for your projects.
+Start with [Triangle](#how-triangle-draws-its-first-frame) to build your first mesh. The later chapters also include historical examples from the original engine.
 
 As a reminder, please note that classes mentioned here are linked (in blue) to our [external documentation](https://lugdunum3d.github.io/doc/doxygen/annotated.html).
 
-Here are a few examples of what our engine is capable of. These screenshots were rendered on desktop, but our engine will produce the same exact result on mobile platforms.
+These desktop screenshots show the original engine rendering the same models with different shader settings.
 
-<img src="./doc/Lugdunum/firehydrants.png" width="80%">
+<img src="./firehydrants.png" width="80%">
 > [The FireHydrant model, 4 different shader settings]{#fig:firehydrants}
 
-<img src="./doc/Lugdunum/corsets.png" width="100%">
+<img src="./corsets.png" width="100%">
 > [The Corset model, 5 different shader settings]{#fig:corsets}
 
-<img src="./doc/Lugdunum/helmets.png" width="80%">
+<img src="./helmets.png" width="80%">
 > [The Helmet model, 6 different shader settings]{#fig:helmets}
 
 :::success
@@ -29,35 +29,46 @@ You can download these models online on the [LugBench-Models repository](https:/
 
 ## Requirements
 
-Follow the [Windows x64 build guide](../README.md#build-on-windows-x64) to set up the dependencies and run Hello. The examples below describe the original engine APIs.
+Follow steps 1–4 of the [Windows x64 build guide](../README.md#build-on-windows-x64) from the repository root. Enable `BUILD_SAMPLES` and follow the [Triangle launch instructions](../README.md#triangle).
 
 ## Samples
 
-Most of the code snippets below are sourced from our [Samples in the Lugdunum repository](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples).
+### How Triangle draws its first frame
 
-The following samples from the original tutorial are still in the repository.
+Start in [main.cpp](../samples/triangle/src/main.cpp). It sets up logging, initializes the application and enters the render loop. Before the loop starts, [Application::init()](../samples/triangle/src/Application.cpp) calls four functions to build the scene.
+
+1. `createScene()` creates an empty scene. The application keeps it alive in `_scene`.
+2. `createTriangle()` uses `Builder::Mesh` to build one indexed primitive. Each index selects the same row in the position, normal and color arrays. The scene node holds the mesh and its white material.
+3. `createCamera()` places a perspective camera at `(0, 0, 4)`, points it at the origin and attaches it to the window's first render view.
+4. `createLight()` adds white ambient light. The renderer interpolates the vertex colors across the triangle. Bloom is disabled so the edges stay sharp.
+
+| Index | Position | Vertex color |
+| --- | --- | --- |
+| 0 | `(-1, -1, 0)` | Blue, bottom left |
+| 1 | `(1, -1, 0)` | Green, bottom right |
+| 2 | `(0, 1, 0)` | Red, top |
+
+**Try it.** Swap the first two entries in `colors`, then rebuild and run Triangle. The two bottom corners should exchange colors while the shape stays the same. Compare your result with the [reference image](./triangle.png).
+
+### More samples
+
+[Hello](../README.md#hello) loads a glTF model and adds camera controls. [Stress](../README.md#stress) draws many copies of that model. [Sponza](../README.md#sponza) loads a separate atrium scene.
+
+The following examples from the original tutorial are outside the current desktop build.
 
 Sample name         | Description
 --------------------|--------------------------------------------------------
 [Sample "window"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/window)| This sample demonstrates how to create a window with our API.
-[Sample "triangle"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/triangle) | Most basic Vulkan usage; an RGB triangle.
 [Sample "sphere_pbr"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/sphere_pbr) | More advanced samples with texture loading. This example draws a procedurally generated rotating sphere using PBR, which is lit by 4 directional lights.
 [Sample "spheres_pbr"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/spheres_pbr) | This basic example draws an array of procedurally generated spheres using PBR, the whole array shows a gradient of the PBR parameters. The spheres are also lit by 4 directional lights, and a free moving camera allows to explore the different materials and reflections.
-[Sample "hello"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/hello) | Our ultimate sample. It always contains the latest feature we developed and displays the classic [*Battle Damaged Sci-fi Helmet - PBR* by theblueturtle_](https://sketchfab.com/models/b81008d513954189a063ff901f7abfe4) with a skybox and a free moving camera.
-
-### Screnshots
-
-<img src="./images/samples_screenshots.svg" width="100%"> 
-
-### Building
-
-Enable `BUILD_SAMPLES` when configuring the engine from the repository root. See [Build and run a sample](../README.md#5-build-and-run-a-sample) for Hello, Stress and Sponza.
 
 \pagebreak
 
 # Building a project
 
-Use [Hello](../samples/hello/CMakeLists.txt) as a starting point for an in-tree sample. The [shared CMake functions](../samples/Macros.cmake) link the engine and prepare the shaders and sample resources.
+[Triangle's CMakeLists.txt](../samples/triangle/CMakeLists.txt) contains a single call to `lug_add_desktop_sample(triangle)`. The [top-level project](../CMakeLists.txt) adds the sample when `BUILD_SAMPLES` is enabled. The [shared CMake functions](../samples/Macros.cmake) link the engine and copy the shaders and runtime DLLs next to the executable.
+
+Use [Hello's CMakeLists.txt](../samples/hello/CMakeLists.txt) to see how to include an input configuration, a glTF model and textures.
 
 The [original standalone project example](https://github.com/Lugdunum3D/Lugdunum/blob/b6d6907d034fdba1ffc278b96598eba1d860f0d4/doc/quickstart.md#building-a-project) documents the dependency layout used in 2018.
 
@@ -370,78 +381,32 @@ if (!camera) {
 ```
 
 # Using lug::Core::Application
-To simplify the use of Lugdunum, the engine provides an abstract class named [`Application`](#lug::Core::Application) that helps you get started quicker.
 
-:::info
-The use of this class is not mandatory but strongly recommended
-:::
+[Triangle's application class](../samples/triangle/include/Application.hpp) derives from `lug::Core::Application`. The base class creates the window and runs the frame loop. Set the title and rendering options in the constructor, before calling `lug::Core::Application::init(argc, argv)`.
 
-The first thing to do is to create your class that inherits from it:
 ```cpp
-class Application : public ::lug::Core::Application {
-    // ...
+Application::Application() : lug::Core::Application{{"Triangle", {0, 1, 0}}} {
+    getRenderWindowInfo().windowInitInfo.title = "Lugdunum / Triangle";
+    getGraphicsInfo().rendererInitInfo.bloomEnabled = false;
 }
 ```
 
+Two callbacks handle events and per-frame updates. Triangle requests a clean shutdown when the user closes the window.
 
-As [`Application`](#lug::Core::Application) is an abstract class, you have to override two methods as well as the destructor:
-```cpp
-void onEvent(const lug::Window::Event& event) override final;
-void onFrame(const lug::System::Time& elapsedTime) override final;
-~Application() override final;
-```
-
-Each time an event is triggered by the system, the method `onEvent()` is called. In this *callback* you can check the `event.type` which is referenced in the enum [`Window::Event::Type`](#lug::Window::Event)
- 
 ```cpp
 void Application::onEvent(const lug::Window::Event& event) {
     if (event.type == lug::Window::Event::Type::Close) {
-        // ...
-        close() // Calling lug::Core::Application::close
+        close();
     }
 }
 ```
 
-The second method to override is [`Application::onFrame()`](#lug::Core::Application::onFrame()). This method is called each loop, and you can do whatever pleases you in it, e.g., your application's logic. The `elapsedTime` variable contains the elapsed time since the last call to `onFrame()`.
+Triangle leaves `onFrame()` empty because the scene is static. The engine still draws each frame. For an example that moves the camera in response to input, see [Hello](../samples/hello/src/Application.cpp).
 
-```cpp
-void Application::onFrame(const lug::System::Time& elapsedTime) {
-    _rotation += (0.05f * elapsedTime.getMilliseconds<float>());
+### Initialization defaults
 
-    float x = 20.0f * cos(lug::Math::Geometry::radians(_rotation));
-    float y = 20.0f * sin(lug::Math::Geometry::radians(_rotation));
+The [base application](../include/lug/Core/Application.hpp) initializes the graphics system with Vulkan and the Forward renderer.
 
-    if (_rotation > 360.0f) {
-        _rotation -= 360.0f;
-    }
-
-    auto& renderViews = _graphics.getRenderer()->getWindow()->getRenderViews();
-
-    for (int i = 0; i < 2; ++i) {
-        renderViews[i]->getCamera()->setPosition({x, -10.0f, y}, lug::Graphics::Node::TransformSpace::World);
-        renderViews[i]->getCamera()->lookAt({0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, lug::Graphics::Node::TransformSpace::World);
-    }
-}
-```
-
-The constructor of [`Application`](#lug::Core::Application) takes a structure `Info` defined as follow:
-```cpp
-struct Info {
-    const char* name;
-    Version version;
-};
-```
-
-You can use the initializer list to make it easier:
-```cpp
-lug::Core::Application::Application{{"triangle", {0, 1, 0}}} {
-    // ...
-}
-```
-
-After the constructor phase, you have to call [`Application::init(argc, argv)`](#lug::Core::Application::init()). This method processes two main initialization steps.
-
-First, it will initialize `lug::Graphics::Graphics _graphics;` with these default values: 
 ```cpp
 lug::Graphics::Graphics::InitInfo _graphicsInitInfo{
     lug::Graphics::Renderer::Type::Vulkan,                  // type

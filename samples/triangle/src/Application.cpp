@@ -1,15 +1,20 @@
 #include "Application.hpp"
 
+#include <array>
+#include <cstdint>
 #include <lug/Graphics/Builder/Camera.hpp>
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Builder/Material.hpp>
 #include <lug/Graphics/Builder/Mesh.hpp>
 #include <lug/Graphics/Builder/Scene.hpp>
-#include <lug/Graphics/Renderer.hpp>
-#include <lug/Graphics/Vulkan/Renderer.hpp>
+#include <lug/System/Logger/Logger.hpp>
 
-Application::Application() : lug::Core::Application::Application{{"triangle", {0, 1, 0}}} {
-    getRenderWindowInfo().windowInitInfo.title = "Hello Triangle";
+namespace Builder = lug::Graphics::Builder;
+namespace Render = lug::Graphics::Render;
+
+Application::Application() : lug::Core::Application{{"Triangle", {0, 1, 0}}} {
+    getRenderWindowInfo().windowInitInfo.title = "Lugdunum / Triangle";
+    getGraphicsInfo().rendererInitInfo.bloomEnabled = false;
 }
 
 bool Application::init(int argc, char* argv[]) {
@@ -17,153 +22,104 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
 
-    lug::Graphics::Renderer* renderer = _graphics.getRenderer();
+    return createScene() && createTriangle() && createCamera() && createLight();
+}
 
-    // Build the scene
-    lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> scene;
-    {
-        lug::Graphics::Builder::Scene sceneBuilder(*renderer);
-        sceneBuilder.setName("scene");
-
-        scene = sceneBuilder.build();
-        if (!scene) {
-            LUG_LOG.error("Application: Can't create the scene");
-            return false;
-        }
-    }
-
-    // Build the triangle
-    if (!initTriangleMesh()) {
+bool Application::createScene() {
+    Builder::Scene builder{*getGraphics().getRenderer()};
+    builder.setName("scene");
+    _scene = builder.build();
+    if (!_scene) {
+        LUG_LOG.error("Triangle: Failed to create the scene");
         return false;
     }
-
-    // Attach the triangle
-    {
-        lug::Graphics::Builder::Material materialBuilder(*renderer);
-
-        lug::Graphics::Scene::Node* node = scene->createSceneNode("triangle");
-        scene->getRoot().attachChild(*node);
-
-        node->attachMeshInstance(_triangleMesh, materialBuilder.build());
-    }
-
-    // Attach camera
-    {
-        lug::Graphics::Builder::Camera cameraBuilder(*renderer);
-
-        cameraBuilder.setFovY(45.0f);
-        cameraBuilder.setZNear(0.1f);
-        cameraBuilder.setZFar(100.0f);
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Camera::Camera> camera = cameraBuilder.build();
-        if (!camera) {
-            LUG_LOG.error("Application: Can't create the camera");
-            return false;
-        }
-
-        lug::Graphics::Scene::Node* node = scene->createSceneNode("camera");
-        scene->getRoot().attachChild(*node);
-
-        node->attachCamera(camera);
-
-        node->setPosition({0.0f, 0.0f, 5.0f}, lug::Graphics::Node::TransformSpace::World);
-        camera->lookAt({0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, lug::Graphics::Node::TransformSpace::World);
-
-        // Attach camera to RenderView
-        {
-            auto& renderViews = _graphics.getRenderer()->getWindow()->getRenderViews();
-
-            LUG_ASSERT(renderViews.size() > 0, "There should be at least 1 render view");
-
-            renderViews[0]->attachCamera(camera);
-        }
-    }
-
-    // Attach an ambient light
-    {
-        lug::Graphics::Builder::Light lightBuilder(*renderer);
-
-        lightBuilder.setType(lug::Graphics::Render::Light::Type::Ambient);
-        lightBuilder.setColor({1.0f, 1.0f, 1.0f, 1.0f});
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> light = lightBuilder.build();
-        if (!light) {
-            LUG_LOG.error("Application: Can't create the ambient light");
-            return false;
-        }
-
-        scene->getRoot().attachLight(light);
-    }
-
     return true;
 }
 
-bool Application::initTriangleMesh() {
-    const std::vector<lug::Math::Vec3f> positions = {
-        {-1.0f, -1.0f, 1.0f},
-        {1.0f, -1.0f, 1.0f},
-        {-0.0f, 1.0f, 1.0f}
-    };
-
-    const std::vector<lug::Math::Vec3f> normals = {
+bool Application::createTriangle() {
+    // Each index selects a position, a normal and a color from the same row.
+    const std::array<lug::Math::Vec3f, 3> positions{{
+        {-1.0f, -1.0f, 0.0f},
+        { 1.0f, -1.0f, 0.0f},
+        { 0.0f,  1.0f, 0.0f}
+    }};
+    const std::array<lug::Math::Vec3f, 3> normals{{
         {0.0f, 0.0f, 1.0f},
         {0.0f, 0.0f, 1.0f},
         {0.0f, 0.0f, 1.0f}
+    }};
+    const std::array<lug::Math::Vec4f, 3> colors{{
+        {0.0f, 0.0f, 1.0f, 1.0f}, // Bottom left
+        {0.0f, 1.0f, 0.0f, 1.0f}, // Bottom right
+        {1.0f, 0.0f, 0.0f, 1.0f}  // Top
+    }};
+    const std::array<uint16_t, 3> indices{{0, 1, 2}};
+
+    auto& renderer = *getGraphics().getRenderer();
+    Builder::Mesh builder{renderer};
+    builder.setName("triangle");
+    auto* primitive = builder.addPrimitiveSet();
+    primitive->setMode(Render::Mesh::PrimitiveSet::Mode::Triangles);
+
+    using Attribute = Render::Mesh::PrimitiveSet::Attribute::Type;
+    const auto addBuffer = [primitive](Attribute type, const auto& values) {
+        primitive->addAttributeBuffer(values.data(), sizeof(values[0]), static_cast<uint32_t>(values.size()), type);
     };
+    addBuffer(Attribute::Indice, indices);
+    addBuffer(Attribute::Position, positions);
+    addBuffer(Attribute::Normal, normals);
+    addBuffer(Attribute::Color, colors);
 
-    const std::vector<lug::Math::Vec4f> colors = {
-        {0.0f, 0.0f, 1.0f, 1.0f},
-        {0.0f, 1.0f, 0.0f, 1.0f},
-        {1.0f, 0.0f, 0.0f, 1.0f}
-    };
-
-    const std::vector<uint16_t> indices = {0, 1, 2};
-
-    // Build the mesh
-    {
-        lug::Graphics::Builder::Mesh meshBuilder(*_graphics.getRenderer());
-        meshBuilder.setName("triangle");
-
-        lug::Graphics::Builder::Mesh::PrimitiveSet* primitiveSet = meshBuilder.addPrimitiveSet();
-
-        primitiveSet->setMode(lug::Graphics::Render::Mesh::PrimitiveSet::Mode::Triangles);
-
-        primitiveSet->addAttributeBuffer(
-            indices.data(),
-            sizeof(uint16_t),
-            static_cast<uint32_t>(indices.size()),
-            lug::Graphics::Render::Mesh::PrimitiveSet::Attribute::Type::Indice
-        );
-
-        primitiveSet->addAttributeBuffer(
-            positions.data(),
-            sizeof(lug::Math::Vec3f),
-            static_cast<uint32_t>(positions.size()),
-            lug::Graphics::Render::Mesh::PrimitiveSet::Attribute::Type::Position
-        );
-
-        primitiveSet->addAttributeBuffer(
-            normals.data(),
-            sizeof(lug::Math::Vec3f),
-            static_cast<uint32_t>(normals.size()),
-            lug::Graphics::Render::Mesh::PrimitiveSet::Attribute::Type::Normal
-        );
-
-        primitiveSet->addAttributeBuffer(
-            colors.data(),
-            sizeof(lug::Math::Vec4f),
-            static_cast<uint32_t>(colors.size()),
-            lug::Graphics::Render::Mesh::PrimitiveSet::Attribute::Type::Color
-        );
-
-        _triangleMesh = meshBuilder.build();
-
-        if (!_triangleMesh) {
-            LUG_LOG.error("Application: Can't create the triangle mesh");
-            return false;
-        }
+    auto mesh = builder.build();
+    auto material = Builder::Material{renderer}.build();
+    if (!mesh || !material) {
+        LUG_LOG.error("Triangle: Failed to create the mesh or material");
+        return false;
     }
 
+    auto* node = _scene->createSceneNode("triangle");
+    _scene->getRoot().attachChild(*node);
+    node->attachMeshInstance(mesh, material);
+    return true;
+}
+
+bool Application::createCamera() {
+    Builder::Camera builder{*getGraphics().getRenderer()};
+    builder.setFovY(45.0f);
+    builder.setZNear(0.1f);
+    builder.setZFar(100.0f);
+
+    auto camera = builder.build();
+    auto& views = getWindow()->getRenderViews();
+    if (!camera || views.empty()) {
+        LUG_LOG.error("Triangle: Missing camera or render view");
+        return false;
+    }
+
+    auto* node = _scene->createSceneNode("camera");
+    _scene->getRoot().attachChild(*node);
+    node->attachCamera(camera);
+
+    using Space = lug::Graphics::Node::TransformSpace;
+    node->setPosition({0.0f, 0.0f, 4.0f}, Space::World);
+    camera->lookAt({0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, Space::World);
+    views.front()->attachCamera(camera);
+    return true;
+}
+
+bool Application::createLight() {
+    // White ambient light preserves the interpolated vertex colors.
+    Builder::Light builder{*getGraphics().getRenderer()};
+    builder.setType(Render::Light::Type::Ambient);
+    builder.setColor({1.0f, 1.0f, 1.0f, 1.0f});
+
+    auto light = builder.build();
+    if (!light) {
+        LUG_LOG.error("Triangle: Failed to create the ambient light");
+        return false;
+    }
+
+    _scene->getRoot().attachLight(light);
     return true;
 }
 
@@ -172,5 +128,3 @@ void Application::onEvent(const lug::Window::Event& event) {
         close();
     }
 }
-
-void Application::onFrame(const lug::System::Time&) {}
