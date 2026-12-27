@@ -20,9 +20,11 @@ class Node;
 
 namespace Render {
 
+// Values are uploaded to shadowBlock.filterMode in forward/shader.frag.
 enum class ShadowFilter : uint8_t {
-    Hard,
-    PCF2x2
+    Hard = 0,
+    PCF2x2 = 1,
+    PCF3x3 = 2
 };
 
 /// CPU settings for a directional light. Keep these out of the shader's Light::Data.

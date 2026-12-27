@@ -32,17 +32,17 @@ struct ShadowData {
     float splitNear{0.f};
     float splitFar{0.f};
     float depthBias{0.f};
-    uint32_t pcf{0};
+    uint32_t filterMode{0};
     uint32_t padding[3]{};
 };
-static_assert(offsetof(ShadowData, lightIndex) == 64 && offsetof(ShadowData, pcf) == 80 &&
+static_assert(offsetof(ShadowData, lightIndex) == 64 && offsetof(ShadowData, filterMode) == 80 &&
               sizeof(ShadowData) == 96, "Shadow UBO layout mismatch");
 
 class LUG_GRAPHICS_API Shadow : public BufferPool<10, sizeof(ShadowData)> {
 public:
     explicit Shadow(Renderer& renderer);
     const SubBuffer* allocate(const API::CommandBuffer& commands, const ::lug::Graphics::Render::ShadowCascade& cascade,
-                              int32_t lightIndex, bool pcf);
+                              int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter);
 };
 
 class LUG_GRAPHICS_API Light : public BufferPool<10, ::lug::Graphics::Render::Light::strideShader * LightsPerBatch + sizeof(uint32_t)> {

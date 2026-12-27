@@ -66,7 +66,7 @@ layout(std140, set = 1, binding = 1) uniform shadowBlock {
     float splitNear;
     float splitFar;
     float depthBias;
-    bool pcf;
+    uint filterMode;
 } shadow;
 
 #if SHADOW_COMPARISON
@@ -197,6 +197,32 @@ vec3 Uncharted2Tonemap(vec3 x) {
 // MAIN BLOCK
 //////////////////////////////////////////////////////////////////////////////
 
+#if SHADOW_COMPARISON
+// Explicit gradients select LOD 0 even after per-fragment early returns.
+float compareSunDepth(vec2 uv, float reference) {
+    return textureGrad(shadowMap, vec4(uv, 0.0, reference), vec2(0.0), vec2(0.0));
+}
+
+float sunPcf3x3(vec2 uv, float reference) {
+    // Interpolate the [1, 2, 1] kernel between adjacent texel centers.
+    // Group its four weights per axis into two bilinear taps (Castano).
+    const vec2 size = vec2(textureSize(shadowMap, 0).xy);
+    const vec2 grid = uv * size - 0.5;
+    const vec2 center = floor(grid) + 0.5;
+    const vec2 phase = fract(grid);
+    const vec2 w0 = 3.0 - 2.0 * phase;
+    const vec2 w1 = 1.0 + 2.0 * phase;
+    const vec2 lo = (center - 1.0 + (2.0 - phase) / w0) / size;
+    const vec2 hi = (center + 1.0 + phase / w1) / size;
+
+    const float top = w0.x * compareSunDepth(lo, reference)
+                    + w1.x * compareSunDepth(vec2(hi.x, lo.y), reference);
+    const float bottom = w0.x * compareSunDepth(vec2(lo.x, hi.y), reference)
+                       + w1.x * compareSunDepth(hi, reference);
+    return (w0.y * top + w1.y * bottom) * (1.0 / 16.0);
+}
+#endif
+
 float sunVisibility(vec3 position) {
     // The stabilized map can extend beyond the camera slice used to collect casters.
     const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
@@ -215,15 +241,20 @@ float sunVisibility(vec3 position) {
 
     const float reference = ndc.z - shadow.depthBias;
 #if SHADOW_COMPARISON
+    // Match ShadowFilter in Render/Light.hpp. PCF2x2 uses a single linear comparison.
+    const uint hard = 0u;
+    const uint pcf3x3 = 2u;
+    if (shadow.filterMode == pcf3x3) {
+        return sunPcf3x3(uv, reference);
+    }
     vec2 sampleUV = uv;
-    if (!shadow.pcf) {
+    if (shadow.filterMode == hard) {
         // Nearest comparison can round across a texel boundary at sub-texel
         // precision. Keep Hard on the same texel as the raw depth reference.
         const vec2 size = vec2(textureSize(shadowMap, 0).xy);
         sampleUV = (floor(uv * size) + 0.5) / size;
     }
-    // Explicit gradients select LOD 0 even after per-fragment early returns.
-    return textureGrad(shadowMap, vec4(sampleUV, 0.0, reference), vec2(0.0), vec2(0.0));
+    return compareSunDepth(sampleUV, reference);
 #else
     const float closest = textureLod(shadowMap, vec3(uv, 0.0), 0.0).r;
     return reference <= closest ? 1.0 : 0.0;

@@ -125,7 +125,7 @@ bool Application::initScene() {
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
     if (!_benchmark) {
-        shadows.filter = Render::ShadowFilter::PCF2x2;
+        shadows.filter = Render::ShadowFilter::PCF3x3;
     }
     lightBuilder.setDirectionalShadowSettings(shadows);
     _sun = lightBuilder.build();

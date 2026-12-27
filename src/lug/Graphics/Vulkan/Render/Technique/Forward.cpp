@@ -195,13 +195,13 @@ bool Forward::render(
 
     const auto& cascade = _renderView.getShadowCascade();
     _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
+    using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
     const auto* shadowLight = scene.getShadowLight();
-    const bool pcf = _renderer.usesShadowComparison() && shadowLight &&
-                     shadowLight->shadows.filter == ::lug::Graphics::Render::ShadowFilter::PCF2x2;
+    const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
     VkDescriptorImageInfo sampledDepth{};
     if (_shadowMapPass) {
         stats.shadowDrawCalls += _shadowMapPass->record(frameData.renderCmdBuffer, currentImageIndex, scene, cascade);
-        sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, pcf);
+        sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
         _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
     } else {
         if (!static_cast<VkSampler>(_fallbackSampler) && !initShadowFallback(frameData.renderCmdBuffer)) {
@@ -346,7 +346,7 @@ bool Forward::render(
             }
 
             const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun, pcf);
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascade, sun, filter);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;

@@ -350,18 +350,21 @@ TEST_F(DirectionalShadows, FilterUsesTheLightSnapshotWithoutChangingDepthOrCaste
     prepare();
     const auto hard = view.getShadowCascade();
     ASSERT_FALSE(hard.casters.primitiveIndices.empty());
-    settings.filter = Render::ShadowFilter::PCF2x2;
-    sun->setDirectionalShadowSettings(settings);
-    ASSERT_NE(snapshot.getShadowLight(), nullptr);
-    EXPECT_EQ(snapshot.getShadowLight()->shadows.filter, Render::ShadowFilter::Hard);
-    prepare();
-    ASSERT_NE(snapshot.getShadowLight(), nullptr);
-    EXPECT_EQ(snapshot.getShadowLight()->shadows.filter, Render::ShadowFilter::PCF2x2);
-    const auto& pcf = view.getShadowCascade();
-    EXPECT_EQ(pcf.view, hard.view);
-    EXPECT_EQ(pcf.projection, hard.projection);
-    EXPECT_EQ(pcf.casters.primitiveIndices, hard.casters.primitiveIndices);
-    EXPECT_EQ(pcf.getNormalizedDepthBias(), hard.getNormalizedDepthBias());
+    for (auto filter : {Render::ShadowFilter::PCF2x2, Render::ShadowFilter::PCF3x3, Render::ShadowFilter::Hard}) {
+        const auto previous = settings.filter;
+        settings.filter = filter;
+        sun->setDirectionalShadowSettings(settings);
+        ASSERT_NE(snapshot.getShadowLight(), nullptr);
+        EXPECT_EQ(snapshot.getShadowLight()->shadows.filter, previous);
+        prepare();
+        ASSERT_NE(snapshot.getShadowLight(), nullptr);
+        EXPECT_EQ(snapshot.getShadowLight()->shadows.filter, filter);
+        const auto& cascade = view.getShadowCascade();
+        EXPECT_EQ(cascade.view, hard.view);
+        EXPECT_EQ(cascade.projection, hard.projection);
+        EXPECT_EQ(cascade.casters.primitiveIndices, hard.casters.primitiveIndices);
+        EXPECT_EQ(cascade.getNormalizedDepthBias(), hard.getNormalizedDepthBias());
+    }
 }
 
 TEST_F(DirectionalShadows, BiasFollowsTheSnapshotAndCanBeBypassedWithoutDisablingShadows) {
