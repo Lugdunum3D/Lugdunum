@@ -201,11 +201,11 @@ vec3 Uncharted2Tonemap(vec3 x) {
 
 #if SHADOW_COMPARISON
 // Explicit gradients select LOD 0 even after per-fragment early returns.
-float compareSunDepth(vec2 uv, float reference) {
-    return textureGrad(shadowMap, vec4(uv, 0.0, reference), vec2(0.0), vec2(0.0));
+float compareSunDepth(vec2 uv, float layer, float reference) {
+    return textureGrad(shadowMap, vec4(uv, layer, reference), vec2(0.0), vec2(0.0));
 }
 
-float sunPcf3x3(vec2 uv, float reference) {
+float sunPcf3x3(vec2 uv, float layer, float reference) {
     // Interpolate the [1, 2, 1] kernel between adjacent texel centers.
     // Group its four weights per axis into two bilinear taps (Castano).
     const vec2 size = vec2(textureSize(shadowMap, 0).xy);
@@ -217,22 +217,16 @@ float sunPcf3x3(vec2 uv, float reference) {
     const vec2 lo = (center - 1.0 + (2.0 - phase) / w0) / size;
     const vec2 hi = (center + 1.0 + phase / w1) / size;
 
-    const float top = w0.x * compareSunDepth(lo, reference)
-                    + w1.x * compareSunDepth(vec2(hi.x, lo.y), reference);
-    const float bottom = w0.x * compareSunDepth(vec2(lo.x, hi.y), reference)
-                       + w1.x * compareSunDepth(hi, reference);
+    const float top = w0.x * compareSunDepth(lo, layer, reference)
+                    + w1.x * compareSunDepth(vec2(hi.x, lo.y), layer, reference);
+    const float bottom = w0.x * compareSunDepth(vec2(lo.x, hi.y), layer, reference)
+                       + w1.x * compareSunDepth(hi, layer, reference);
     return (w0.y * top + w1.y * bottom) * (1.0 / 16.0);
 }
 #endif
 
-float sunVisibility(vec3 position) {
-    // The stabilized map can extend beyond the camera slice used to collect casters.
-    const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
-    if (cameraDepth < shadow.splitNear || cameraDepth > shadow.splitFar.x) {
-        return 1.0;
-    }
-
-    const vec4 clip = shadow.lightViewProjection[0] * vec4(position, 1.0);
+float sampleSunCascade(vec3 position, uint cascade) {
+    const vec4 clip = shadow.lightViewProjection[cascade] * vec4(position, 1.0);
     const vec3 ndc = clip.xyz / clip.w;
     // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
     const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
@@ -241,13 +235,14 @@ float sunVisibility(vec3 position) {
         return 1.0;
     }
 
-    const float reference = ndc.z - shadow.depthBias.x;
+    const float layer = float(cascade);
+    const float reference = ndc.z - shadow.depthBias[cascade];
 #if SHADOW_COMPARISON
     // Match ShadowFilter in Render/Light.hpp. PCF2x2 uses a single linear comparison.
     const uint hard = 0u;
     const uint pcf3x3 = 2u;
     if (shadow.filterMode == pcf3x3) {
-        return sunPcf3x3(uv, reference);
+        return sunPcf3x3(uv, layer, reference);
     }
     vec2 sampleUV = uv;
     if (shadow.filterMode == hard) {
@@ -256,11 +251,27 @@ float sunVisibility(vec3 position) {
         const vec2 size = vec2(textureSize(shadowMap, 0).xy);
         sampleUV = (floor(uv * size) + 0.5) / size;
     }
-    return compareSunDepth(sampleUV, reference);
+    return compareSunDepth(sampleUV, layer, reference);
 #else
-    const float closest = textureLod(shadowMap, vec3(uv, 0.0), 0.0).r;
+    const float closest = textureLod(shadowMap, vec3(uv, layer), 0.0).r;
     return reference <= closest ? 1.0 : 0.0;
 #endif
+}
+
+float sunVisibility(vec3 position) {
+    const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
+    if (shadow.cascadeCount == 0u || cameraDepth < shadow.splitNear ||
+        cameraDepth > shadow.splitFar[shadow.cascadeCount - 1u]) {
+        return 1.0;
+    }
+
+    // Use logical camera intervals, even when the fitted projections overlap.
+    // Interior splits belong to the next cascade. The final far plane is inclusive.
+    uint cascade = 0u;
+    while (cascade + 1u < shadow.cascadeCount && cameraDepth >= shadow.splitFar[cascade]) {
+        ++cascade;
+    }
+    return sampleSunCascade(position, cascade);
 }
 
 void main() {
@@ -501,7 +512,7 @@ void main() {
                     const float intensity = max(0.0, pow(theta, lights[i].falloffExponent));
                     Lo += lightFinalColor * intensity;
                 }
-            } else if (i == shadow.lightIndex && shadow.cascadeCount == 1u) {
+            } else if (i == shadow.lightIndex) {
                 Lo += lightFinalColor * sunVisibility(inPositionWorldSpace);
             } else {
                 Lo += lightFinalColor;

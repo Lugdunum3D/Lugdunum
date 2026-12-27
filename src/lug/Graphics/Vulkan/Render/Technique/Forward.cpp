@@ -210,10 +210,8 @@ bool Forward::render(
         _renderer.getRenderWindow()->publishShadowMap(_renderView, _shadowMapPass->getRawDepth(currentImageIndex));
     }
 
-    // Until the lighting shader selects a cascade, the first slice cannot cover the full view.
-    const bool singleMap = _shadowMapPass && layerCount == 1;
     VkDescriptorImageInfo sampledDepth{};
-    if (singleMap) {
+    if (_shadowMapPass) {
         sampledDepth = _shadowMapPass->getLightingDepth(currentImageIndex, filter != ShadowFilter::Hard);
     } else {
         if (!static_cast<VkSampler>(_fallbackSampler) && !initShadowFallback(frameData.renderCmdBuffer)) {
@@ -357,14 +355,14 @@ bool Forward::render(
                 return false;
             }
 
-            // Upload the full view only for the batch owning the sun, even before multi-layer sampling.
+            // Only the batch owning the sun can sample the array. Depth-only views return -1.
             const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
             const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascades, sun, filter);
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;
             }
-            if (singleMap && sun >= 0) {
+            if (sun >= 0) {
                 stats.shadowFilterMask |= 1u << static_cast<uint32_t>(filter);
             }
             frameData.shadowBuffers.push_back(shadowBuffer);

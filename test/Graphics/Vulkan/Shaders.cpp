@@ -6,9 +6,18 @@
 namespace lug {
 namespace Graphics {
 
+TEST(ShadowShaders, CompilesArraySamplingWithHardwareAndManualComparison) {
+    using Pipeline = Vulkan::Render::Pipeline;
+    for (bool comparison : {true, false}) {
+        const auto code = Pipeline::ShaderBuilder::buildShader(LUG_TEST_SHADER_DIR, Render::Technique::Type::Forward,
+            Pipeline::ShaderBuilder::Type::Fragment, Pipeline::getModelBaseId(), comparison);
+        EXPECT_FALSE(code.empty());
+    }
+}
+
 #if defined(ENABLE_LONG_TESTS)
 static void tryToCompileShader(Render::Technique::Type technique, Vulkan::Render::Pipeline::ShaderBuilder::Type type, Vulkan::Render::Pipeline::Id id) {
-    Vulkan::Render::Pipeline::ShaderBuilder::buildShader("./shaders/", technique, type, id);
+    Vulkan::Render::Pipeline::ShaderBuilder::buildShader(LUG_TEST_SHADER_DIR, technique, type, id);
 }
 
 static std::vector<Vulkan::Render::Pipeline::Id> generatePipelineIds() {

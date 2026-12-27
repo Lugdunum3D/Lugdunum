@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cmath>
 #include <lug/Graphics/Render/ShadowCascade.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/LightData.hpp>
 #include <lug/Math/Geometry/Transform.hpp>
@@ -24,6 +26,35 @@ Render::DirectionalShadowCascades fitCascades(uint8_t count, float transition = 
         result.layers[i].depthBiasTexels = 0.25f * (i + 1);
     }
     return result;
+}
+
+// Independent CPU reference for the camera-depth intervals consumed by the PBR shader.
+int cascadeAtDepth(const Vulkan::Render::BufferPool::ShadowData& data, float depth) {
+    if (!data.cascadeCount || depth < data.splitNear || depth > data.splitFar[data.cascadeCount - 1]) {
+        return -1;
+    }
+    const auto first = data.splitFar.begin();
+    const auto last = first + data.cascadeCount - 1;
+    return static_cast<int>(std::upper_bound(first, last, depth) - first);
+}
+
+TEST(ShadowUniform, AssignsInteriorBoundariesToTheNextCascadeAndIncludesTheLastPlane) {
+    EXPECT_EQ(cascadeAtDepth({}, 0.f), -1);
+    for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
+        const auto cascades = fitCascades(count);
+        const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
+        ASSERT_EQ(data.cascadeCount, count);
+        EXPECT_EQ(cascadeAtDepth(data, std::nextafter(data.splitNear, 0.f)), -1);
+        for (int i = 0; i < count; ++i) {
+            const auto& interval = cascades.layout.intervals[i];
+            const int next = i + 1 == count ? -1 : i + 1;
+            EXPECT_EQ(cascadeAtDepth(data, interval.nearDepth), i);
+            EXPECT_EQ(cascadeAtDepth(data, interval.blendStart), i);
+            EXPECT_EQ(cascadeAtDepth(data, std::nextafter(interval.farDepth, 0.f)), i);
+            EXPECT_EQ(cascadeAtDepth(data, interval.farDepth), next == -1 ? i : next);
+            EXPECT_EQ(cascadeAtDepth(data, std::nextafter(interval.farDepth, 100.f)), next);
+        }
+    }
 }
 
 TEST(ShadowUniform, PacksEveryActiveProjectionAndItsOwnBias) {

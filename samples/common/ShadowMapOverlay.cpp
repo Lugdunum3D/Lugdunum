@@ -194,18 +194,17 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
         } else if (cascades.layout.count && !frame.shadowLayers) {
             ImGui::TextDisabled("Shadow map unavailable");
         } else if (cascades.layout.count) {
-            const bool singleMap = cascades.layout.count == 1;
             ImGui::TextColored(accent, "Directional  %u x %u", cascade.mapResolution, cascade.mapResolution);
-            if (!singleMap) {
-                ImGui::Text("Layer 1 / %u    Depth only", static_cast<unsigned>(cascades.layout.count));
+            if (cascades.layout.count > 1) {
+                ImGui::Text("Preview    Layer 1 / %u", static_cast<unsigned>(cascades.layout.count));
             }
             ImGui::Text("Casters  %zu     Total draws  %u", cascade.casters.primitiveIndices.size(), frame.shadowDrawCalls);
             ImGui::SetItemTooltip("Selected primitives in the displayed layer and shadow draws across the last frame after material filtering.");
-            if (sun && singleMap) {
+            if (sun) {
                 drawFilter(*sun, comparisonSupported);
                 drawBias(*sun, cascade);
             }
-            drawProjection(cascade, !sun || !singleMap);
+            drawProjection(cascade, !sun);
             ImGui::Separator();
             drawControls();
             drawImage(window, view, maxHeight);
