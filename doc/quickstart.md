@@ -35,14 +35,12 @@ Follow the [Windows x64 build guide](../README.md#build-on-windows-x64) to set u
 
 Most of the code snippets below are sourced from our [Samples in the Lugdunum repository](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples).
 
-The original tutorial covered these seven samples.
+The following samples from the original tutorial are still in the repository.
 
 Sample name         | Description
 --------------------|--------------------------------------------------------
-[Sample "base"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/base)| Shows you a basic `CMakeFile.txt` (empty project and boilerplate for your project).
 [Sample "window"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/window)| This sample demonstrates how to create a window with our API.
 [Sample "triangle"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/triangle) | Most basic Vulkan usage; an RGB triangle.
-[Sample "cube"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/cube) | This basic example draws a procedurally generated rotating cube. It demonstrates how to manually add vertices to create basic 3D objects.
 [Sample "sphere_pbr"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/sphere_pbr) | More advanced samples with texture loading. This example draws a procedurally generated rotating sphere using PBR, which is lit by 4 directional lights.
 [Sample "spheres_pbr"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/spheres_pbr) | This basic example draws an array of procedurally generated spheres using PBR, the whole array shows a gradient of the PBR parameters. The spheres are also lit by 4 directional lights, and a free moving camera allows to explore the different materials and reflections.
 [Sample "hello"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/hello) | Our ultimate sample. It always contains the latest feature we developed and displays the classic [*Battle Damaged Sci-fi Helmet - PBR* by theblueturtle_](https://sketchfab.com/models/b81008d513954189a063ff901f7abfe4) with a skybox and a free moving camera.
