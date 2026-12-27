@@ -154,6 +154,23 @@ TEST(ShadowUniform, KeepsLogicalSplitsWhenTheFittedSlicesOverlap) {
     EXPECT_EQ(hard.blendStart, hard.splitFar);
 }
 
+TEST(ShadowUniform, DebugOnlyAffectsTheBatchThatSamplesTheSun) {
+    using Mode = Render::ShadowDebugMode;
+    const auto cascades = fitCascades(3);
+    const auto normal = makeShadowData(cascades, 1, ShadowFilter::PCF3x3);
+    EXPECT_EQ(normal.debugMode, 0u);
+    for (auto mode : {Mode::Cascades, Mode::Transitions}) {
+        const auto data = makeShadowData(cascades, 1, ShadowFilter::PCF3x3, mode);
+        EXPECT_EQ(data.debugMode, mode == Mode::Cascades ? 1u : 2u);
+        EXPECT_EQ(data.splitFar, normal.splitFar);
+        EXPECT_EQ(data.blendStart, normal.blendStart);
+        EXPECT_EQ(data.depthBias, normal.depthBias);
+        EXPECT_EQ(data.filterMode, normal.filterMode);
+        EXPECT_EQ(makeShadowData(cascades, -1, ShadowFilter::PCF3x3, mode).debugMode, 0u);
+        EXPECT_EQ(makeShadowData({}, 0, ShadowFilter::PCF3x3, mode).debugMode, 0u);
+    }
+}
+
 TEST(ShadowUniform, MissingOrInvalidLayersDisableTheEntireBlock) {
     const auto disabled = [](const Render::DirectionalShadowCascades& cascades) {
         const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);

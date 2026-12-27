@@ -128,6 +128,7 @@ bool Application::initScene() {
         shadows.cascadeCount = 3;
         shadows.filter = Render::ShadowFilter::PCF3x3;
     }
+    _shadowMap.setDefaults(shadows);
     lightBuilder.setDirectionalShadowSettings(shadows);
     _sun = lightBuilder.build();
     if (!ambient || !_sun) {
@@ -172,6 +173,7 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     }
     if (input.wasPressed(_toggleShadowMap)) {
         _shadowMap.toggle();
+        getWindow()->getRenderViews().front()->setShadowDebugMode(lug::Graphics::Render::ShadowDebugMode::Normal);
     }
     if (input.wasPressed(_toggleGui)) {
         _showGui = !_showGui;

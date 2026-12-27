@@ -7,6 +7,9 @@
 // Coordinates start in the top-left, as in the sampled Vulkan image.
 class ShadowMapViewport {
 public:
+    // The preview may outlive a reconfiguration of the target.
+    void selectLayer(uint32_t index, uint32_t count) { _layer = count ? (std::min)(index, count - 1) : 0; }
+    uint32_t layer() const { return _layer; }
     int zoom() const { return _zoom; }
     float span() const { return 1.f / _zoom; }
     const lug::Math::Vec2f& origin() const { return _origin; }
@@ -40,6 +43,7 @@ private:
         _origin = {std::max(0.f, std::min(x, limit)), std::max(0.f, std::min(y, limit))};
     }
 
+    uint32_t _layer{0};
     int _zoom{1};
     lug::Math::Vec2f _origin{0.f, 0.f};
 };

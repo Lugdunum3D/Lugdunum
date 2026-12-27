@@ -105,6 +105,7 @@ public:
         Mode mode{Mode::Inverted};
         float contrast{2.0f};
         float brightness{0.1f};
+        uint32_t layer{0};
     };
 
     uint64_t requestDepthImage(const void* source, const DepthDisplay& display);

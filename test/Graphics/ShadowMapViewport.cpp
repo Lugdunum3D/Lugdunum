@@ -33,6 +33,23 @@ TEST(ShadowMapViewport, DragFollowsThePointerAndStopsAtEveryEdge) {
     EXPECT_EQ(viewport.origin(), Vec2f(0.f));
 }
 
+TEST(ShadowMapViewport, LayerFollowsReconfigurationWithoutLosingPanOrZoom) {
+    ShadowMapViewport viewport;
+    viewport.setZoom(4);
+    viewport.drag(-0.2f, 0.1f);
+    const auto origin = viewport.origin();
+    viewport.selectLayer(3, 4);
+    EXPECT_EQ(viewport.layer(), 3u);
+    viewport.selectLayer(viewport.layer(), 2);
+    EXPECT_EQ(viewport.layer(), 1u);
+    viewport.selectLayer(viewport.layer(), 1);
+    EXPECT_EQ(viewport.layer(), 0u);
+    viewport.selectLayer(3, 0);
+    EXPECT_EQ(viewport.layer(), 0u);
+    EXPECT_EQ(viewport.zoom(), 4);
+    EXPECT_EQ(viewport.origin(), origin);
+}
+
 TEST(ShadowMapViewport, ConvertsHoverToTexelsWithoutWrapping) {
     ShadowMapViewport viewport;
     EXPECT_EQ(viewport.texel(0.f, 0.f, 1024), Vec2i(0));

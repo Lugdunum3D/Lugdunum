@@ -357,7 +357,8 @@ bool Forward::render(
 
             // Only the batch owning the sun can sample the array. Depth-only views return -1.
             const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, cascades, sun, filter);
+            const auto* shadowBuffer = _pools.shadowBuffers.allocate(
+                frameData.transferCmdBuffer, cascades, sun, filter, _renderView.getShadowDebugMode());
             if (!shadowBuffer) {
                 LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
                 return false;

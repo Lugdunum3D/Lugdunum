@@ -20,7 +20,8 @@ public:
     explicit Shadow(Renderer& renderer);
     const SubBuffer* allocate(const API::CommandBuffer& commands,
                               const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
-                              int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter);
+                              int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
+                              ::lug::Graphics::Render::ShadowDebugMode debugMode);
 };
 
 class LUG_GRAPHICS_API Light : public BufferPool<10, ::lug::Graphics::Render::Light::strideShader * LightsPerBatch + sizeof(uint32_t)> {

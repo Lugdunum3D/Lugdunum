@@ -15,6 +15,9 @@ namespace Render {
 class RenderScene;
 struct DirectionalShadowSettings;
 
+/// Per-view visualization. Values match shadowBlock.debugMode in forward/shader.frag.
+enum class ShadowDebugMode : uint32_t { Normal, Cascades, Transitions };
+
 /// Logical intervals in linear camera depth. The last interval includes its far plane.
 struct LUG_GRAPHICS_API ShadowCascadeLayout {
     struct Interval {

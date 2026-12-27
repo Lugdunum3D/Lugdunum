@@ -6,14 +6,10 @@
 #include <cstdint>
 #include <lug/Math/Matrix.hpp>
 #include <lug/Graphics/Render/Light.hpp>
-#include <lug/Graphics/Render/ShadowMapStats.hpp>
+#include <lug/Graphics/Render/ShadowCascade.hpp>
 
 namespace lug {
 namespace Graphics {
-
-namespace Render {
-struct DirectionalShadowCascades;
-} // Render
 
 namespace Vulkan {
 namespace Render {
@@ -32,6 +28,8 @@ struct alignas(16) ShadowData {
     uint32_t cascadeCount{0};
     uint32_t filterMode{0};
     float splitNear{0.f};
+    uint32_t debugMode{0};
+    std::array<uint32_t, 3> padding{};
 };
 static_assert(std::is_standard_layout<ShadowData>::value && std::is_trivially_copyable<ShadowData>::value,
               "Shadow UBO must be directly uploadable");
@@ -39,10 +37,13 @@ static_assert(offsetof(ShadowData, lightViewProjection) == 0 && sizeof(Math::Mat
               offsetof(ShadowData, splitFar) == 256 && offsetof(ShadowData, blendStart) == 272 &&
               offsetof(ShadowData, depthBias) == 288 && offsetof(ShadowData, lightIndex) == 304 &&
               offsetof(ShadowData, cascadeCount) == 308 && offsetof(ShadowData, filterMode) == 312 &&
-              offsetof(ShadowData, splitNear) == 316 && sizeof(ShadowData) == 320, "Shadow UBO layout mismatch");
+              offsetof(ShadowData, splitNear) == 316 &&
+              offsetof(ShadowData, debugMode) == 320 && sizeof(ShadowData) == 336, "Shadow UBO layout mismatch");
 
 LUG_GRAPHICS_API ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
-                                          int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter);
+                                          int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
+                                          ::lug::Graphics::Render::ShadowDebugMode debugMode =
+                                              ::lug::Graphics::Render::ShadowDebugMode::Normal);
 
 } // BufferPool
 } // Render

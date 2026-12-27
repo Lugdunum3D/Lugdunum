@@ -69,6 +69,7 @@ layout(std140, set = 1, binding = 1) uniform shadowBlock {
     uint cascadeCount;
     uint filterMode;
     float splitNear;
+    uint debugMode;
 } shadow;
 
 #if SHADOW_COMPARISON
@@ -266,33 +267,66 @@ bool sampleSunCascade(vec3 position, uint cascade, out float visibility) {
     return true;
 }
 
-float sunVisibility(vec3 position) {
+// An index equal to cascadeCount denotes a receiver outside shadow coverage.
+struct SunSelection {
+    uint layer;
+    bool overlap;
+    float weight;
+};
+
+SunSelection selectSunCascade(vec3 position) {
     const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
     if (shadow.cascadeCount == 0u || cameraDepth < shadow.splitNear ||
         cameraDepth > shadow.splitFar[shadow.cascadeCount - 1u]) {
-        return 1.0;
+        return SunSelection(shadow.cascadeCount, false, 0.0);
     }
 
-    // Use logical camera intervals, even when the fitted projections overlap.
     // Interior splits belong to the next cascade. The final far plane is inclusive.
     uint cascade = 0u;
     while (cascade + 1u < shadow.cascadeCount && cameraDepth >= shadow.splitFar[cascade]) {
         ++cascade;
     }
-    float current;
-    const bool valid = sampleSunCascade(position, cascade, current);
     const float start = shadow.blendStart[cascade];
     const float end = shadow.splitFar[cascade];
-    if (cascade + 1u >= shadow.cascadeCount || start >= end || cameraDepth < start) {
-        return current;
-    }
+    const bool overlap = cascade + 1u < shadow.cascadeCount && start < end && cameraDepth >= start;
+    return SunSelection(cascade, overlap, overlap ? smoothstep(start, end, cameraDepth) : 0.0);
+}
 
-    // Only the overlap pays for a second filtered sample. Each map has its own depth range.
+float sunVisibility(vec3 position, inout SunSelection selection) {
+    if (selection.layer >= shadow.cascadeCount) {
+        return 1.0;
+    }
+    float current;
+    const bool valid = sampleSunCascade(position, selection.layer, current);
+    // Keep diagnostics in sync with fallback to a single valid projection.
     float next;
-    if (!sampleSunCascade(position, cascade + 1u, next)) {
+    if (!selection.overlap || !sampleSunCascade(position, selection.layer + 1u, next)) {
+        selection.overlap = false;
+        if (!valid) {
+            selection.layer = shadow.cascadeCount;
+        }
         return current;
     }
-    return valid ? mix(current, next, smoothstep(start, end, cameraDepth)) : next;
+    if (!valid) {
+        selection.layer++;
+        selection.overlap = false;
+        return next;
+    }
+    return mix(current, next, selection.weight);
+}
+
+vec3 visualizeSunCascade(vec3 color, SunSelection selection) {
+    const uint transitions = 2u;
+    if (selection.layer >= shadow.cascadeCount || (shadow.debugMode == transitions && !selection.overlap)) {
+        return color;
+    }
+    const vec3 palette[4] = vec3[4](vec3(0.03, 0.90, 0.19), vec3(0.04, 0.29, 1.00),
+                                    vec3(1.00, 0.36, 0.02), vec3(0.65, 0.08, 1.00));
+    vec3 tint = palette[selection.layer];
+    if (selection.overlap) {
+        tint = mix(tint, palette[selection.layer + 1u], selection.weight);
+    }
+    return mix(color, tint, shadow.debugMode == transitions ? 0.75 : 0.42);
 }
 
 void main() {
@@ -487,6 +521,11 @@ void main() {
     }
     #endif
 
+    // Debugging also shows the camera slices on surfaces facing away from the sun.
+    SunSelection selection;
+    if (shadow.debugMode != 0u) {
+        selection = selectSunCascade(inPositionWorldSpace);
+    }
     for (int i = 0; i < lightsNb; ++i) {
         // Ambient Light (0) : No position + No direction
         // Direction (1) : Position + Direction + No falloffAngle
@@ -534,7 +573,10 @@ void main() {
                     Lo += lightFinalColor * intensity;
                 }
             } else if (i == shadow.lightIndex) {
-                Lo += lightFinalColor * sunVisibility(inPositionWorldSpace);
+                if (shadow.debugMode == 0u) {
+                    selection = selectSunCascade(inPositionWorldSpace);
+                }
+                Lo += lightFinalColor * sunVisibility(inPositionWorldSpace, selection);
             } else {
                 Lo += lightFinalColor;
             }
@@ -545,8 +587,8 @@ void main() {
 
     color += emissive;
 
-    // Final output
-    outSceneColor = vec4(color, 1.0);
+    // The overlay must not inject energy into the bloom pass.
+    outSceneColor = vec4(shadow.debugMode == 0u ? color : visualizeSunCascade(color, selection), 1.0);
 
     float brightness = (color.r * 0.2126) + (color.g * 0.7152) + (color.b * 0.0722);
     if (brightness > bloom.blurThreshold) {

@@ -18,7 +18,8 @@ Shadow::Shadow(Renderer& renderer) : BufferPool(renderer, {
 }) {}
 
 ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
-                          int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter) {
+                          int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
+                          ::lug::Graphics::Render::ShadowDebugMode debugMode) {
     const auto count = cascades.layout.count;
     if (lightIndex < 0 || lightIndex >= static_cast<int32_t>(LightsPerBatch) ||
         !count || count > cascades.layers.size() ||
@@ -28,6 +29,7 @@ ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascad
 
     ShadowData data;
     data.lightIndex = lightIndex;
+    data.debugMode = static_cast<uint32_t>(debugMode);
     data.cascadeCount = count;
     data.filterMode = static_cast<uint32_t>(filter);
     data.splitNear = cascades.layout.intervals[0].nearDepth;
@@ -47,9 +49,10 @@ ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascad
 
 const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
                                   const ::lug::Graphics::Render::DirectionalShadowCascades& cascades, int32_t lightIndex,
-                                  ::lug::Graphics::Render::ShadowFilter filter) {
+                                  ::lug::Graphics::Render::ShadowFilter filter,
+                                  ::lug::Graphics::Render::ShadowDebugMode debugMode) {
     // All disabled batches share immutable data. Never overwrite another view's in-flight projection.
-    const auto data = makeShadowData(cascades, lightIndex, filter);
+    const auto data = makeShadowData(cascades, lightIndex, filter, debugMode);
     const bool enabled = data.lightIndex >= 0;
     const auto slot = BufferPool::allocate(enabled ? 1 : 0, enabled);
     const auto* buffer = std::get<1>(slot);

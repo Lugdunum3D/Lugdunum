@@ -284,6 +284,18 @@ public:
     bool endFrame() override { return true; }
 };
 
+TEST(ShadowDebug, IndependentOfOtherViewsAndSnapshotUpdates) {
+    using Mode = Render::ShadowDebugMode;
+    ShadowView left;
+    ShadowView right;
+    EXPECT_EQ(left.getShadowDebugMode(), Mode::Normal);
+    left.setShadowDebugMode(Mode::Cascades);
+    right.setShadowDebugMode(Mode::Transitions);
+    left.updateShadowCascade(Render::RenderScene{});
+    EXPECT_EQ(left.getShadowDebugMode(), Mode::Cascades);
+    EXPECT_EQ(right.getShadowDebugMode(), Mode::Transitions);
+}
+
 class DirectionalShadows : public testing::Test {
 protected:
     Graphics graphics{"DirectionalShadows", {0, 1, 0}};

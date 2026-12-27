@@ -141,6 +141,9 @@ public:
     /// Maps the frozen clip volume back to world space when isFrustumFrozen().
     const Math::Mat4x4f& getFrozenInverseViewProjection() const;
 
+    void setShadowDebugMode(ShadowDebugMode mode) { _shadowDebugMode = mode; }
+    ShadowDebugMode getShadowDebugMode() const { return _shadowDebugMode; }
+
     /// Per-layer projections and caster indices for the last extracted snapshot.
     const DirectionalShadowCascades& getShadowCascades() const { return _shadowCascades; }
 
@@ -166,6 +169,7 @@ protected:
     Math::Vec3f _clearColor{0.0f, 0.0f, 0.0f};
     Resource::SharedPtr<Camera::Camera> _camera{nullptr};
     DirectionalShadowCascades _shadowCascades;
+    ShadowDebugMode _shadowDebugMode{ShadowDebugMode::Normal};
     bool _frustumCullingEnabled{true};
     Math::Geometry::Frustumf _frozenFrustum;
     Math::Mat4x4f _frozenInverseViewProjection{Math::Mat4x4f::identity()};
