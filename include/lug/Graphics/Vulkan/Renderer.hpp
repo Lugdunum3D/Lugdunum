@@ -79,6 +79,7 @@ public:
     const API::Instance& getInstance() const;
     API::Device& getDevice();
     const API::Device& getDevice() const;
+    bool usesShadowComparison() const { return _shadowComparison; }
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
     Render::Technique::ForwardPools& getForwardPools();
 
@@ -128,6 +129,7 @@ private:
 
     API::Instance _instance{};
     API::Device _device{};
+    bool _shadowComparison{false};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
     std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;
 

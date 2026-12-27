@@ -6,6 +6,7 @@
 #include <lug/Graphics/Vulkan/API/RTTI/Enum.hpp>
 #include <lug/Graphics/Vulkan/Requirements/Core.hpp>
 #include <lug/Graphics/Vulkan/Requirements/Requirements.hpp>
+#include <lug/Graphics/Vulkan/Render/ShadowMapPass.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
@@ -129,6 +130,12 @@ bool Renderer::finishInit() {
     if (!initDevice()) {
         LUG_LOG.error("RendererVulkan: Can't init the device");
         return false;
+    }
+
+    // Pipelines are cached per device. Choose the GLSL sampler type once for its lifetime.
+    _shadowComparison = Render::ShadowMapPass::supportsComparison(*this);
+    if (!_shadowComparison) {
+        LUG_LOG.warn("No depth format guarantees bilinear filtering. Using manual hard shadows.");
     }
 
 #if defined(LUG_DEBUG)

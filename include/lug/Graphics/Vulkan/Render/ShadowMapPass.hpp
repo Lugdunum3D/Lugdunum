@@ -32,6 +32,7 @@ namespace Render {
 /// One view's shadow targets. Their extent is independent of the window and MSAA.
 class ShadowMapPass final {
 public:
+    static bool supportsComparison(const Renderer& renderer);
     static std::unique_ptr<ShadowMapPass> create(const Renderer& renderer, uint32_t resolution, std::size_t frameCount);
 
     /// Record the depth pass and return the number of draws after material filtering.
@@ -39,10 +40,8 @@ public:
                     const ::lug::Graphics::Render::RenderScene& scene,
                     const ::lug::Graphics::Render::ShadowCascade& cascade) const;
 
-    VkDescriptorImageInfo getSampledDepth(uint32_t frameIndex) const {
-        return {static_cast<VkSampler>(_sampler), static_cast<VkImageView>(_frames[frameIndex].sampledArray),
-                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
-    }
+    VkDescriptorImageInfo getRawDepth(uint32_t frameIndex) const;
+    VkDescriptorImageInfo getLightingDepth(uint32_t frameIndex, bool pcf) const;
 
     ShadowMapPass(const ShadowMapPass&) = delete;
     ShadowMapPass& operator=(const ShadowMapPass&) = delete;
@@ -64,7 +63,9 @@ private:
     API::GraphicsPipeline _opaquePipeline;
     API::DeviceMemory _memory;
     std::vector<Frame> _frames;
-    API::Sampler _sampler;
+    API::Sampler _raw;
+    API::Sampler _hard;
+    API::Sampler _pcf;
 };
 
 } // Render

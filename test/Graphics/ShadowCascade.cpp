@@ -328,6 +328,7 @@ TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     const auto defaults = Builder::Light(renderer).build()->getDirectionalShadowSettings();
     EXPECT_FALSE(defaults.enabled);
     EXPECT_EQ(defaults.resolution, 2048u);
+    EXPECT_EQ(defaults.filter, Render::ShadowFilter::Hard);
     EXPECT_EQ(defaults.cascadeCount, 1u);
     EXPECT_TRUE(defaults.stabilize);
     EXPECT_FLOAT_EQ(defaults.maxDistance, 30.f);
@@ -341,6 +342,26 @@ TEST_F(DirectionalShadows, OptsInPerLightAndCapturesSettingsAtExtraction) {
     EXPECT_FLOAT_EQ(view.getShadowCascade().splitFar, 30.f);
     prepare();
     EXPECT_FALSE(view.getShadowCascade().isValid());
+}
+
+TEST_F(DirectionalShadows, FilterUsesTheLightSnapshotWithoutChangingDepthOrCasters) {
+    TestMesh mesh{Geometry::BoundingBoxf{{-1, 0, -5}, {1, 1, -3}}};
+    scene->getRoot().attachMeshInstance(&mesh);
+    prepare();
+    const auto hard = view.getShadowCascade();
+    ASSERT_FALSE(hard.casters.primitiveIndices.empty());
+    settings.filter = Render::ShadowFilter::PCF2x2;
+    sun->setDirectionalShadowSettings(settings);
+    ASSERT_NE(snapshot.getShadowLight(), nullptr);
+    EXPECT_EQ(snapshot.getShadowLight()->shadows.filter, Render::ShadowFilter::Hard);
+    prepare();
+    ASSERT_NE(snapshot.getShadowLight(), nullptr);
+    EXPECT_EQ(snapshot.getShadowLight()->shadows.filter, Render::ShadowFilter::PCF2x2);
+    const auto& pcf = view.getShadowCascade();
+    EXPECT_EQ(pcf.view, hard.view);
+    EXPECT_EQ(pcf.projection, hard.projection);
+    EXPECT_EQ(pcf.casters.primitiveIndices, hard.casters.primitiveIndices);
+    EXPECT_EQ(pcf.getNormalizedDepthBias(), hard.getNormalizedDepthBias());
 }
 
 TEST_F(DirectionalShadows, BiasFollowsTheSnapshotAndCanBeBypassedWithoutDisablingShadows) {

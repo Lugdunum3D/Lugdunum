@@ -35,6 +35,8 @@ public:
     void setMipLodBias(float mipLodBias);
     void enableAnisotropy(float maxAnisotropy);
     void disableAnisotropy();
+    void enableComparison(VkCompareOp compareOp);
+    void disableComparison();
     void setCompareOp(VkCompareOp compareOp);
     void setMinLod(float minLod);
     void setMaxLod(float maxLod);

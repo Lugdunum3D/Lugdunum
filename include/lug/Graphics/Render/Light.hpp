@@ -20,6 +20,11 @@ class Node;
 
 namespace Render {
 
+enum class ShadowFilter : uint8_t {
+    Hard,
+    PCF2x2
+};
+
 /// CPU settings for a directional light. Keep these out of the shader's Light::Data.
 struct DirectionalShadowSettings {
     bool enabled{false};
@@ -31,6 +36,7 @@ struct DirectionalShadowSettings {
     float slopeBias{1.0f}; // Multiplier of the caster's depth slope.
     bool biasEnabled{true}; // Bypass both offsets without losing the configured values.
     bool samplingEnabled{true}; // Allow generating the map without applying it to direct lighting.
+    ShadowFilter filter{ShadowFilter::Hard};
 };
 
 /**

@@ -66,9 +66,14 @@ layout(std140, set = 1, binding = 1) uniform shadowBlock {
     float splitNear;
     float splitFar;
     float depthBias;
+    bool pcf;
 } shadow;
 
+#if SHADOW_COMPARISON
+layout(set = 1, binding = 2) uniform sampler2DArrayShadow shadowMap;
+#else
 layout(set = 1, binding = 2) uniform sampler2DArray shadowMap;
+#endif
 
 layout(std140, set = 2, binding = 0) uniform materialBlock {
     Material material;
@@ -208,8 +213,21 @@ float sunVisibility(vec3 position) {
         return 1.0;
     }
 
+    const float reference = ndc.z - shadow.depthBias;
+#if SHADOW_COMPARISON
+    vec2 sampleUV = uv;
+    if (!shadow.pcf) {
+        // Nearest comparison can round across a texel boundary at sub-texel
+        // precision. Keep Hard on the same texel as the raw depth reference.
+        const vec2 size = vec2(textureSize(shadowMap, 0).xy);
+        sampleUV = (floor(uv * size) + 0.5) / size;
+    }
+    // Explicit gradients select LOD 0 even after per-fragment early returns.
+    return textureGrad(shadowMap, vec4(sampleUV, 0.0, reference), vec2(0.0), vec2(0.0));
+#else
     const float closest = textureLod(shadowMap, vec3(uv, 0.0), 0.0).r;
-    return ndc.z - shadow.depthBias <= closest ? 1.0 : 0.0;
+    return reference <= closest ? 1.0 : 0.0;
+#endif
 }
 
 void main() {

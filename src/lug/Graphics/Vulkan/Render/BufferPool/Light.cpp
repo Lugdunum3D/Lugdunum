@@ -18,7 +18,7 @@ Shadow::Shadow(Renderer& renderer) : BufferPool(renderer, {
 }) {}
 
 const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
-                                  const ::lug::Graphics::Render::ShadowCascade& cascade, int32_t lightIndex) {
+                                  const ::lug::Graphics::Render::ShadowCascade& cascade, int32_t lightIndex, bool pcf) {
     // All disabled batches share immutable data. Never overwrite another view's in-flight projection.
     const bool enabled = lightIndex >= 0 && cascade.isValid() && cascade.mapResolution;
     const auto slot = BufferPool::allocate(enabled ? 1 : 0, enabled);
@@ -31,6 +31,7 @@ const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands,
             data.splitNear = cascade.splitNear;
             data.splitFar = cascade.splitFar;
             data.depthBias = cascade.getNormalizedDepthBias();
+            data.pcf = pcf;
         }
         commands.updateBuffer(*buffer->getBuffer(), &data, sizeof(data), buffer->getOffset());
     }

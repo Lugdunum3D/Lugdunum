@@ -36,6 +36,15 @@ inline void Sampler::disableAnisotropy() {
     _maxAnisotropy = 1.0f;
 }
 
+inline void Sampler::enableComparison(VkCompareOp compareOp) {
+    _compareEnable = VK_TRUE;
+    setCompareOp(compareOp);
+}
+
+inline void Sampler::disableComparison() {
+    _compareEnable = VK_FALSE;
+}
+
 inline void Sampler::setCompareOp(VkCompareOp compareOp) {
     _compareOp = compareOp;
 }

@@ -13,7 +13,7 @@ public:
         _showImage = showImage;
     }
     void draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-              uint32_t frameDraws, lug::Graphics::Render::Light* sun = nullptr);
+              uint32_t frameDraws, lug::Graphics::Render::Light* sun = nullptr, bool comparisonSupported = false);
 
 private:
     void drawControls();

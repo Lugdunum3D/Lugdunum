@@ -150,7 +150,7 @@ void ShadowMapOverlay::drawImage(lug::Graphics::Vulkan::Render::Window& window, 
 }
 
 void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const lug::Graphics::Render::View& view,
-                            uint32_t frameDraws, lug::Graphics::Render::Light* sun) {
+                            uint32_t frameDraws, lug::Graphics::Render::Light* sun, bool comparisonSupported) {
     if (!_enabled) {
         return;
     }
@@ -167,7 +167,20 @@ void ShadowMapOverlay::draw(lug::Graphics::Vulkan::Render::Window& window, const
     if (ImGui::Begin("Shadow Map Inspector", &_enabled, ImGuiWindowFlags_AlwaysAutoResize)) {
         const auto& cascade = view.getShadowCascade();
         if (cascade.isValid() && cascade.mapResolution) {
-            ImGui::TextColored(accent, "Directional   /   %u x %u", cascade.mapResolution, cascade.mapResolution);
+            ImGui::TextColored(accent, "Directional  %u x %u", cascade.mapResolution, cascade.mapResolution);
+            if (sun) {
+                using Filter = lug::Graphics::Render::ShadowFilter;
+                auto settings = sun->getDirectionalShadowSettings();
+                bool pcf = comparisonSupported && settings.filter == Filter::PCF2x2;
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!comparisonSupported);
+                if (ImGui::Checkbox("PCF 2x2", &pcf)) {
+                    settings.filter = pcf ? Filter::PCF2x2 : Filter::Hard;
+                    sun->setDirectionalShadowSettings(settings);
+                }
+                ImGui::EndDisabled();
+                ImGui::SetItemTooltip("Filter sun visibility. The preview always shows unfiltered depth.");
+            }
             ImGui::Text("Selected casters  %zu     Draws  %u", cascade.casters.primitiveIndices.size(), frameDraws);
             ImGui::SetItemTooltip("Selected primitives in this view and shadow draws across the last frame after material filtering.");
             if (sun) {
