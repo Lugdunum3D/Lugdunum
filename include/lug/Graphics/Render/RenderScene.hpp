@@ -48,7 +48,7 @@ public:
 
     const std::vector<Primitive>& getPrimitives() const { return _primitives; }
     const std::vector<LightInstance>& getLights() const { return _lights; }
-    // The first enabled directional light owns the single cascade, before per-view filtering.
+    // The first enabled directional light supplies the settings for all views.
     const LightInstance* getShadowLight() const {
         return _shadowLightIndex < _lights.size() ? &_lights[_shadowLightIndex] : nullptr;
     }

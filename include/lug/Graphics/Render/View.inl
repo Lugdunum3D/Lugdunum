@@ -24,7 +24,7 @@ inline void View::setClearColor(const Math::Vec3f& color) {
 
 inline void View::attachCamera(Resource::SharedPtr<Camera::Camera> camera) {
     setFrustumFrozen(false);
-    _shadowCascade = {};
+    _shadowCascades = {};
     if (_camera) {
         _camera->setRenderView(nullptr);
     }
