@@ -57,6 +57,63 @@ TEST(ShadowUniform, AssignsInteriorBoundariesToTheNextCascadeAndIncludesTheLastP
     }
 }
 
+// Evaluate the uploaded band independently of the GLSL implementation.
+float nextCascadeWeight(const Vulkan::Render::BufferPool::ShadowData& data, float depth) {
+    const int layer = cascadeAtDepth(data, depth);
+    if (layer < 0 || static_cast<uint32_t>(layer + 1) >= data.cascadeCount) {
+        return 0.f;
+    }
+    const float start = data.blendStart[layer];
+    const float width = data.splitFar[layer] - start;
+    if (width <= 0.f || depth <= start) {
+        return 0.f;
+    }
+    const float t = (depth - start) / width;
+    return t * t * (3.f - 2.f * t);
+}
+
+TEST(ShadowUniform, BlendsOnlyInsideTheOverlapAndMeetsTheNextCascadeAtTheSplit) {
+    for (uint8_t count = 2; count <= Render::MaxShadowCascades; ++count) {
+        for (float fraction : {0.05f, 0.1f, 0.2f, 1.f}) {
+            const auto cascades = fitCascades(count, fraction);
+            const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
+            ASSERT_EQ(data.cascadeCount, count);
+            for (int i = 0; i + 1 < count; ++i) {
+                const auto& slice = cascades.layout.intervals[i];
+                const float end = slice.farDepth;
+                const float width = fraction * (end - slice.nearDepth);
+                EXPECT_FLOAT_EQ(data.blendStart[i], cascades.layers[i + 1].splitNear);
+                EXPECT_FLOAT_EQ(nextCascadeWeight(data, slice.nearDepth), 0.f);
+                EXPECT_FLOAT_EQ(nextCascadeWeight(data, data.blendStart[i]), 0.f);
+                EXPECT_NEAR(nextCascadeWeight(data, end - 0.75f * width), 0.15625f, 1e-5f);
+                EXPECT_NEAR(nextCascadeWeight(data, end - 0.50f * width), 0.5f, 1e-5f);
+                EXPECT_NEAR(nextCascadeWeight(data, end - 0.25f * width), 0.84375f, 1e-5f);
+                EXPECT_NEAR(nextCascadeWeight(data, std::nextafter(end, 0.f)), 1.f, 1e-6f);
+                EXPECT_EQ(cascadeAtDepth(data, end), i + 1);
+                EXPECT_FLOAT_EQ(nextCascadeWeight(data, end), 0.f);
+            }
+        }
+    }
+}
+
+TEST(ShadowUniform, SkipsEmptyBandsAndTheLastCascade) {
+    EXPECT_FLOAT_EQ(nextCascadeWeight({}, 1.f), 0.f);
+    for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
+        const auto hard = makeShadowData(fitCascades(count, 0.f), 0, ShadowFilter::Hard);
+        const auto full = makeShadowData(fitCascades(count, 1.f), 0, ShadowFilter::PCF2x2);
+        ASSERT_EQ(hard.cascadeCount, count);
+        ASSERT_EQ(full.cascadeCount, count);
+        for (uint8_t i = 0; i < count; ++i) {
+            EXPECT_FLOAT_EQ(nextCascadeWeight(hard, std::nextafter(hard.splitFar[i], 0.f)), 0.f);
+            EXPECT_FLOAT_EQ(nextCascadeWeight(hard, hard.splitFar[i]), 0.f);
+        }
+        const float far = full.splitFar[count - 1];
+        EXPECT_FLOAT_EQ(nextCascadeWeight(full, std::nextafter(far, 0.f)), 0.f);
+        EXPECT_FLOAT_EQ(nextCascadeWeight(full, far), 0.f);
+        EXPECT_FLOAT_EQ(nextCascadeWeight(full, far + 1.f), 0.f);
+    }
+}
+
 TEST(ShadowUniform, PacksEveryActiveProjectionAndItsOwnBias) {
     for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
         const auto cascades = fitCascades(count);

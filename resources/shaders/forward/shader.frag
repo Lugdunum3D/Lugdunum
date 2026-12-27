@@ -225,18 +225,7 @@ float sunPcf3x3(vec2 uv, float layer, float reference) {
 }
 #endif
 
-float sampleSunCascade(vec3 position, uint cascade) {
-    const vec4 clip = shadow.lightViewProjection[cascade] * vec4(position, 1.0);
-    const vec3 ndc = clip.xyz / clip.w;
-    // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
-    const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))) ||
-        ndc.z < 0.0 || ndc.z > 1.0) {
-        return 1.0;
-    }
-
-    const float layer = float(cascade);
-    const float reference = ndc.z - shadow.depthBias[cascade];
+float filterSunDepth(vec2 uv, float layer, float reference) {
 #if SHADOW_COMPARISON
     // Match ShadowFilter in Render/Light.hpp. PCF2x2 uses a single linear comparison.
     const uint hard = 0u;
@@ -258,6 +247,25 @@ float sampleSunCascade(vec3 position, uint cascade) {
 #endif
 }
 
+bool sampleSunCascade(vec3 position, uint cascade, out float visibility) {
+    // An invalid projection must not brighten a valid neighbour in the overlap.
+    visibility = 1.0;
+    const vec4 clip = shadow.lightViewProjection[cascade] * vec4(position, 1.0);
+    if (clip.w <= 0.0) {
+        return false;
+    }
+    const vec3 ndc = clip.xyz / clip.w;
+    // Match shadow-depth.vert's Y flip. Vulkan depth is already in [0, 1].
+    const vec2 uv = vec2(ndc.x, -ndc.y) * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))) ||
+        ndc.z < 0.0 || ndc.z > 1.0) {
+        return false;
+    }
+
+    visibility = filterSunDepth(uv, float(cascade), ndc.z - shadow.depthBias[cascade]);
+    return true;
+}
+
 float sunVisibility(vec3 position) {
     const float cameraDepth = -(camera.view * vec4(position, 1.0)).z;
     if (shadow.cascadeCount == 0u || cameraDepth < shadow.splitNear ||
@@ -271,7 +279,20 @@ float sunVisibility(vec3 position) {
     while (cascade + 1u < shadow.cascadeCount && cameraDepth >= shadow.splitFar[cascade]) {
         ++cascade;
     }
-    return sampleSunCascade(position, cascade);
+    float current;
+    const bool valid = sampleSunCascade(position, cascade, current);
+    const float start = shadow.blendStart[cascade];
+    const float end = shadow.splitFar[cascade];
+    if (cascade + 1u >= shadow.cascadeCount || start >= end || cameraDepth < start) {
+        return current;
+    }
+
+    // Only the overlap pays for a second filtered sample. Each map has its own depth range.
+    float next;
+    if (!sampleSunCascade(position, cascade + 1u, next)) {
+        return current;
+    }
+    return valid ? mix(current, next, smoothstep(start, end, cameraDepth)) : next;
 }
 
 void main() {
