@@ -37,6 +37,7 @@ class BloomPass;
 class ShadowMapPass;
 struct ForwardFrameTest;
 struct BloomFrameTest;
+struct ShadowFrameTest;
 
 namespace Technique {
 
@@ -61,6 +62,7 @@ struct ForwardPools {
 class LUG_GRAPHICS_API Forward final : public Technique {
     friend struct Render::ForwardFrameTest;
     friend struct Render::BloomFrameTest;
+    friend struct Render::ShadowFrameTest;
 
 private:
     struct ImageSet {

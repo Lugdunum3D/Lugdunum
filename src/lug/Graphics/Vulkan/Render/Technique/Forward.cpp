@@ -885,6 +885,18 @@ bool Forward::initFrameData(size_t count) {
     // Retire the old attachments before allocating any of the new images.
     destroyFrameData();
     _framesData.swap(next);
+
+    // The window has retired ImGui reads and destroyFrameData returned all
+    // lighting descriptors. No old depth view is referenced at this point.
+    if (_shadowMapPass) {
+        if (!_shadowMapPass->rebuildFrameResources(_renderer, count)) {
+            // Same neutral fallback as updateShadowMap. Do not retry every frame.
+            _shadowMapPass.reset();
+        }
+    } else {
+        // A smaller swapchain can make a previously failed allocation feasible.
+        _requestedShadowMap = {};
+    }
     return true;
 }
 
@@ -944,7 +956,7 @@ void Forward::destroyFrameData() {
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
-    // Shadows and profiling still assume their original image count.
+    // Profiling still assumes its original image count.
     if (imageViews.empty() || imageViews.size() != _framesData.size()) {
         return false;
     }

@@ -105,7 +105,7 @@ if(BUILD_INPUT_TESTS)
     add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
 endif()
 
-# GPU tests use the engine's Vulkan loader. Materials tests also need a desktop.
+# GPU tests use the engine's Vulkan loader. Sample tests also need a desktop.
 option(BUILD_GPU_TESTS "Build Vulkan tests, including windowed checks when samples are enabled" OFF)
 if(BUILD_GPU_TESTS)
     enable_testing()
@@ -180,6 +180,25 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(swapchain-resources-msaa lug-materials-capture-tests --swapchain-resources --msaa)
             lug_test_capture(minimize lug-materials-capture-tests --minimize)
             lug_test_capture(minimize-msaa lug-materials-capture-tests --minimize --msaa)
+            if(TARGET sponza)
+                add_executable(lug-shadow-frame-tests
+                    test/Graphics/Vulkan/ShadowFrameTest.cpp
+                    test/Graphics/Vulkan/SwapchainFrameTest.cpp
+                    samples/sponza/src/Application.cpp
+                    samples/common/BoundsOverlay.cpp)
+                target_include_directories(lug-shadow-frame-tests PRIVATE samples/sponza/include)
+                target_link_libraries(lug-shadow-frame-tests PRIVATE
+                    lug-sample-benchmark lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
+                add_dependencies(lug-shadow-frame-tests sponza)
+                set_target_properties(lug-shadow-frame-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                foreach(resolution IN ITEMS 1024 2048)
+                    add_test(NAME graphics.shadow.image-count-${resolution} COMMAND lug-shadow-frame-tests ${resolution}
+                        WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                    set_tests_properties(graphics.shadow.image-count-${resolution} PROPERTIES
+                        LABELS "gpu;vulkan;window" TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                        FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+                endforeach()
+            endif()
             set_tests_properties(graphics.capture.minimize graphics.capture.minimize-msaa
                 graphics.capture.image-count
                 graphics.capture.forward-image-count graphics.capture.forward-image-count-msaa

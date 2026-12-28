@@ -37,12 +37,14 @@ namespace Render {
     };
     class Window;
     struct SwapchainFrameTest;
+    struct ShadowFrameTest;
 } // Render
 
 class Renderer;
 
 class LUG_GRAPHICS_API Gui {
     friend struct Render::SwapchainFrameTest;
+    friend struct Render::ShadowFrameTest;
 
 private:
     // UI params are set via push constants

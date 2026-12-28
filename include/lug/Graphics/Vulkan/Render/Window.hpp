@@ -33,6 +33,7 @@ struct SwapchainConfig;
 
 class LUG_GRAPHICS_API Window final : public ::lug::Graphics::Render::Window {
     friend struct SwapchainFrameTest;
+    friend struct ShadowFrameTest;
 
 private:
     struct AcquireImageData {
