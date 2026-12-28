@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>Materials · Lugdunum — Inspecteur PBR</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0e1116;--panel:#171c23;--line:#303843;--text:#edf1f7;--muted:#a8b4c3;--teal:#77e3c5;--amber:#ffb88d;--button:#202732;--mono:Consolas,"Liberation Mono",monospace}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 "Segoe UI",sans-serif}
+main{width:calc(100% - 48px);max-width:clamp(1050px,calc(177.78vh - 273px),1610px);margin:auto;padding-bottom:6px}
+header,h2,.toolbar,.setting,.group,#motion,#orbit,button,.source,.tools,footer,.coords,.coords label,.probeHead,.legend,.landmarks div,#amplitude{display:flex;align-items:center;gap:8px}
+[hidden]{display:none!important}
+header{height:63px;gap:14px}
+header strong{font-size:14px;letter-spacing:.12em}
+h1,h2{font-weight:600;font-size:16px;margin:0}
+h1{font-size:19px}
+.brand{width:28px;height:28px;margin-right:-5px}
+.slash{color:#697383;font-size:20px}
+.sub,.meta,small,footer,.setting,.coords label,.glass span,#amplitude{color:var(--muted);font-size:12px}
+.meta,.glass span,footer,#numbers,.stats strong,input[type=number]{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.spacer{flex:1}
+svg:not(.brand){width:16px;height:16px;stroke:currentColor;stroke-width:1.55;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,select,input[type=number]{background:var(--button);border:1px solid var(--line);border-radius:6px;cursor:pointer;min-height:31px;font-weight:500;font-size:13px}
+button{justify-content:center;padding:5px 10px;white-space:nowrap}
+button:hover:not(:disabled),select:hover:not(:disabled){background:#303c48}
+button:disabled,input:disabled{opacity:.46;cursor:default}
+button[aria-pressed=true],.group button[aria-pressed=true],button[aria-pressed=true]:hover:not(:disabled){background:#23433f;color:#98f3de;border-color:#416c65}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#help{border-radius:50%;min-height:25px;width:25px;padding:0;color:var(--muted)}
+.toolbar{justify-content:space-between;gap:14px 24px;flex-wrap:wrap;padding:12px 0 16px;border-top:1px solid var(--line)}
+.group{gap:2px;background:#0a0e13;padding:3px;border-radius:8px;border:1px solid #2d333d}
+.group button{border-color:transparent;min-height:28px;background:none;color:#bcc7d4;border-radius:5px;padding:3px 10px}
+.setting{font-size:13px;cursor:default}
+input[type=checkbox]{appearance:none;cursor:pointer;width:33px;height:19px;border-radius:12px;background:#475362;margin:0}
+input[type=checkbox]:checked{background:var(--teal)}
+input[type=checkbox]::before{content:"";display:block;background:white;width:13px;height:13px;border-radius:50%;margin:3px}
+input[type=checkbox]:checked::before{background:#123c32;transform:translateX(14px)}
+#motion{margin-left:auto;justify-content:flex-end;gap:12px}
+#orbit{gap:4px}
+#orbit>button,#fit,#swap{padding:0;width:31px;flex-shrink:0}
+#angles{margin-left:6px}
+#angles button{padding-inline:8px}
+#play{color:var(--teal)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:16px;align-items:start}
+.viewer,aside,dialog{border-radius:12px;background:var(--panel);border:1px solid var(--line);min-width:0}
+.sources{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:9px 14px}
+.source{min-width:0}
+.source b{display:grid;place-items:center;width:23px;height:23px;border-radius:5px;background:#25413f;color:var(--teal);font:600 14px var(--mono);flex:none}
+.source:last-child{flex-direction:row-reverse}
+.source:last-child b{background:#48342b;color:var(--amber)}
+.source select{background:transparent;border-color:transparent;padding:3px 5px;font-weight:600;font-size:14px;max-width:100%}
+.source option{color:var(--text);background:var(--panel)}
+#stage{aspect-ratio:16/9;overflow:hidden;position:relative;touch-action:none;isolation:isolate;cursor:crosshair;user-select:none;background:#06080b}
+#stage.moving{cursor:grabbing}
+#view{width:100%;height:100%;display:block}
+#divider{position:absolute;top:0;height:100%;width:25px;left:50%;transform:translateX(-50%);cursor:ew-resize;display:grid;place-items:center;z-index:1}
+#divider::before{content:"";position:absolute;inset:0 calc(50% - 1px);background:#f0f6fa;box-shadow:0 0 3px #141b26}
+#divider i{position:absolute;width:36px;height:36px;border-radius:50%;background:#f1f5f8;color:#181d25;display:grid;place-items:center;box-shadow:0 1px 8px #1118;font:600 21px/1 "Segoe UI";padding-bottom:4px}
+#divider:focus-visible{outline-offset:-3px}
+#target{position:absolute;width:17px;height:17px;border:2px solid var(--teal);border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 1px black,inset 0 0 0 1px black;pointer-events:none;z-index:2}
+#loading{position:absolute;bottom:14px;left:14px;border-radius:5px;padding:5px 8px;font-size:12px;background:#13171fdd;pointer-events:none}
+.tools,.legend{padding:10px 13px;flex-wrap:wrap;gap:6px}
+#zoom button{padding-inline:8px}
+#amplitude{gap:3px}
+#gain{padding:0 1px}
+.legend{padding-top:0;color:var(--muted);font-size:12px;gap:5px 12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i,th i{display:inline-block;width:10px;height:10px;border-radius:2px;box-shadow:0 0 0 1px #fff2}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:12px 16px 13px;border-top:1px solid var(--line)}
+.stats strong,.stats small{display:block}
+.stats strong{font-size:clamp(16px,1.45vw,21px);margin-top:3px;font-weight:500}
+#within{color:var(--teal)}
+#within.warn,#failure{color:#ff968b}
+aside{padding:15px;display:grid;gap:12px}
+.probeHead,.coords,footer,.landmarks div{justify-content:space-between}
+.probeHead h2 svg{color:var(--teal)}
+#pin{min-width:88px}
+.coords label{min-width:0;flex:1;font-size:13px;padding-left:3px}
+.coords input{width:100%;padding:3px 7px;color:var(--text);cursor:text}
+.glass{display:grid;justify-items:center;gap:5px;padding:1px 0}
+#lens{width:220px;aspect-ratio:1;display:block;background:#0d1017;image-rendering:pixelated;border-radius:3px}
+table{border-collapse:collapse;width:100%;text-align:right;line-height:1.3;font-size:13px;table-layout:fixed}
+th,td{font-weight:400;padding:6px 0}
+th:first-child{text-align:left;width:46%;font-family:"Segoe UI",sans-serif}
+th i{margin-right:8px}
+thead{font-size:12px;color:var(--muted)}
+thead th:nth-child(2){color:#ff9e99}
+thead th:nth-child(3){color:#9de2a9}
+thead th:nth-child(4){color:#92beff}
+tbody tr{border-top:1px solid #2a333d}
+tbody tr:last-child{color:var(--teal)}
+#note{display:block;margin:4px 0 0;min-height:17px}
+.landmarks{border-top:1px solid var(--line);padding-top:10px}
+.landmarks div{margin-top:6px;gap:5px}
+.landmarks button{flex:auto;padding-inline:5px;font-size:12px}
+footer{padding:10px 1px;flex-wrap:wrap;font-size:11.5px}
+#hint{font-family:"Segoe UI",sans-serif}
+dialog{max-width:min(94vw,550px);line-height:1.6;padding:24px;color:var(--text)}
+dialog form{float:right}
+dialog::backdrop{background:#05090faa}
+kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--line)}
+#details{color:var(--muted);margin-bottom:0}
+#failure{padding:12px}
+@media(min-width:961px) and (max-height:900px){
+ header{height:52px}.toolbar{padding:8px 0 11px}.sources{padding-block:7px}
+ .tools{padding-block:7px}.stats{padding-block:9px}footer{padding:8px 1px}
+ aside{gap:10px;padding:14px}#lens{width:176px}
+}
+@media(max-width:1100px){
+ main{width:calc(100% - 26px)}.toolbar{gap:10px}.group button{padding-inline:7px}
+ .layout{grid-template-columns:minmax(0,1fr) 264px;gap:10px}aside{padding:12px;gap:8px}
+ #lens{width:143px}.stats{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:960px){
+ .layout{grid-template-columns:1fr}aside{grid-template-columns:1fr 1.15fr;gap:12px 26px;padding:16px}
+ .values{grid-column:2;grid-row:1/4}.landmarks{grid-column:2;grid-row:4}.glass{grid-row:3/5}
+ #motion{margin:0;justify-content:start;flex-wrap:wrap}.meta{display:none}.toolbar{justify-content:start;column-gap:16px}
+}
+@media(max-width:620px){
+ main{width:calc(100% - 16px)}header{height:53px;gap:9px}.sub,.slash{display:none}
+ .toolbar{column-gap:12px;padding-block:9px}.toolbar>.group{width:100%}.toolbar>.group button{flex:1}.sources{padding:7px;gap:3px}.source{gap:3px}
+ .source select{font-size:12px;padding:0}.source b{width:18px;height:21px}
+ #angles{margin:0}#angles button{padding-inline:5px}
+ .tools{padding:7px}.tools .spacer{display:none}.tools{justify-content:space-between}#zoom{width:100%}#zoom button{flex:1}.stats{grid-template-columns:repeat(2,1fr);padding:12px}
+ aside{grid-template-columns:1fr}.values,.landmarks,.glass{grid-area:auto}
+ #lens{width:176px}#orbit{flex-wrap:wrap}#motion{gap:4px;justify-content:start}
+ .legend{padding:4px 9px}.meta{display:none}
+}
+@media(pointer:coarse){button,.group button,select,input[type=number]{min-height:42px}#orbit>button,#fit,#swap{width:42px}.toolbar,#orbit{flex-wrap:wrap}#angles button{min-width:40px}#divider{width:40px}}
+
+#mask,#box{position:absolute;pointer-events:none;inset:0;width:100%;height:100%}
+#mask{image-rendering:pixelated}
+#box{border:2px dashed #ffe7a1;box-shadow:0 0 0 1px #1c1c1c,0 0 0 200vw #05080e77}
+#stage.tracing #divider{pointer-events:none;opacity:.35}
+#scopeBar,#band,.switches,.plotTop,#figures,#histTitle{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+#analysis{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px 16px;font-size:13px}
+#analysis label{display:inline-flex;align-items:center;gap:5px}
+#analysis input[type=checkbox]{appearance:auto;width:15px;height:15px;background:none;accent-color:var(--teal)}
+#analysis input[type=checkbox]::before{display:none}
+#analysis select{padding:2px 4px;min-height:28px}
+#analysis input[type=number]{padding:3px 5px;width:60px}
+#scopeBar{justify-content:space-between;margin:0 0 10px}
+#areaLabel,#highlightCount,#totalCount,.readout,#figures strong{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#totalCount,#highlightCount{color:var(--teal)}
+#histTitle svg{color:var(--teal)}
+#plots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.plot{background:#0f141a;border:1px solid #29323c;border-radius:8px;min-width:0;padding:9px 10px}
+.plot.active{border-color:var(--teal)}
+.plotTop{justify-content:space-between;min-height:28px}
+.plotTop b{font-weight:600}
+.chart{display:block;width:100%;height:clamp(90px,13vh,155px);touch-action:none;cursor:crosshair}
+.readout{font-size:12px;color:#ced9e4;min-height:18px;margin:3px 0 0}
+#band{margin:10px 0}
+#clearBand{padding:4px 8px}
+#figures{color:var(--muted);border-block:1px solid var(--line);padding-block:8px;gap:7px 22px}
+#figures strong{font-size:14px;margin-left:5px;font-weight:500;color:var(--text)}
+#figures .red{color:#ff9a9a}#figures .green{color:#a0e0ae}#figures .blue{color:#90bfff}
+#results{overflow:auto}
+#results table{table-layout:auto;min-width:680px;font-family:var(--mono)}
+#results th{width:auto;font-family:"Segoe UI",sans-serif;color:var(--muted)}
+#results tbody tr{color:inherit}
+#results th:first-child{text-align:left}
+#results td,#results th{padding:5px 6px}
+#method{display:block;color:var(--muted);margin-top:5px}
+@media(min-width:961px){
+ .analyzing main{max-width:1440px}
+ .analyzing .layout{grid-template-columns:minmax(0,1.37fr) minmax(428px,1fr);gap:12px}
+ .analyzing .stats{display:none}
+ .analyzing .sources,.analyzing .tools{padding:5px 9px}
+ .analyzing .tools button{padding-inline:7px}
+ .analyzing aside{grid-template-columns:minmax(138px,.85fr) minmax(232px,1.3fr);gap:8px 15px;padding:12px;align-self:stretch;align-content:center}
+ .analyzing .values{grid-column:2;grid-row:1/4}
+ .analyzing .landmarks{grid-column:2;grid-row:4}
+ .analyzing .glass{grid-row:3/5}
+ .analyzing #lens{width:min(100%,176px)}
+ .analyzing .coords label{gap:2px;padding:0}
+ .analyzing .coords input{padding:3px}
+ .analyzing .landmarks div{gap:4px}
+ .analyzing .toolbar{padding-block:6px 9px}
+ .analyzing header{height:45px}
+ .analyzing #analysis{padding:9px 12px}
+ .analyzing .plot{padding:6px 9px}
+ .analyzing .chart{height:clamp(88px,12vh,165px)}
+ .analyzing #band{margin:7px 0}
+}
+@media(max-width:960px){
+ .analyzing .layout{display:contents}
+ .analyzing main{display:flex;flex-direction:column}
+ .analyzing aside{order:2;margin-top:12px}
+ .analyzing footer{order:3}
+ .analyzing .stats{display:none}
+ #analysis{padding:10px}
+ #plots{gap:6px}
+ .plot{padding:5px}
+ .plotTop{font-size:12px;gap:4px}
+ .readout{font-size:11px}
+}
+@media(max-width:750px){
+ #plots{grid-template-columns:1fr}
+ #scopeBar{gap:12px}
+ .analyzing .tools{justify-content:center}
+ #band .spacer{display:none}
+}
+#series{display:none;border-top:1px solid var(--line);padding-top:9px;font-size:12px;color:var(--muted)}
+.analyzing #series{display:grid;grid-column:1/-1;gap:5px}
+#series>div:first-child{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#series strong{color:var(--text);font-weight:600}
+#series>div:not(:first-child){display:grid;grid-template-columns:74px auto 50px;align-items:center;gap:8px}
+#series>div.selected{color:var(--teal)}
+#series>div>span:last-child{font:13px var(--mono);text-align:right}
+#series span:not(:last-child),#series i{background:#2a333e;display:block;height:7px;border-radius:2px}
+#series i{background:#91a3b8}
+#series .selected i{background:var(--teal)}
+@media(min-width:961px) and (max-width:1130px){
+ .analyzing #lens{width:132px}
+ .analyzing aside{gap:7px}
+ .analyzing .tools{flex-wrap:wrap}
+}
+@media(max-width:960px){.analyzing #series{grid-row:5}}
+@media(max-width:620px){.analyzing #series{grid-row:auto}}
+/* EXPOSURE STYLES */
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="gridIcon" viewBox="0 0 16 16"><path d="M2 2h4.5v4.5H2zM9.5 2H14v4.5H9.5zM2 9.5h4.5V14H2zM9.5 9.5H14V14H9.5z"/></symbol>
+  <symbol id="ironIcon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.4"/><path d="M3.6 12.5c5 0 9-3.8 9-8.8M4 7a4 4 0 0 1 3-3"/></symbol>
+  <symbol id="swapIcon" viewBox="0 0 16 16"><path d="M2 5h12l-3-3M14 11H2l3 3"/></symbol>
+  <symbol id="chevron" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></symbol>
+  <symbol id="playIcon" viewBox="0 0 16 16"><path d="M4.5 2.5v11L13 8z" fill="currentColor"/></symbol>
+  <symbol id="pauseIcon" viewBox="0 0 16 16"><path d="M5 3v10m6-10v10" stroke-width="3"/></symbol>
+  <symbol id="aimIcon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 1v4m0 6v4M1 8h4m6 0h4"/></symbol>
+  <symbol id="lockIcon" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="fitIcon" viewBox="0 0 16 16"><path d="M2 6V2h4m4 0h4v4M2 10v4h4m4 0h4v-4"/></symbol>
+</defs></svg>
+<main>
+  <header>
+    <svg class="brand" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="var(--teal)" d="M15 1 2 8v16l13 7v-6l-8-4V11l8-4zm3 0v6l8 4v10l-8 4v6l13-7V8z"/>
+      <path fill="currentColor" d="m10 13 6.5-3.5L23 13v6l-6.5 3.5L10 19z"/>
+    </svg>
+    <strong>LUGDUNUM</strong><span class="slash">/</span><h1>Materials</h1>
+    <span class="sub">Inspecteur PBR</span>
+    <span class="spacer"></span>
+    <span class="meta" id="info"></span>
+    <button id="help" aria-label="Aide et raccourcis clavier" title="Aide et raccourcis clavier">?</button>
+  </header>
+  <div class="toolbar">
+    <div class="group" aria-label="Scène" role="group">
+      <button id="chart"><svg viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="12" rx="2"/><path d="M8 2v12M4.5 2v12M11.5 2v12"/></svg>Mire HDR</button>
+      <button id="grid"><svg><use href="#gridIcon"/></svg>Grille 7 × 7</button>
+      <button id="iron"><svg><use href="#ironIcon"/></svg>Fer rouillé</button>
+    </div>
+    <div id="chartViews" class="group" role="group" aria-label="Vue de la mire" hidden>
+      <button id="overview">Vue d’ensemble</button>
+      <button id="pair">Comparaison A/B</button>
+      <button id="boundaries">Frontières MSAA</button>
+      <button id="cpu">Simulation CPU</button>
+    </div>
+    <span id="labHint" hidden>Deux simulations CPU · Uncharted 2 · blanc 11,2 · gamma 2,2</span>
+    <div class="setting">MSAA<div class="group" role="group" aria-label="Échantillonnage">
+      <button id="one">1×</button><button id="four">4×</button>
+    </div></div>
+    <label class="setting">Bloom <input id="bloom" type="checkbox" role="switch"></label>
+    <div id="motion">
+      <button id="home">Fixe</button>
+      <div id="orbit" role="group" aria-label="Orbite de la caméra">
+        <button id="prev" aria-label="Position précédente" title="Position précédente"><svg style="transform:rotate(180deg)"><use href="#chevron"/></svg></button>
+        <button id="play" aria-label="Lire l’orbite"><svg><use href="#playIcon"/></svg></button>
+        <button id="next" aria-label="Position suivante" title="Position suivante"><svg><use href="#chevron"/></svg></button>
+        <div class="group" id="angles"></div>
+      </div>
+      <small id="availability"></small>
+    </div>
+  </div>
+  <section id="chartCompare" hidden aria-label="Comparaison des mires émissives">
+    <div class="chartTools">
+      <div class="setting">Tone mapping
+        <div class="group" role="group" aria-label="Étape du tone mapping">
+          <button id="showStored">Avant</button><button id="showSDR">Après</button>
+        </div>
+      </div>
+      <div class="setting" id="chartAA">Vulkan
+        <div class="group" role="group" aria-label="Échantillonnage de la mire">
+          <button id="noAA">Sans MSAA</button><button id="msaa4">MSAA 4×</button>
+        </div>
+      </div>
+      <small id="chartScale"></small>
+      <div class="setting" id="metricControls">
+        Canal
+        <div class="group" role="group" aria-label="Canal de l’analyse">
+          <button data-channel="max">Max RVB</button>
+          <button data-channel="0" aria-label="Rouge">R</button>
+          <button data-channel="1" aria-label="Vert">V</button>
+          <button data-channel="2" aria-label="Bleu">B</button>
+        </div>
+      </div>
+      <button id="toggleMetrics" aria-controls="metrics"><svg viewBox="0 0 16 16"><path d="M2 13V9m4 4V4m4 9V7m4 6V2" stroke-width="2.5"/></svg>Analyse</button>
+    </div>
+    <div id="chartStatus" role="status"></div>
+    <div id="chartContent" hidden>
+      <div id="boards"></div>
+      <div id="pairView" hidden>
+        <div class="chartCard">
+          <div class="pairControl">
+            <strong id="aName"></strong>
+            <input type="range" id="chartSplit" min="0" max="100" value="50" aria-label="Part de la source gauche">
+            <strong id="bName"></strong>
+          </div>
+          <div id="splitGrid" class="swatches"></div>
+        </div>
+        <div class="chartCard" id="pairData">
+          <h2>Comparaison A/B</h2>
+          <label for="chartPair">Sources de gauche et de droite</label>
+          <select id="chartPair">
+            <option value="legacy-vulkan">CPU Legacy / Vulkan</option>
+            <option value="vulkan-ideal" selected>Vulkan / HDR idéal</option>
+            <option value="legacy-ideal">CPU Legacy / HDR idéal</option>
+          </select>
+          <div id="aReading"><small></small><b></b></div>
+          <div id="bReading"><small></small><b></b></div>
+          <div id="diffReading"><small></small><b></b></div>
+          <small>Faites glisser la séparation sur une plage pour comparer les deux sources sur toute la mire.</small>
+        </div>
+      </div>
+      <div id="chartProbe">
+        <button id="holdPatch"><svg><use href="#lockIcon"/></svg><span></span></button>
+        <strong id="probeIndex"></strong>
+        <span>Entrée linéaire <b id="probeInput"></b></span>
+        <span id="probePixel"></span>
+        <div id="quickLevels" role="group" aria-label="Intensité linéaire">Intensité</div>
+      </div>
+      <section id="metrics" aria-label="Analyse quantitative à 0 EV" hidden>
+        <div class="metricCard" id="responseCard">
+          <div class="metricTitle"><h2>Réponse tonale</h2><small>0 EV · Gain ×4,5 · Gamma 2,2</small></div>
+          <div id="curveKey"><span data-source="legacy">CPU Legacy</span><span data-source="vulkan">Vulkan mesuré</span><span data-source="ideal">HDR idéal</span></div>
+          <div id="transfer">
+            <svg id="responsePlot" viewBox="0 0 2048 255" preserveAspectRatio="none" aria-hidden="true">
+              <path id="idealLine"/><path id="legacyLine"/>
+            </svg>
+            <div id="responsePoints" role="group" aria-label="Mesures Vulkan sur les onze gris"></div>
+            <div id="responseCursor"></div>
+          </div>
+          <div class="metricTitle"><small>Entrée linéaire → Code SDR</small><b id="responseValue"></b></div>
+        </div>
+        <div class="metricCard" id="traceCard">
+          <div class="metricTitle"><h2 id="traceHeading"></h2><small id="traceSummary"></small></div>
+          <table id="traceTable">
+            <thead><tr><th>Étape</th><th data-source="legacy">Legacy</th><th data-source="vulkan">Vulkan</th><th data-source="ideal">HDR idéal</th></tr></thead>
+            <tbody id="traceBody"></tbody>
+          </table>
+          <small>Entrée imposée par la mire. Les tirets signalent les étapes GPU non capturées.</small>
+        </div>
+        <div id="losses" role="group" aria-label="Plages concernées sur 16 pour le canal sélectionné">
+          <button data-loss="quantized">Quantification UNORM8<b></b></button>
+          <button data-loss="clipped">Écrêtage du stockage<b></b></button>
+          <button data-loss="white">HDR idéal à 255<b></b></button>
+          <button data-loss="mismatch">Écart GPU / Legacy<b></b></button>
+        </div>
+      </section>
+      <div class="chartCaption" id="chartNotes">
+        <span id="metricHint" role="status"></span>
+        <span id="probeHelp">Survol pour suivre · Clic pour figer · Flèches pour naviguer · Échap pour libérer</span>
+        <span id="chartOrigin"></span>
+      </div>
+    </div>
+  </section>
+  <section id="edgeInspector" hidden aria-label="Frontières MSAA et resolve">
+    <div id="edgeStatus" role="status"></div>
+    <div id="edgeContent" hidden>
+      <div class="edgeBar">
+        <div id="edgeNav">
+          <button id="previousEdge" aria-label="Frontière précédente">‹</button>
+          <select id="edgeChoice" aria-label="Frontière de la mire"></select>
+          <button id="nextEdge" aria-label="Frontière suivante">›</button>
+        </div>
+        <div class="setting">Loupe<div class="group" id="edgeZoom" role="group" aria-label="Grossissement"></div></div>
+        <label class="setting"><input type="checkbox" id="edgeGrid" checked>Grille</label>
+        <button id="edgeCenter">Recentrer</button>
+      </div>
+      <div id="edgeLayout">
+        <section class="edgeCard" id="edgeImages">
+          <div class="edgeHead"><h2>Pixels Vulkan</h2><span id="edgeCoord"></span><button id="edgeHold"></button></div>
+          <div id="edgeCrops"></div>
+          <small>Survol pour explorer · Clic pour figer · Flèches pour déplacer · Échap pour libérer</small>
+        </section>
+        <section class="edgeCard" id="edgeTheory">
+          <div class="edgeHead"><h2>Couverture théorique</h2><span id="edgeCount"></span></div>
+          <div id="edgeDiagram">
+            <div id="sampleSquare" role="img"></div>
+            <div id="edgeSides">
+              <div><i></i>Gauche <b id="leftInput"></b></div>
+              <div><i></i>Droite <b id="rightInput"></b></div>
+              <small>Entrées linéaires de la mire</small>
+              <small id="edgeLocation"></small>
+            </div>
+          </div>
+          <div class="edgeHead"><span>Part gauche</span>
+            <div id="coverageChoice" class="group" role="group" aria-label="Simulation de couverture gauche"></div>
+          </div>
+          <small id="edgeModelNote"></small>
+        </section>
+        <section class="edgeCard" id="edgeProfile">
+          <div class="edgeHead">
+            <h2>Profil horizontal</h2>
+            <div class="group" id="edgePhase" role="group" aria-label="Étape du profil">
+              <button id="edgeLinear">Avant</button><button id="edgeSDR">Après</button>
+            </div>
+            <div class="group" id="edgeChannel" role="group" aria-label="Canal du profil"></div>
+          </div>
+          <div id="edgeLegend" role="group" aria-label="Courbes visibles"></div>
+          <canvas id="edgeGraph" role="img" aria-label="Couleurs de part et d’autre de la frontière"></canvas>
+          <small id="edgeGraphNote"></small>
+        </section>
+        <section class="edgeCard" id="edgeDetails">
+          <div class="edgeHead"><h2>Resolve du pixel</h2><small id="edgeMode"></small></div>
+          <table id="edgeTable">
+            <thead><tr><th>Chemin</th><th>Avant · linéaire</th><th>Après · SDR</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div id="edgeDiff"></div>
+          <small id="edgeReason"></small>
+        </section>
+      </div>
+      <div id="edgeFoot"><span id="edgeProvenance"></span><span>0 EV · Uncharted 2 · Gain ×4,5 · Gamma 2,2</span></div>
+    </div>
+  </section>
+  <div id="evBar">
+    <div class="evReadout">
+      <label for="ev">Exposition CPU</label><output id="evValue" for="ev">0,0 EV</output>
+    </div>
+    <div class="evRange"><span>−6</span><input type="range" id="ev" min="-6" max="6" step="0.1" value="0"><span>+6</span></div>
+    <div class="group" id="evPresets" role="group" aria-label="Expositions en EV"></div>
+    <span id="effective"></span>
+    <button id="pairEV" aria-pressed="false" title="Comparer le rendu GPU mesuré et la simulation à l’exposition choisie">GPU / EV</button>
+  </div>
+  <section id="chartScene" hidden aria-label="Mire de référence HDR simulée sur CPU">
+    <div class="chartCard">
+      <div class="wipe">
+        <strong>A · UNORM8</strong>
+        <input type="range" id="patchSplit" min="0" max="100" value="50" aria-label="Part UNORM8 dans chaque plage">
+        <strong>B · HDR idéal</strong>
+      </div>
+      <div id="patches"></div>
+      <div class="chartCaption"><span>Entrée linéaire en haut · sorties SDR en bas</span><span>Glisser sur une plage pour déplacer la séparation.</span></div>
+    </div>
+    <section class="chartCard" id="chartInfo">
+      <div class="chartCaption"><h2 id="patchTitle"></h2><span>Simulation CPU</span></div>
+      <div class="chartCaption">RVB d’origine <b id="original"></b></div>
+      <div id="channel" class="group" aria-label="Canal de calcul" role="group"></div>
+      <table id="steps"><thead><tr><th>Calcul</th><th>UNORM8</th><th>HDR idéal</th></tr></thead>
+        <tbody id="stepRows"></tbody>
+      </table>
+      <div id="stairHeader">Intensités et sorties SDR</div>
+      <div id="staircase"></div>
+      <small>À −2 EV, comparez les intensités 1, 2, 4 et 8. La simulation HDR conserve les entrées en double précision.</small>
+    </section>
+    <div class="chartCard" id="patchHist">
+      <div class="chartCaption"><b>Sorties SDR · 16 plages</b><span>Maximum RVB · nombre de plages par code</span></div>
+      <div id="chartBins"></div>
+    </div>
+  </section>
+  <div class="layout">
+    <section class="viewer" aria-label="Comparaison synchronisée">
+      <div class="sources">
+        <label class="source"><b>A</b><select id="left" aria-label="Image de gauche"></select></label>
+        <button id="swap" title="Intervertir les vues" aria-label="Intervertir les vues"><svg><use href="#swapIcon"/></svg></button>
+        <label class="source"><b>B</b><select id="right" aria-label="Image de droite"></select></label>
+      </div>
+      <div id="stage">
+        <canvas id="view" role="img" aria-label="Rendu partagé des deux images" width="1280" height="720"></canvas>
+        <canvas id="mask" hidden aria-hidden="true"></canvas>
+        <div id="box" hidden aria-hidden="true"></div>
+        <div id="divider" role="slider" tabindex="0" aria-label="Part de la vue A" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i>‹ &nbsp;›</i></div>
+        <div id="target" hidden></div>
+        <span id="loading" role="status">Décodage…</span>
+      </div>
+      <div class="tools">
+        <div class="group" id="zoom" role="group" aria-label="Zoom commun"></div>
+        <label id="amplitude" hidden>Gain <select id="gain" aria-label="Amplification de l’écart">
+          <option>1</option><option>8</option><option>32</option><option>64</option><option selected>255</option>
+        </select>×</label>
+        <span class="spacer"></span>
+        <button id="histograms" aria-expanded="false" aria-controls="analysis" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2 13V9m4 4V3m4 10V6m4 7V2" stroke-width="2.5"/></svg>Histogrammes</button>
+        <button id="compare" title="Afficher la sortie GPU et la référence CPU">GPU / CPU</button>
+        <button id="diff" title="Comparer la sortie GPU et les classes d’erreur (D)">Écarts</button>
+        <button id="fit" aria-label="Réinitialiser le cadrage" title="Réinitialiser le cadrage (R)"><svg><use href="#fitIcon"/></svg></button>
+      </div>
+      <div class="legend" id="legend" hidden></div>
+      <div class="stats">
+        <div><small>RVB identiques</small><strong id="exact">—</strong></div>
+        <div><small>Dans la tolérance</small><strong id="within">—</strong></div>
+        <div><small>Écart maximal</small><strong id="max">—</strong></div>
+        <div><small title="Moyenne des écarts absolus sur les trois canaux">MAE par canal</small><strong id="mae">—</strong></div>
+        <div><small>Pixels à 255 en entrée</small><strong id="clipped">—</strong></div>
+      </div>
+    </section>
+    <aside>
+      <div class="probeHead"><h2><svg><use href="#aimIcon"/></svg>Pixel</h2>
+        <button id="pin" aria-label="Verrouiller le pixel"><svg><use href="#lockIcon"/></svg><span>Suivi</span></button>
+      </div>
+      <div class="coords">
+        <label>X<input type="number" id="x" min="0" value="640"></label>
+        <label>Y<input type="number" id="y" min="0" value="360"></label>
+      </div>
+      <div class="glass">
+        <canvas id="lens" width="220" height="220" role="img" aria-label="Loupe des 11 par 11 pixels voisins de la sortie GPU"></canvas>
+        <span>Sortie GPU · 11 × 11</span>
+      </div>
+      <div class="values">
+        <table>
+          <thead><tr><th>Plan</th><th>R</th><th>V</th><th>B</th></tr></thead>
+          <tbody id="numbers"></tbody>
+        </table>
+        <small id="note"></small>
+        <details id="pixelSteps">
+          <summary>Étapes du calcul CPU</summary>
+          <table><thead><tr><th>Simulation</th><th>R</th><th>V</th><th>B</th></tr></thead><tbody id="pixelRows"></tbody></table>
+          <small>Intensité avant stockage inconnue. Le fond mesuré est ajouté après le gamma.</small>
+        </details>
+      </div>
+      <div class="landmarks">
+        <small>Aller à un pixel</small>
+        <div><button id="edge" title="Centrer sur un contour MSAA">Contour</button><button id="peak" title="Centrer sur le premier écart maximal">Écart max.</button><button id="hot" title="Centrer sur une entrée atteignant 255">À 255</button></div>
+      </div>
+      <div id="series" hidden></div>
+    </aside>
+  </div>
+  <section id="analysis" aria-label="Histogrammes de la sélection" hidden>
+    <div id="scopeBar">
+      <div id="histTitle"><h2>Histogrammes</h2><span id="totalCount"></span></div>
+      <div class="switches">
+        <label><input type="checkbox" id="obj" checked>Objet</label>
+        <label><input type="checkbox" id="edges" checked>Contours</label>
+        <label><input type="checkbox" id="bg" checked>Fond</label>
+      </div>
+      <div class="switches">
+        <button id="trace" aria-pressed="false" title="Tracer un rectangle dans l’image, ou utiliser Maj + glisser">Tracer une zone</button>
+        <button id="resetArea" disabled>Image entière</button>
+      </div>
+      <label>Effectifs<select id="scale"><option value="log">Log</option><option value="linear">Linéaire</option></select></label>
+    </div>
+    <div id="plots"></div>
+    <div id="band">
+      <label>Surligner<select id="plane"><option value="before">Entrée</option><option value="after">Sortie GPU</option><option value="simulated">Simulation EV</option><option value="error">Écart à 0 EV</option></select></label>
+      <label>De <input type="number" id="low" min="0" max="255" value="240"></label>
+      <label>à <input type="number" id="high" min="0" max="255" value="255"></label>
+      <button id="mark">Appliquer</button><button id="limit">Entrée à 255</button><button id="clearBand" disabled>Effacer</button>
+      <span class="spacer"></span><span id="highlightCount"></span>
+    </div>
+    <div id="figures"></div>
+    <div id="results">
+      <table><thead><tr><th>Distribution</th><th>Min.</th><th>Moy.</th><th>Médiane</th><th>P95</th><th>P99</th><th>P99,9</th><th>Max.</th></tr></thead><tbody id="moments"></tbody></table>
+    </div>
+    <small id="method"><span id="areaLabel"></span> · Hauteur des barres de 0 à l’effectif sélectionné. Glisser pour surligner une plage. Les mesures portent sur la zone et les catégories cochées.</small>
+  </section>
+  <footer><span id="frame" aria-live="polite"></span><span id="hint">Clic pour figer · Molette pour zoomer · Glisser pour déplacer</span></footer>
+  <div id="failure" role="alert" hidden></div>
+</main>
+<dialog id="guide">
+  <form method="dialog"><button aria-label="Fermer">×</button></form>
+  <h2>Lire une capture</h2>
+  <p>Les deux côtés partagent le cadrage et la même image Vulkan, avant ImGui. L’entrée contient déjà le bloom lorsqu’il est activé. Le fond est la destination mesurée juste avant la composition additive.</p>
+  <p>La loupe montre toujours la sortie GPU sans interpolation. Les coordonnées partent du coin supérieur gauche. Choisissez un pixel par clic ou avec X et Y. Les flèches du clavier déplacent le point figé.</p>
+  <p>Les écarts comparent toujours le GPU à la référence CPU. La tolérance est d’un niveau par canal. La MAE est la moyenne des écarts absolus sur tous les canaux RVB. Une entrée à 255 signale une limite de stockage, sans indiquer la valeur d’origine.</p>
+  <p>L’orbite parcourt cinq poses enregistrées du fer rouillé sans bloom. La première répète l’angle de la vue fixe. Activer le bloom ramène à la vue fixe.</p>
+  <p><kbd>A</kbd> <kbd>B</kbd> isoler un côté · <kbd>C</kbd> centrer la séparation · <kbd>D</kbd> écarts · <kbd>+</kbd> <kbd>−</kbd> zoom · <kbd>R</kbd> réinitialiser le cadrage · <kbd>Espace</kbd> lecture / pause · <kbd>Échap</kbd> reprendre le suivi.</p>
+  <p>Dans Histogrammes, Maj + glisser sélectionne une zone dans l’image. Décochez Fond pour isoler le premier plan. Les contours sont les pixels partiellement couverts par le MSAA. Choisissez les canaux indépendamment ou tracez une plage sur un graphe. Les pixels jaunes correspondent à la plage inclusive. La loupe conserve les valeurs originales.</p>
+  <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
+  <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Le fond est ajouté après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
+  <p id="comparisonGuide" hidden>La vue d’ensemble synchronise les 16 plages. Vulkan affiche les pixels mesurés au centre des plages à 0 EV. Avant le tone mapping, l’aperçu utilise la même échelle pour les trois sources, (valeur / 8)<sup>1/2,2</sup>. Les chiffres restent linéaires. Après le tone mapping, les couleurs reprennent directement les codes SDR. Le HDR idéal est une référence CPU en double précision.</p>
+  <p id="edgeGuide" hidden>Frontières MSAA compare les captures 962 × 540 à 0 EV. La loupe affiche directement les codes RVB des pixels résolus. Les deux colonnes fractionnaires traversent les pixels à mi-largeur. La frontière centrale tombe entre deux pixels. Les quatre positions sont théoriques. Auto suit le pixel, les pourcentages simulent une autre couverture dans le tableau CPU. La courbe conserve les conditions de la capture. Cliquez sur sa légende pour isoler des séries.</p>
+  <p id="metricsGuide" hidden>Analyse compare les centres des 16 plages à 0 EV. Le maximum RVB est pris séparément à chaque étape. Avant le tone mapping, les histogrammes comptent les plages par intervalle de 0,125 (8 inclus dans le dernier). Après, chaque barre couvre quatre codes SDR. Survolez une barre ou un diagnostic pour repérer les plages, puis cliquez pour parcourir les correspondances.</p>
+  <p id="lossGuide" hidden>La quantification compte les entrées de 0 à 1 modifiées par l’arrondi UNORM8. L’écrêtage compte les entrées supérieures à 1. La sortie HDR idéale à 255 est comptée après conversion SDR. Le dernier diagnostic compte tout écart de code entre Vulkan et Legacy au stockage ou en sortie. Les catégories peuvent se recouper. Les courbes CPU couvrent les intensités de 0 à 8. Les points représentent les onze gris mesurés, dont deux se superposent près de zéro.</p>
+  <p id="comparisonKeys" hidden>Un clic fige la plage, un second clic la libère. Les flèches déplacent la sélection. Les touches 1, 2, 4 et 8 sélectionnent l’intensité correspondante. En comparaison A/B, glissez sur une plage ou utilisez le curseur pour déplacer les 16 séparations ensemble.</p>
+  <p>Dans la simulation CPU, le séparateur agit dans chaque plage. La gauche simule le stockage UNORM8 et la droite conserve l’intensité originale sans quantification intermédiaire. Cliquez sur une plage pour en suivre les étapes sur le canal choisi.</p>
+  <p id="details"></p>
+</dialog>
+<!-- CAPTURES -->
+<script type="module">
+/* PIXELS */
+/* HISTOGRAMS */
+/* EXPOSURE MODEL */
+/* UI */
+/* PLOTS */
+/* EXPOSURE UI */
+</script>
+</body>
+</html>

@@ -16,6 +16,7 @@ public:
     struct InitInfo {
         lug::Window::Window::InitInfo windowInitInfo;
         std::vector<View::InitInfo> renderViewsInitInfo;
+        bool allowReadback{false}; // Request readable presentation images when supported.
     };
 
 public:

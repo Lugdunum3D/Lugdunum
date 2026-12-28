@@ -58,7 +58,7 @@ void Swapchain::destroy() {
     }
 }
 
-bool Swapchain::init() {
+bool Swapchain::init(VkImageUsageFlags usage) {
     // Get swapchain images
     {
         VkResult result{VK_SUCCESS};
@@ -85,6 +85,7 @@ bool Swapchain::init() {
 
         for (uint8_t i = 0; i < images.size(); ++i) {
             _images[i] = Image(images[i], _device, {_extent.width, _extent.height}, _format.format, true);
+            _images[i]._usage = usage;
         }
     }
 

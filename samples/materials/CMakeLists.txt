@@ -5,7 +5,7 @@ lug_add_desktop_sample(materials
     textures/rustediron2_normal.jpg
 )
 target_sources(materials PRIVATE
-    src/RustedIron.cpp include/RustedIron.hpp include/Orbit.hpp
+    src/RustedIron.cpp include/RustedIron.hpp include/Orbit.hpp include/SceneSettings.hpp
     src/SphereMesh.cpp include/SphereMesh.hpp
     ../common/RenderStatsOverlay.cpp ../common/RenderStatsOverlay.hpp
 )

@@ -26,7 +26,7 @@ namespace Render {
 BloomPass::BloomPass(
     lug::Graphics::Vulkan::Renderer& renderer,
     lug::Graphics::Vulkan::Render::Window& window,
-    lug::Graphics::Vulkan::Render::Technique::Forward& forward) : _renderer(renderer), _window(window), _forward(forward) {}
+    lug::Graphics::Vulkan::Render::Technique::Forward& forward) : _renderer(renderer), _window(window), _forward(forward), _capture(renderer.getDevice()) {}
 
 BloomPass::~BloomPass() {
     destroy();
@@ -147,6 +147,7 @@ bool BloomPass::init() {
 }
 
 void BloomPass::destroy() {
+    _capture.discard(); // Release the borrowed HDR fence before clearing frame data.
     _horizontalPipeline.destroy();
     _verticalPipeline.destroy();
 
@@ -206,10 +207,11 @@ bool BloomPass::renderHdr(
     if (!frameData.hdrPass.fence.wait()) {
         return false;
     }
-    frameData.hdrPass.fence.reset();
-
-    frameData.hdrCmdBuffer.reset();
-    frameData.hdrCmdBuffer.begin();
+    // A pending capture may still refer to this fence. Collect before resetting it.
+    _capture.collect();
+    if (!frameData.hdrCmdBuffer.reset() || !frameData.hdrCmdBuffer.begin()) {
+        return false;
+    }
 
     // With bloom disabled, HDR samples the scene directly. The usual blend
     // and cleanup passes that transition this image are both skipped.
@@ -229,8 +231,7 @@ bool BloomPass::renderHdr(
         frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, sceneStages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    // Temporary array of descriptor sets use to render this frame
-    // they will replace frameData.texturesDescriptorSets atfer the rendering
+    const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image, _window.getCurrentImage());
     std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
     // Set viewport/scissor
@@ -285,6 +286,9 @@ bool BloomPass::renderHdr(
     );
 
     if (!texturesDescriptorSet) {
+        if (capturing) {
+            _capture.discard();
+        }
         LUG_LOG.error("BloomPass::renderHdr: Can't allocate textures descriptor set");
         return false;
     }
@@ -314,6 +318,9 @@ bool BloomPass::renderHdr(
     frameData.hdrCmdBuffer.draw(cmdDraw);
     ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
     frameData.hdrCmdBuffer.endRenderPass();
+    if (capturing) {
+        _capture.recordAfter(frameData.hdrCmdBuffer, _window.getCurrentImage());
+    }
 
     // Restore the layout expected by the next frame, even if bloom is toggled back on.
     if (samplesScene) {
@@ -323,7 +330,12 @@ bool BloomPass::renderHdr(
         frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, sceneStages);
     }
 
-    frameData.hdrCmdBuffer.end();
+    if (!frameData.hdrCmdBuffer.end()) {
+        if (capturing) {
+            _capture.discard();
+        }
+        return false;
+    }
 
     // Free and replace previous texturesDescriptorSets
     {
@@ -335,9 +347,16 @@ bool BloomPass::renderHdr(
     }
 
     std::vector<VkPipelineStageFlags> waitDstStageMasks(waitSemaphores.size(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-    if (_graphicsQueue->submit(frameData.hdrCmdBuffer, signalSemaphores, waitSemaphores, waitDstStageMasks, static_cast<VkFence>(frameData.hdrPass.fence)) == false) {
-        LUG_LOG.error("BloomPass::renderBlurPass: Can't submit commandBuffer");
+    if (!frameData.hdrPass.fence.reset() ||
+        !_graphicsQueue->submit(frameData.hdrCmdBuffer, signalSemaphores, waitSemaphores, waitDstStageMasks, static_cast<VkFence>(frameData.hdrPass.fence))) {
+        if (capturing) {
+            _capture.discard();
+        }
+        LUG_LOG.error("BloomPass::renderHdr: Can't submit commandBuffer");
         return false;
+    }
+    if (capturing) {
+        _capture.submitted(frameData.hdrPass.fence, _renderer.getCurrentFrameStats().frameNumber, !samplesScene);
     }
 
     return true;
@@ -1221,6 +1240,7 @@ bool BloomPass::onSwapchainRecreated(bool rebuildOffscreen) {
 
     // Only the final HDR pass targets the swapchain, including when bloom is disabled.
     const auto& swapchain = _window.getSwapchain();
+    _capture.configure(_forward.getSceneOffscreenImage(0), swapchain.getImages().front());
     for (size_t i = 0; i < _framesData.size(); ++i) {
         API::Builder::Framebuffer builder(_renderer.getDevice());
         builder.setRenderPass(_hdrPipeline.getRenderPass());

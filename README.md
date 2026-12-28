@@ -160,6 +160,8 @@ Use **WASD** (QWERTY), **ZQSD** (AZERTY) or the arrow keys to move. **Space** an
 
 See the [default bindings](./resources/config/materials.ini) and put personal overrides in `build/samples/materials/config/materials.local.ini`. The [Materials walkthrough](./doc/quickstart.md#exploring-materials) explains how to isolate each texture's contribution.
 
+To inspect the pixels before and after tone mapping, follow the [PBR color validation guide](./test/Graphics/PbrColorReference.md#run-the-validation-campaign). It covers CPU checks, Vulkan captures with synchronization validation and offline replay. The standalone HTML report compares the 18 Materials views and four emissive chart captures with CPU predictions, including MSAA boundaries. These tools are optional.
+
 #### Stress
 
 [Stress](./samples/stress) starts with 100 helmets in a 10 × 10 grid using **Unique Textures**. You can build it directly after step 4.

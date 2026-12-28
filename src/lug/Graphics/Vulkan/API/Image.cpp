@@ -25,6 +25,8 @@ Image::Image(Image&& image) {
     _deviceMemory = image._deviceMemory;
     _deviceMemoryOffset = image._deviceMemoryOffset;
     _format = image._format;
+    _usage = image._usage;
+    _sampleCount = image._sampleCount;
 
     image._image = VK_NULL_HANDLE;
     image._device = nullptr;
@@ -33,6 +35,8 @@ Image::Image(Image&& image) {
     image._deviceMemory = nullptr;
     image._deviceMemoryOffset = 0;
     image._format = VK_FORMAT_UNDEFINED;
+    image._usage = 0;
+    image._sampleCount = VK_SAMPLE_COUNT_1_BIT;
 }
 
 Image& Image::operator=(Image&& image) {
@@ -46,6 +50,8 @@ Image& Image::operator=(Image&& image) {
     _deviceMemory = image._deviceMemory;
     _deviceMemoryOffset = image._deviceMemoryOffset;
     _format = image._format;
+    _usage = image._usage;
+    _sampleCount = image._sampleCount;
 
     image._image = VK_NULL_HANDLE;
     image._device = nullptr;
@@ -54,6 +60,8 @@ Image& Image::operator=(Image&& image) {
     image._deviceMemory = nullptr;
     image._deviceMemoryOffset = 0;
     image._format = VK_FORMAT_UNDEFINED;
+    image._usage = 0;
+    image._sampleCount = VK_SAMPLE_COUNT_1_BIT;
 
     return *this;
 }

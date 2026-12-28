@@ -130,6 +130,7 @@ public:
 
     bool onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) override final;
 
+    ToneMappingCapture* getToneMappingCapture() override;
     const API::Image& getGlowOffscreenImage(uint32_t currentImageIndex) const;
     const API::ImageView& getGlowOffscreenImageView(uint32_t currentImageIndex) const;
     const API::Image& getSceneOffscreenImage(uint32_t currentImageIndex) const;

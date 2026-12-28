@@ -15,7 +15,13 @@ namespace Builder {
 DeviceMemory::DeviceMemory(const API::Device& device) : _device{device} {}
 
 bool DeviceMemory::build(API::DeviceMemory& deviceMemory, VkResult* returnResult) {
-    uint32_t memoryTypeIndex = DeviceMemory::findMemoryType(_device, _memoryTypeBits, _memoryFlags);
+    const uint32_t memoryTypeIndex = findMemoryType(_device, _memoryTypeBits, _memoryFlags);
+    if (memoryTypeIndex == UINT32_MAX) {
+        if (returnResult) {
+            *returnResult = VK_ERROR_FEATURE_NOT_PRESENT;
+        }
+        return false;
+    }
 
     // Find the total size and the offset for each elements
     VkDeviceSize size = 0;
@@ -68,7 +74,13 @@ bool DeviceMemory::build(API::DeviceMemory& deviceMemory, VkResult* returnResult
 
     // Bind all the buffers into the memory
     for (uint32_t i = 0; i < _buffers.size(); ++i) {
-        _buffers[i]->bindMemory(deviceMemory, offsetBuffers[i]);
+        result = _buffers[i]->bindMemory(deviceMemory, offsetBuffers[i]);
+        if (result != VK_SUCCESS) {
+            if (returnResult) {
+                *returnResult = result;
+            }
+            return false;
+        }
     }
 
     // Bind all the images into the memory
@@ -116,16 +128,16 @@ uint32_t DeviceMemory::findMemoryType(const API::Device& device, uint32_t memory
     const PhysicalDeviceInfo* physicalDeviceInfo = device.getPhysicalDeviceInfo();
 
     for (uint32_t i = 0; i < physicalDeviceInfo->memoryProperties.memoryTypeCount; i++) {
-        if (memoryTypeBits & (1 << i)) {
+        if (memoryTypeBits & (1u << i)) {
             const VkMemoryType& type = physicalDeviceInfo->memoryProperties.memoryTypes[i];
 
-            if (type.propertyFlags & requiredFlags) {
+            if ((type.propertyFlags & requiredFlags) == requiredFlags) {
                 return i;
             }
         }
     }
 
-    return 0;
+    return UINT32_MAX;
 }
 
 } // Builder

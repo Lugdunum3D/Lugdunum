@@ -15,7 +15,7 @@ class Image;
 
 namespace Builder {
 
-class ImageView {
+class LUG_GRAPHICS_API ImageView {
 public:
     ImageView(const API::Device& device, const API::Image& image);
 

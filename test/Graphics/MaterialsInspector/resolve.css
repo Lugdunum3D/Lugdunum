@@ -1,0 +1,95 @@
+/* The four magnifiers keep their native RGB codes. Use the same layout
+   for both captures to keep the center and scale aligned. */
+body.lab:has(#edgeInspector:not([hidden])) main{max-width:clamp(1180px,154vh,1520px)}
+#edgeInspector{--gap:clamp(9px,1.35vh,16px);--blue:#90c2ff}
+#edgeLayout{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:var(--gap)}
+.edgeBar,.edgeHead,#edgeNav,#edgeFoot,#edgeDiagram,#edgeSides div,#edgeLegend,.edgeCrop div{display:flex;align-items:center;gap:8px}
+.edgeBar,.edgeHead,#edgeFoot,.edgeCrop div{justify-content:space-between;flex-wrap:wrap}
+.edgeBar,.edgeCard{border:1px solid var(--line);background:var(--panel);border-radius:12px;min-width:0}
+.edgeBar{padding:9px 13px;margin-bottom:var(--gap)}
+.edgeCard{padding:14px 16px;display:flex;flex-direction:column;gap:10px;justify-content:space-between}
+.edgeHead h2{font-size:15px}
+#edgeNav{min-width:0;gap:4px}
+#edgeNav button{font-size:21px;line-height:1;padding:0 12px}
+#edgeChoice{padding:5px;width:310px}
+#edgeHold{min-width:72px}
+#edgeCoord,#edgeCount,#edgeSides b,.edgeCrop b,#edgeTable td,#edgeDiff,#edgeGraphNote,#edgeFoot{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#edgeCoord,#edgeCount,#edgeGraphNote{color:var(--blue);font-size:13px}
+#edgeFoot,#edgeStatus{color:var(--muted);font-size:12px;margin:10px 1px}
+#edgeCrops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 14px;flex:1}
+.edgeCrop{min-width:0;display:flex;flex-direction:column;gap:4px}
+.edgeCrop div{color:var(--muted);font-size:12px}
+.edgeCrop b{color:var(--text);font-size:13px;font-weight:500}
+#edgeInspector canvas{display:block;width:100%;cursor:crosshair;touch-action:manipulation}
+.edgeCrop canvas{height:clamp(74px,11vh,150px);flex:none;background:#0c1016;border-radius:4px}
+#edgeDiagram{gap:20px}
+#sampleSquare{position:relative;width:clamp(124px,16vh,183px);aspect-ratio:1;flex:none;border-radius:6px;outline:1px solid #ffffff26;overflow:hidden}
+#sampleSquare span{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;background:#141820;border:2px solid white;color:white;font:600 12px var(--mono);border-radius:50%;width:22px;height:22px}
+#edgeSides{display:grid;gap:8px;flex:1;min-width:0}
+#edgeSides div{font-size:13px;flex-wrap:wrap;gap:3px 7px}
+#edgeSides b{font-weight:500;margin-left:auto}
+#edgeSides i{width:13px;height:13px;border-radius:3px;background:var(--left);outline:1px solid #ffffff38}
+#edgeSides div+div i{background:var(--right)}
+#edgeTheory label,#edgeTheory .edgeHead>span:first-child{font-size:13px;color:var(--muted)}
+#coverageChoice button{padding-inline:8px}
+#edgeLegend{gap:3px;flex-wrap:wrap}
+#edgeLegend button{min-height:25px;background:none;border:1px solid transparent;color:var(--muted);padding:2px 5px;font-size:12px;gap:5px}
+#edgeLegend button:before{content:"";width:14px;border-top:2px solid currentColor}
+#edgeLegend #series-msaa:before{width:7px;height:7px;border:0;border-radius:50%;background:currentColor}
+#edgeLegend #series-single:before{width:6px;height:6px;border:1px solid}
+#edgeLegend #series-legacy:before{border-top-style:dashed}
+#edgeLegend #series-late:before{border-top-style:dotted}
+#edgeLegend button[aria-pressed=true]{color:var(--lineColor)}
+#edgeLegend button[aria-pressed=false]{text-decoration:line-through}
+#edgeLegend button:hover{background:var(--button);border-color:var(--line)}
+#edgeGraph{height:clamp(126px,17vh,196px);flex:none}
+#edgeTable th,#edgeTable td{padding:5px 0;font-size:13px}
+#edgeTable th:first-child{width:29%}
+#edgeTable th:not(:first-child){color:var(--muted)}
+#edgeTable tbody tr{color:var(--text)}
+#resolve-msaa{background:var(--button)}
+#edgeDiff{font-size:13px;color:var(--teal)}
+@media(min-width:961px) and (max-height:820px){
+ body.lab:has(#edgeInspector:not([hidden])) header{height:42px}
+ body.lab:has(#edgeInspector:not([hidden])) .toolbar{padding-block:5px 8px}
+ .edgeBar{padding-block:5px}.edgeCard{padding:9px 12px;gap:6px}
+ .edgeCrop canvas{height:clamp(70px,10.2vh,94px)}
+ #edgeTable th,#edgeTable td{padding-block:3px}
+ #edgeFoot{margin:6px 1px}
+}
+@media(max-width:1100px){
+ #edgeLayout{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+ #coverageChoice button{font-size:12px;padding-inline:5px}
+ .edgeCard{padding:10px}
+ #edgeTable th,#edgeTable td{font-size:12px}
+ #edgeChoice{width:270px}
+}
+@media(max-width:950px){
+ #edgeLayout{grid-template-columns:1fr}
+ #edgeDetails{grid-row:3}
+ .edgeCrop canvas{height:110px}
+ #edgeGraph{height:165px}
+ #edgeDiagram{justify-content:center}
+ #edgeSides{max-width:350px}
+ #edgeImages .edgeHead{gap:6px}
+}
+@media(max-width:760px){
+ #chartViews{display:grid;grid-template-columns:1fr 1fr}
+ #edgeNav{width:100%}
+ #edgeChoice{flex:1;width:100px}
+ #edgeZoom button,.edgeBar button{padding-inline:6px}
+ #edgeCrops{gap:8px}
+ .edgeCrop div{flex-direction:column;gap:2px;align-items:flex-start}
+ #edgeCoord,#edgeCount,#edgeGraphNote,.edgeCrop b,#edgeDiff{font-size:12px}
+ #edgeDiagram{gap:12px}
+ #sampleSquare{width:106px}
+ #edgeSides b{margin-left:0;font-size:12px}
+ #edgeSides{gap:5px}
+ #edgeTable th,#edgeTable td{font-size:11px;overflow-wrap:anywhere}
+ #edgeTable th:first-child{width:25%}
+ #edgeProfile .edgeHead{justify-content:flex-start}
+ #edgeProfile .edgeHead h2{width:100%}
+ #edgeHold{min-width:45px;padding-inline:6px}
+ #edgeFoot{font-size:11px}
+ #coverageChoice{flex-wrap:wrap}
+}

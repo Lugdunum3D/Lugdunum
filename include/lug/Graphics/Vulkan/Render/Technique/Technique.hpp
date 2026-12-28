@@ -23,6 +23,7 @@ class Renderer;
 namespace Render {
 
 class View;
+class ToneMappingCapture;
 
 namespace Technique {
 
@@ -48,6 +49,8 @@ public:
 
     virtual bool init(const std::vector<API::ImageView>& imageViews) = 0;
     virtual void destroy() = 0;
+
+    virtual ToneMappingCapture* getToneMappingCapture() { return nullptr; }
 
     /// Called with the device idle and fresh image views, even if the extent is unchanged.
     virtual bool onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) = 0;

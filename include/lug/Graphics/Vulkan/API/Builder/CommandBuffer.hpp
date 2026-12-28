@@ -15,7 +15,7 @@ class Device;
 
 namespace Builder {
 
-class CommandBuffer {
+class LUG_GRAPHICS_API CommandBuffer {
 public:
     CommandBuffer(const API::Device& device, const API::CommandPool& commandPool);
 

@@ -13,9 +13,8 @@
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
-namespace {
-constexpr float spacing = 2.5f;
-}
+namespace scene = materials::scene;
+using scene::spacing;
 
 float Application::factor(int i) {
     return static_cast<float>(i) / (side - 1);
@@ -57,10 +56,11 @@ void Application::drawScales() {
 Application::Application() : lug::Core::Application{{"Materials", {0, 1, 0}}} {
     auto& window = getRenderWindowInfo().windowInitInfo;
     window.title = "Lugdunum / Materials";
-    window.width = 1280;
-    window.height = 720;
+    window.width = scene::width;
+    window.height = scene::height;
     auto& renderer = getGraphicsInfo().rendererInitInfo;
-    renderer.bloomEnabled = false;
+    renderer.bloomEnabled = scene::bloomEnabled;
+    renderer.antialiasing = lug::Graphics::Renderer::Antialiasing::NoAA;
     renderer.gpuProfiling = true;
 }
 
@@ -132,28 +132,28 @@ bool Application::createLights() {
     // Keep the four inverse-square point lights from the original PBR samples.
     Builder::Light builder{*getGraphics().getRenderer()};
     builder.setType(Render::Light::Type::Point);
-    builder.setColor({300.f, 300.f, 300.f, 1.f});
+    builder.setColor(scene::lightColor());
+    builder.setConstantAttenuation(0.f);
     builder.setLinearAttenuation(0.f);
+    builder.setQuadraticAttenuation(1.f);
     int index = 0;
-    for (float x : {-10.f, 10.f}) {
-        for (float y : {-10.f, 10.f}) {
-            auto light = builder.build();
-            if (!light) {
-                return false;
-            }
-            auto* node = _scene->createSceneNode("light" + std::to_string(index++));
-            _scene->getRoot().attachChild(*node);
-            node->setPosition({x, y, 10.f});
-            node->attachLight(light);
+    for (const auto& position : scene::lightPositions()) {
+        auto light = builder.build();
+        if (!light) {
+            return false;
         }
+        auto* node = _scene->createSceneNode("light" + std::to_string(index++));
+        _scene->getRoot().attachChild(*node);
+        node->setPosition(position);
+        node->attachLight(light);
     }
     return true;
 }
 
 bool Application::createCamera() {
     lug::Graphics::Builder::Camera builder{*getGraphics().getRenderer()};
-    builder.setFovY(45.f);
-    builder.setZNear(0.1f);
+    builder.setFovY(scene::fovY);
+    builder.setZNear(scene::nearPlane);
     auto camera = builder.build();
     auto& views = getWindow()->getRenderViews();
     if (!camera || views.empty()) {
@@ -165,7 +165,7 @@ bool Application::createCamera() {
     _camera->attachCamera(camera);
     _cameraMover.setTargetNode(*_camera);
     views.front()->attachCamera(camera);
-    views.front()->setClearColor({0.012f, 0.016f, 0.024f});
+    views.front()->setClearColor(scene::clearColor());
     return true;
 }
 
@@ -188,7 +188,7 @@ void Application::frameSubject() {
     using Space = lug::Graphics::Node::TransformSpace;
     const auto& viewport = getWindow()->getRenderViews().front()->getViewport();
     const float aspect = viewport.extent.width > 0 && viewport.extent.height > 0 ? viewport.getRatio() : 1.f;
-    const auto position = _textured ? _orbit.position(aspect) : lug::Math::Vec3f{0.f, 0.f, 25.f / std::min(1.f, aspect)};
+    const auto position = scene::eye(_textured, _orbit, aspect);
     // In a narrow portrait window the camera can move beyond the usual far plane.
     const float farPlane = std::max(100.f, position.length() + 25.f);
     auto& camera = *_camera->getCamera();

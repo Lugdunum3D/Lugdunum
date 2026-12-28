@@ -16,7 +16,7 @@ class RenderPass;
 
 namespace Builder {
 
-class Framebuffer {
+class LUG_GRAPHICS_API Framebuffer {
 public:
     Framebuffer(const API::Device& device);
 

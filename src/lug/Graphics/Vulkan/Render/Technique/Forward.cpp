@@ -1300,6 +1300,10 @@ bool Forward::buildFramebuffer(FrameData& frameData) {
     return true;
 }
 
+ToneMappingCapture* Forward::getToneMappingCapture() {
+    return _bloomPass ? &_bloomPass->getToneMappingCapture() : nullptr;
+}
+
 const API::Image& Forward::getGlowOffscreenImage(uint32_t currentImageIndex) const {
     if (_framesData[currentImageIndex].framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
         return _framesData[currentImageIndex].framebuffer.sampledGlowImage.image;

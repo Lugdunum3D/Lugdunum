@@ -13,7 +13,7 @@ class Device;
 
 namespace Builder {
 
-class Image {
+class LUG_GRAPHICS_API Image {
 public:
     Image(const API::Device& device);
 

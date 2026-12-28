@@ -13,7 +13,7 @@ class Device;
 
 namespace Builder {
 
-class Fence {
+class LUG_GRAPHICS_API Fence {
 public:
     Fence(const API::Device& device);
 

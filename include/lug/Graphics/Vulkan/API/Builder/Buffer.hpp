@@ -14,7 +14,7 @@ class Device;
 
 namespace Builder {
 
-class Buffer {
+class LUG_GRAPHICS_API Buffer {
 public:
     Buffer(const API::Device& device);
 

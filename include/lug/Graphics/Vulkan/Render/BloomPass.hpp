@@ -16,6 +16,7 @@
 #include <lug/Graphics/Vulkan/API/Sampler.hpp>
 #include <lug/Graphics/Vulkan/API/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
+#include <lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -102,6 +103,7 @@ public:
     const Vulkan::API::Semaphore& getBloomSemaphore(uint32_t currentImageIndex) const;
     const Vulkan::API::Semaphore& getHdrSemaphore(uint32_t currentImageIndex) const;
 
+    ToneMappingCapture& getToneMappingCapture() { return _capture; }
     bool onSwapchainRecreated(bool rebuildOffscreen);
 
 private:
@@ -122,6 +124,7 @@ private:
     const API::Queue* _graphicsQueue{nullptr};
 
     std::vector<FrameData> _framesData;
+    ToneMappingCapture _capture;
 
     API::CommandPool _graphicsCommandPool;
     API::CommandPool _transferQueueCommandPool;

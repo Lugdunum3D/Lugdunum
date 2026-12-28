@@ -1,8 +1,7 @@
 #pragma once
 
-#include "Orbit.hpp"
 #include "RenderStatsOverlay.hpp"
-#include "RustedIron.hpp"
+#include "SceneSettings.hpp"
 #include <array>
 #include <lug/Core/Application.hpp>
 #include <lug/Core/FreeMovement.hpp>
@@ -17,7 +16,7 @@ public:
     void onFrame(const lug::System::Time& elapsedTime) override;
 
 private:
-    static constexpr int side = 7;
+    static constexpr int side = materials::scene::gridSide;
     static constexpr int centerIndex = side * side / 2;
 
     struct Cell {
@@ -40,7 +39,7 @@ private:
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Mesh> _sphere;
     std::array<Cell, side * side> _grid;
     materials::RustedIron _iron;
-    unsigned _maps{materials::RustedIron::All};
+    unsigned _maps{materials::scene::initialMaps};
     bool _textured{false};
     bool _autoOrbit{false};
     materials::Orbit _orbit;

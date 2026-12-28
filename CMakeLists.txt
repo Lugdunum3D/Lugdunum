@@ -104,6 +104,55 @@ if(BUILD_INPUT_TESTS)
     add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
 endif()
 
+# GPU tests use the engine's Vulkan loader. Materials tests also need a desktop.
+option(BUILD_GPU_TESTS "Build Vulkan tests, including windowed checks when samples are enabled" OFF)
+if(BUILD_GPU_TESTS)
+    enable_testing()
+    add_executable(lug-image-readback-tests test/Graphics/Vulkan/ImageReadback.cpp)
+    target_link_libraries(lug-image-readback-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
+    set_target_properties(lug-image-readback-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
+    add_test(NAME graphics.image-readback COMMAND lug-image-readback-tests)
+    set_tests_properties(graphics.image-readback PROPERTIES
+        LABELS "gpu;vulkan"
+        TIMEOUT 60
+        FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+
+    if(BUILD_SAMPLES)
+        # Exercise the real Materials scene and shaders with a deterministic frame loop.
+        add_executable(lug-materials-capture-tests
+            test/Graphics/Vulkan/MaterialsCapture.cpp
+            test/Graphics/Vulkan/MaterialsCaptureReport.hpp
+            samples/materials/src/Application.cpp
+            samples/materials/src/RustedIron.cpp
+            samples/materials/src/SphereMesh.cpp
+            samples/common/RenderStatsOverlay.cpp
+        )
+        target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include samples/common)
+        add_executable(lug-emissive-chart-tests test/Graphics/Vulkan/EmissiveChart.cpp)
+
+        # Both tests run against the same staged Forward shaders and runtime DLLs.
+        foreach(target IN ITEMS lug-materials-capture-tests lug-emissive-chart-tests)
+            target_link_libraries(${target} PRIVATE lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
+            add_dependencies(${target} materials)
+            set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+        endforeach()
+        function(lug_test_capture name target)
+            add_test(NAME graphics.capture.${name} COMMAND ${target} ${ARGN}
+                     WORKING_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+            set_tests_properties(graphics.capture.${name} PROPERTIES
+                LABELS "gpu;vulkan;window" TIMEOUT 60 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+        endfunction()
+        lug_test_capture(disabled lug-materials-capture-tests --disabled)
+        lug_test_capture(grid lug-materials-capture-tests)
+        lug_test_capture(grid-msaa lug-materials-capture-tests --msaa)
+        lug_test_capture(textured lug-materials-capture-tests --textured)
+        lug_test_capture(textured-msaa lug-materials-capture-tests --textured --msaa)
+        lug_test_capture(emissive-chart lug-emissive-chart-tests)
+        lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
+    endif()
+endif()
+
 # unit test
 if(BUILD_TESTS)
     # Note: enable_testing() MUST be on the top level CMakeLists.txt

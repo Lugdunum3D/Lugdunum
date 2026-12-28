@@ -16,7 +16,7 @@ class Image;
 
 namespace Builder {
 
-class DeviceMemory {
+class LUG_GRAPHICS_API DeviceMemory {
 public:
     DeviceMemory(const API::Device& deviceMemory);
 
@@ -39,6 +39,7 @@ public:
     std::unique_ptr<API::DeviceMemory> build(VkResult* returnResult = nullptr);
 
 public:
+    // Returns UINT32_MAX if no compatible type provides every required flag.
     static uint32_t findMemoryType(const API::Device& device, uint32_t memoryTypeBits, VkMemoryPropertyFlags requiredFlags);
 
 private:
