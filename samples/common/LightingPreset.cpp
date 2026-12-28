@@ -49,11 +49,14 @@ bool Lighting::init(Renderer& renderer, Scene::Scene& scene, const Preset& prese
     Builder::SkyBox builder{renderer};
     builder.setMagFilter(Render::Texture::Filter::Linear);
     builder.setMinFilter(Render::Texture::Filter::Linear);
-    builder.setBackgroundFilename(preset.background);
+    // Calibration scenes keep their clear color across all environments.
+    if (preset.background) {
+        builder.setBackgroundFilename(preset.background);
+    }
     builder.setEnvironnementFilename(preset.environment);
     auto sky = builder.build();
     if (!sky) {
-        LUG_LOG.error("Cannot load {} or {}", preset.environment, preset.background);
+        LUG_LOG.error("Cannot load lighting for {} ({})", preset.name, preset.environment);
         return false;
     }
     _irradiance = sky->createIrradianceMap(renderer);
@@ -62,7 +65,9 @@ bool Lighting::init(Renderer& renderer, Scene::Scene& scene, const Preset& prese
         LUG_LOG.error("Cannot create lighting maps for {}", preset.name);
         return false;
     }
-    scene.setSkyBox(sky);
+    if (preset.background) {
+        scene.setSkyBox(sky);
+    }
     return true;
 }
 

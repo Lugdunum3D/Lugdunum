@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "SphereMesh.hpp"
 #include "SceneSettings.hpp"
+#include "LightingReference.hpp"
 #include "PbrColorReference.hpp"
 
 #include <algorithm>
@@ -130,6 +131,69 @@ TEST(MaterialsReference, FourLightsSupplyUnitRadianceAtTheOrigin) {
         EXPECT_EQ(lights[i], (Vec3f{i < 2 ? -10.f : 10.f, i % 2 ? 10.f : -10.f, 10.f}));
         EXPECT_FLOAT_EQ(scene::lightColor().x() / dot(lights[i], lights[i]), 1.f);
     }
+}
+
+TEST(MaterialsReference, KeepsClassicDefaultsAndTexturedAlias) {
+    materials::Options defaults;
+    const char* plain[]{"materials"};
+    ASSERT_TRUE(defaults.parse(1, plain));
+    EXPECT_EQ(defaults.subject, materials::Subject::Grid);
+    EXPECT_FALSE(defaults.msaa);
+    EXPECT_FALSE(defaults.rig.preset);
+
+    const char* old[]{"materials", "--textured", "--msaa4x"};
+    materials::Options textured;
+    ASSERT_TRUE(textured.parse(3, old));
+    EXPECT_EQ(textured.subject, materials::Subject::Iron);
+    EXPECT_TRUE(textured.msaa);
+    for (const auto* arg : {"--lighting=invalid", "--subject=invalid", "--textured", "--subject=blue", "--lighting=garage"}) {
+        const char* bad[]{"materials", "--lighting=classic", "--subject=grid", arg};
+        materials::Options invalid;
+        EXPECT_FALSE(invalid.parse(4, bad));
+    }
+}
+
+TEST(MaterialsReference, SelectsAllSubjectsAndPreservesViewRelativeLightDirection) {
+    for (const auto& rig : materials::rigs) {
+        const std::string light = std::string{"--lighting="} + rig.key;
+        for (auto subject : materials::subjects) {
+            const std::string item = std::string{"--subject="} + materials::key(subject);
+            const char* args[]{"materials", item.c_str(), light.c_str()};
+            materials::Options options;
+            ASSERT_TRUE(options.parse(3, args));
+            EXPECT_EQ(options.subject, subject);
+            EXPECT_EQ(options.rig.preset, rig.preset);
+        }
+    }
+    const auto& garage = materials::rigs[2];
+    const auto& pex = materials::rigs[3];
+    EXPECT_STREQ(garage.preset->environment, pex.preset->environment);
+    EXPECT_EQ(garage.yaw, pex.yaw);
+    EXPECT_FLOAT_EQ(garage.preset->directional, 0.f);
+    EXPECT_FLOAT_EQ(pex.preset->directional, 1.f);
+    const auto light = pex.world(pex.preset->direction);
+    EXPECT_EQ(light, (Vec3f{1.f, -2.f, -2.f}));
+    EXPECT_FLOAT_EQ(dot(light, pex.world({1.f, 0.f, 0.f})), -2.f);
+    EXPECT_FLOAT_EQ(dot(light, pex.world({0.f, 0.f, 1.f})), -1.f);
+}
+
+TEST(MaterialsReference, UsesLinearCalibrationColorsAndIsolatesRoughness) {
+    using materials::Subject;
+    const auto& chrome = materials::calibration[static_cast<size_t>(Subject::Chrome)];
+    const auto& satin = materials::calibration[static_cast<size_t>(Subject::Satin)];
+    const auto& grey = materials::calibration[static_cast<size_t>(Subject::Grey)];
+    const auto& blue = materials::calibration[static_cast<size_t>(Subject::Blue)];
+    EXPECT_EQ(chrome.color, satin.color);
+    EXPECT_FLOAT_EQ(chrome.metallic, 1.f);
+    EXPECT_FLOAT_EQ(satin.metallic, 1.f);
+    EXPECT_FLOAT_EQ(chrome.roughness, 0.f);
+    EXPECT_FLOAT_EQ(satin.roughness, 0.3f);
+    EXPECT_EQ(grey.color, (Vec4f{0.18f, 0.18f, 0.18f, 1.f}));
+    EXPECT_EQ(blue.color, (Vec4f{0.1f, 0.5f, 0.8f, 1.f}));
+    EXPECT_FLOAT_EQ(grey.metallic, 0.f);
+    EXPECT_FLOAT_EQ(blue.metallic, 0.f);
+    EXPECT_FLOAT_EQ(grey.roughness, 1.f);
+    EXPECT_FLOAT_EQ(blue.roughness, 0.5f);
 }
 
 TEST(PbrLegacy, BothClearsExplainTheMaterialsBackground) {

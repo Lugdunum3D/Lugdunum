@@ -5,6 +5,7 @@
 
 #include "RenderStatsOverlay.hpp"
 #include "SceneSettings.hpp"
+#include "LightingReference.hpp"
 #include <array>
 #include <lug/Core/Application.hpp>
 #include <lug/Core/FreeMovement.hpp>
@@ -15,6 +16,11 @@ public:
     Application();
     bool init(int argc, char* argv[]);
     bool benchmarkComplete() const { return !_benchmark || _benchmark->complete(); }
+
+    void setSubject(materials::Subject subject);
+    materials::Subject subject() const { return _subject; }
+    const materials::Rig& rig() const { return _rig; }
+    void setIronMaps(unsigned maps);
 
     void onEvent(const lug::Window::Event& event) override;
     void onFrame(const lug::System::Time& elapsedTime) override;
@@ -33,7 +39,7 @@ private:
     bool createGrid();
     bool createLights();
     bool createCamera();
-    void setMode(bool textured);
+    bool createCalibration();
     void resetCamera();
     void frameSubject();
     void drawSphereControls();
@@ -45,7 +51,9 @@ private:
     std::array<Cell, side * side> _grid;
     materials::RustedIron _iron;
     unsigned _maps{materials::scene::initialMaps};
-    bool _textured{false};
+    std::array<lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Material>, materials::calibration.size()> _calibration;
+    materials::Subject _subject{materials::Subject::Grid};
+    materials::Rig _rig{materials::rigs[0]};
     bool _autoOrbit{false};
     materials::Orbit _orbit;
 

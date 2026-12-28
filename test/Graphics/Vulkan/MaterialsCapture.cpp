@@ -69,19 +69,27 @@ Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
     return pixels;
 }
 
-void checkCenters(const Capture::Frame& frame, vk::Render::View& view, bool textured) {
+void checkCenters(const Capture::Frame& frame, vk::Render::View& view, const Application& app) {
     // Project the centers using the captured extent, including unread frames
     // retrieved after a same-aspect resize. Silhouettes include the background.
     const auto camera = view.getCamera();
     const auto transform = camera->getProjectionMatrix() * camera->getViewMatrix();
-    const auto right = transform * lug::Math::Vec4f{materials::scene::spacing, 0.f, 0.f, 1.f};
-    const float step = textured ? 0.f : 0.5f * frame.before.width * right.x() / right.w();
-    const int side = textured ? 1 : materials::scene::gridSide;
+    const auto neighbor = app.rig().world({materials::scene::spacing, 0.f, 0.f});
+    const auto right = transform * lug::Math::Vec4f{neighbor.x(), neighbor.y(), neighbor.z(), 1.f};
+    const bool grid = app.subject() == materials::Subject::Grid;
+    const float step = grid ? 0.5f * frame.before.width * right.x() / right.w() : 0.f;
+    CHECK(!grid || step > 16.f);
+    const int side = grid ? materials::scene::gridSide : 1;
     int maxError = 0;
     for (int sphere = 0; sphere < side * side; ++sphere) {
         const auto cx = static_cast<uint32_t>(0.5f * frame.before.width + (sphere % side - side / 2) * step);
         const auto cy = static_cast<uint32_t>(0.5f * frame.before.height + (sphere / side - side / 2) * step);
         CHECK(cx >= 8 && cy >= 8 && cx <= frame.before.width - 8 && cy <= frame.before.height - 8);
+        if (!frame.background.bytes.empty()) {
+            std::array<float, 4> covered{};
+            CHECK(frame.background.rgba(cx, cy, covered));
+            CHECK(covered[0] == 0.f && covered[1] == 0.f && covered[2] == 0.f);
+        }
         for (uint32_t y = cy - 8; y < cy + 8; ++y) {
             for (uint32_t x = cx - 8; x < cx + 8; ++x) {
                 std::array<float, 4> input{}, output{};
@@ -106,21 +114,32 @@ int run(int argc, char* argv[]) {
     const bool enabled = !option("--disabled");
     const bool msaa = option("--msaa");
     const bool textured = option("--textured");
+    bool lighting = false;
+    std::vector<char*> sampleArgs{argv[0]};
     std::string exportDirectory;
     for (int i = 1; i < argc; ++i) {
-        if (std::string{argv[i]} == "--export") {
+        const std::string arg{argv[i]};
+        if (arg.find("--lighting=") == 0) {
+            sampleArgs.push_back(argv[i]);
+            lighting = true;
+        } else if (arg == "--textured") {
+            sampleArgs.push_back(argv[i]);
+        } else if (arg == "--export") {
             CHECK(enabled && i + 1 < argc);
             exportDirectory = argv[++i];
             CHECK(!exportDirectory.empty());
         }
     }
+    CHECK(!lighting || (enabled && !textured && !option("--timings")));
     Application app;
     app.getRenderWindowInfo().allowReadback = enabled;
     constexpr char title[] = "Lugdunum Materials capture test";
     app.getRenderWindowInfo().windowInitInfo.title = title;
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
-    CHECK(app.init(argc, argv));
+    const int count = static_cast<int>(sampleArgs.size());
+    sampleArgs.push_back(nullptr);
+    CHECK(app.init(count, sampleArgs.data()));
 
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
@@ -146,7 +165,8 @@ int run(int argc, char* argv[]) {
         }
         CHECK(renderer.endFrame());
         const auto& stats = renderer.getRenderStats().frame;
-        CHECK(stats.sceneDrawCalls == (textured ? 1u : 49u));
+        CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u));
+        CHECK(stats.skyBoxDrawCalls == 0);
         if (overlay) {
             CHECK(stats.guiDrawCalls > 0);
         }
@@ -239,7 +259,7 @@ int run(int argc, char* argv[]) {
         CHECK(result.before.height == height && result.after.height == height);
         CHECK(result.before.format == window.getSwapchain().getFormat().format);
         CHECK(result.after.format == window.getSwapchain().getFormat().format);
-        checkCenters(result, view, textured);
+        checkCenters(result, view, app);
         return result;
     };
 
@@ -250,13 +270,14 @@ int run(int argc, char* argv[]) {
                   << " noBackground=" << report.withoutBackgroundOverTolerance
                   << " partial=" << report.partial << " partialOver=" << report.partialOverTolerance << '\n';
         if (save && !exportDirectory.empty()) {
-            materials::capture::exportFrame(exportDirectory, frame, report, textured, msaa, azimuth,
-                                             renderer.getPhysicalDeviceInfo()->properties);
+            materials::capture::exportFrame(exportDirectory, frame, report, materials::key(app.subject()), msaa,
+                                             azimuth, renderer.getPhysicalDeviceInfo()->properties,
+                                             lighting ? app.rig().key : nullptr);
         }
         CHECK(report.overTolerance == 0);
         CHECK(report.withoutBackgroundOverTolerance > 0);
         CHECK((report.partial > 0) == msaa);
-        if (!textured && !frame.bloomEnabled) {
+        if (app.subject() == materials::Subject::Grid && !frame.bloomEnabled) {
             std::array<float, 4> background{}, output{};
             CHECK(frame.background.rgba(0, 0, background) && frame.after.rgba(0, 0, output));
             const int clear[] = {3, 4, 6};
@@ -267,6 +288,62 @@ int run(int argc, char* argv[]) {
             }
         }
     };
+
+    // The lighting campaign reuses one pair of environment maps across all six subjects.
+    if (lighting) {
+        using materials::Subject;
+        CHECK(!renderer.isBloomEnabled());
+        CHECK(renderer.getAntialiasing() == (msaa ? AA::MSAA4X : AA::NoAA));
+        const auto& root = view.getCamera()->getParent()->getScene().getRoot();
+        const lug::Graphics::Render::SkyBox* irradiance = nullptr;
+        const lug::Graphics::Render::SkyBox* prefiltered = nullptr;
+        const auto sample = [&]() {
+            // All 49 grid cells, calibration spheres and iron masks must share one pair.
+            size_t instances = 0;
+            for (const auto* child : root.getChildren()) {
+                const auto* instance = static_cast<const lug::Graphics::Scene::Node*>(child)->getMeshInstance();
+                if (!instance) continue;
+                ++instances;
+                CHECK(instance->materials.size() == 1);
+                const auto& material = instance->materials.front();
+                auto* diffuse = material->getIrradianceMap().get();
+                auto* specular = material->getPrefilteredMap().get();
+                CHECK((diffuse != nullptr) == (app.rig().preset != nullptr));
+                CHECK((specular != nullptr) == (app.rig().preset != nullptr));
+                if (!irradiance) {
+                    irradiance = diffuse;
+                    prefiltered = specular;
+                }
+                CHECK(irradiance == diffuse && prefiltered == specular);
+            }
+            CHECK(instances == (app.subject() == Subject::Grid ? 49u : 1u));
+            CHECK(capture.request(full));
+            return take(draw(), false);
+        };
+        std::vector<uint8_t> grid, iron;
+        for (auto subject : materials::subjects) {
+            app.setSubject(subject);
+            draw(true);
+            const auto plain = reference(renderer, window);
+            const auto frame = sample();
+            CHECK(frame.after.bytes == plain.bytes);
+            checkFull(frame, true);
+            if (subject == Subject::Grid) grid = frame.after.bytes;
+            if (subject == Subject::Iron) iron = frame.after.bytes;
+            std::cout << "PASS " << app.rig().key << " / " << materials::key(subject) << '\n';
+        }
+        // Changing the texture mask must not lose the environment maps.
+        app.setSubject(Subject::Iron);
+        for (unsigned mask = 0; mask <= materials::RustedIron::All; ++mask) {
+            app.setIronMaps(mask);
+            const auto frame = sample();
+            CHECK((frame.after.bytes == iron) == (mask == materials::RustedIron::All));
+        }
+        app.setSubject(Subject::Grid);
+        CHECK(sample().after.bytes == grid);
+        std::cout << "PASS all iron variants and grid restoration\n";
+        return 0;
+    }
 
     for (bool bloom : {false, true}) {
         renderer.isBloomEnabled(bloom);

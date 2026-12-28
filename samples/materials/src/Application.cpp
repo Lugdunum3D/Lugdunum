@@ -15,6 +15,7 @@
 
 namespace scene = materials::scene;
 using scene::spacing;
+using materials::Subject;
 
 float Application::factor(int i) {
     return static_cast<float>(i) / (side - 1);
@@ -25,7 +26,8 @@ void Application::drawScales() {
     auto& camera = *_camera->getCamera();
     const auto size = ImGui::GetIO().DisplaySize;
     const auto transform = camera.getProjectionMatrix() * camera.getViewMatrix();
-    const auto right = transform * lug::Math::Vec4f{spacing, 0.f, 0.f, 1.f};
+    const auto neighbor = _rig.world({spacing, 0.f, 0.f});
+    const auto right = transform * lug::Math::Vec4f{neighbor.x(), neighbor.y(), neighbor.z(), 1.f};
     const float step = 0.5f * size.x * right.x() / right.w();
     const float edge = (side * 0.5f) * step;
     if (step < 44.f || edge + 48.f > size.y * 0.5f || edge + 100.f > size.x * 0.5f) {
@@ -68,10 +70,24 @@ bool Application::init(int argc, char* argv[]) {
     if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
         return false;
     }
+    materials::Options options;
     if (_benchmark) {
         _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
-    } else if (argc > 1 && std::find(argv + 1, argv + argc, std::string{"--msaa4x"}) != argv + argc) {
+    } else if (!options.parse(argc, argv)) {
+        LUG_LOG.error("Expected [--lighting=classic|workshop|garage|garage-pex] "
+                      "[--subject=grid|chrome|satin|grey|blue|iron or --textured] [--msaa4x]");
+        return false;
+    } else if (options.msaa) {
         getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;
+    }
+    _rig = options.rig;
+    if (_rig.preset) {
+        if (!std::ifstream{_rig.preset->environment}) {
+            LUG_LOG.error("Missing {}. Run cmake -P samples/common/LightingAssets.cmake, then reconfigure and rebuild Materials.",
+                          _rig.preset->environment);
+            return false;
+        }
+        LUG_LOG.info("Materials: {} / {}", _rig.label, materials::key(options.subject));
     }
     if (!beginInit(argc, argv)) {
         return false;
@@ -87,7 +103,8 @@ bool Application::init(int argc, char* argv[]) {
     lug::Graphics::Builder::Scene builder{*getGraphics().getRenderer()};
     builder.setName("Materials");
     _scene = builder.build();
-    if (!_scene || !createGrid() || !_iron.load(*getGraphics().getRenderer()) || !createLights() || !createCamera()) {
+    if (!_scene || !createGrid() || !_iron.load(*getGraphics().getRenderer()) || !createCalibration() ||
+        !createLights() || !createCamera()) {
         LUG_LOG.error("Materials: Failed to initialize the scene");
         return false;
     }
@@ -95,20 +112,14 @@ bool Application::init(int argc, char* argv[]) {
     if (_benchmark) {
         for (bool iron : {false, true}) {
             _benchmark->addPostProcessPair({iron ? "iron" : "grid", true, [this, iron] {
-                setMode(iron);
+                setSubject(iron ? Subject::Iron : Subject::Grid);
                 return true;
             }});
         }
         return _benchmark->start(vulkan, "materials");
     }
 
-    bool textured = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::string{argv[i]} == "--textured") {
-            textured = true;
-        }
-    }
-    setMode(textured);
+    setSubject(options.subject);
 
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
@@ -146,14 +157,43 @@ bool Application::createGrid() {
             }
             cell.node = _scene->createSceneNode("sphere" + std::to_string(index));
             _scene->getRoot().attachChild(*cell.node);
-            cell.node->setPosition({(col - side / 2) * spacing, (row - side / 2) * spacing, 0.f});
+            cell.node->setPosition(_rig.world({(col - side / 2) * spacing, (row - side / 2) * spacing, 0.f}));
+            if (_rig.yaw != 0.f) {
+                cell.node->rotate(lug::Math::Geometry::radians(_rig.yaw), {0.f, 1.f, 0.f});
+            }
         }
+    }
+    return true;
+}
+
+bool Application::createCalibration() {
+    for (size_t i = 0; i < _calibration.size(); ++i) {
+        const auto& parameters = materials::calibration[i];
+        lug::Graphics::Builder::Material builder{*getGraphics().getRenderer()};
+        builder.setBaseColorFactor(parameters.color);
+        builder.setMetallicFactor(parameters.metallic);
+        builder.setRoughnessFactor(parameters.roughness);
+        _calibration[i] = builder.build();
+        if (!_calibration[i]) return false;
     }
     return true;
 }
 
 bool Application::createLights() {
     using namespace lug::Graphics;
+    if (_rig.preset) {
+        auto preset = *_rig.preset;
+        preset.background = nullptr;
+        preset.direction = _rig.world(preset.direction);
+        lighting::Lighting maps;
+        if (!maps.init(*getGraphics().getRenderer(), *_scene, preset)) return false;
+        // Inactive variants have no scene node. Bind both maps before the first draw.
+        for (const auto& cell : _grid) maps.apply(*cell.material);
+        for (const auto& material : _calibration) maps.apply(*material);
+        for (const auto& material : _iron.variants) maps.apply(*material);
+        return true;
+    }
+
     // Keep the four inverse-square point lights from the original PBR samples.
     Builder::Light builder{*getGraphics().getRenderer()};
     builder.setType(Render::Light::Type::Point);
@@ -194,26 +234,37 @@ bool Application::createCamera() {
     return true;
 }
 
-void Application::setMode(bool textured) {
-    _textured = textured;
-    // The grid's center is already at the origin. Reuse it for the close-up.
+void Application::setSubject(Subject subject) {
+    _subject = subject;
+    // Keep all materials alive. Only the center instance is needed for a close-up.
     for (size_t i = 0; i < _grid.size(); ++i) {
         auto& cell = _grid[i];
-        if (_textured && i != centerIndex) {
+        if (subject == Subject::Grid) {
+            cell.node->attachMeshInstance(_sphere, cell.material);
+        } else if (i != centerIndex) {
             cell.node->detachMeshInstance();
+        } else if (subject == Subject::Iron) {
+            cell.node->attachMeshInstance(_sphere, _iron.variants[_maps]);
         } else {
-            cell.node->attachMeshInstance(_sphere, _textured ? _iron.variants[_maps] : cell.material);
+            cell.node->attachMeshInstance(_sphere, _calibration[static_cast<size_t>(subject)]);
         }
     }
     resetCamera();
     _overlay.reset();
 }
 
+void Application::setIronMaps(unsigned maps) {
+    _maps = maps & materials::RustedIron::All;
+    if (_subject == Subject::Iron) {
+        _grid[centerIndex].node->attachMeshInstance(_sphere, _iron.variants[_maps]);
+    }
+}
+
 void Application::frameSubject() {
     using Space = lug::Graphics::Node::TransformSpace;
     const auto& viewport = getWindow()->getRenderViews().front()->getViewport();
     const float aspect = viewport.extent.width > 0 && viewport.extent.height > 0 ? viewport.getRatio() : 1.f;
-    const auto position = scene::eye(_textured, _orbit, aspect);
+    const auto position = _rig.world(scene::eye(_subject != Subject::Grid, _orbit, aspect));
     // In a narrow portrait window the camera can move beyond the usual far plane.
     const float farPlane = std::max(100.f, position.length() + 25.f);
     auto& camera = *_camera->getCamera();
@@ -271,13 +322,18 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
 
 void Application::drawSphereControls() {
     using Iron = materials::RustedIron;
-    ImGui::TextColored({0.29f, 0.86f, 0.76f, 1.f}, "Rusted iron   /   2048 x 2048");
-    const auto previous = _maps;
-    ImGui::CheckboxFlags("Base color", &_maps, Iron::BaseColor);
-    ImGui::CheckboxFlags("Metallic / roughness", &_maps, Iron::MetallicRoughness);
-    ImGui::CheckboxFlags("Normal map", &_maps, Iron::Normal);
-    if (_maps != previous) {
-        _grid[centerIndex].node->attachMeshInstance(_sphere, _iron.variants[_maps]);
+    const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.f};
+    if (_subject == Subject::Iron) {
+        ImGui::TextColored(accent, "Rusted iron   /   2048 x 2048");
+        auto maps = _maps;
+        ImGui::CheckboxFlags("Base color", &maps, Iron::BaseColor);
+        ImGui::CheckboxFlags("Metallic / roughness", &maps, Iron::MetallicRoughness);
+        ImGui::CheckboxFlags("Normal map", &maps, Iron::Normal);
+        if (maps != _maps) setIronMaps(maps);
+    } else {
+        const auto& p = materials::calibration[static_cast<size_t>(_subject)];
+        ImGui::TextColored(accent, "%s", p.label);
+        ImGui::TextDisabled("Metal %.2f   Roughness %.2f", p.metallic, std::max(p.roughness, 0.05f));
     }
 
     ImGui::Separator();
@@ -306,15 +362,15 @@ void Application::drawOverlay() {
     ImGui::SetNextWindowSizeConstraints({276.f, 0.f}, {276.f, std::max(80.f, size.y - 24.f)});
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (ImGui::Begin("Lugdunum  /  Materials", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (ImGui::RadioButton("Grid", !_textured) && _textured) {
-            setMode(false);
+        if (ImGui::RadioButton("Grid", _subject == Subject::Grid) && _subject != Subject::Grid) {
+            setSubject(Subject::Grid);
         }
         ImGui::SameLine();
-        if (ImGui::RadioButton("Textured sphere", _textured) && !_textured) {
-            setMode(true);
+        if (ImGui::RadioButton("Textured sphere", _subject == Subject::Iron) && _subject != Subject::Iron) {
+            setSubject(Subject::Iron);
         }
         ImGui::Separator();
-        if (_textured) {
+        if (_subject != Subject::Grid) {
             drawSphereControls();
         } else {
             ImGui::TextColored({0.29f, 0.86f, 0.76f, 1.f}, "Material grid   /   %d x %d", side, side);
@@ -327,7 +383,7 @@ void Application::drawOverlay() {
         }
         ImGui::SameLine();
         ImGui::TextDisabled("MSAA %ux", 1u << static_cast<unsigned>(renderer.getAntialiasing()));
-        ImGui::TextDisabled("Classic   /   4 point lights");
+        ImGui::TextDisabled("%s", _rig.label);
         ImGui::TextDisabled("Home  Reset view    F3  Hide UI");
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextUnformatted("Default bindings\n"
@@ -338,7 +394,7 @@ void Application::drawOverlay() {
         _overlay.draw(*getWindow()->getRenderViews().front());
     }
     ImGui::End();
-    if (!_textured && _camera->getCamera()->getViewMatrix() == _homeView) {
+    if (_subject == Subject::Grid && _camera->getCamera()->getViewMatrix() == _homeView) {
         drawScales();
     }
 }

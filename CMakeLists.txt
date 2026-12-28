@@ -147,6 +147,7 @@ if(BUILD_GPU_TESTS)
         add_executable(lug-materials-capture-tests
             test/Graphics/Vulkan/MaterialsCapture.cpp
             test/Graphics/Vulkan/MaterialsCaptureReport.hpp
+            samples/common/LightingPreset.cpp
             samples/materials/src/Application.cpp
             samples/materials/src/RustedIron.cpp
             samples/materials/src/SphereMesh.cpp
@@ -175,6 +176,10 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(grid-msaa lug-materials-capture-tests --msaa)
         lug_test_capture(textured lug-materials-capture-tests --textured)
         lug_test_capture(textured-msaa lug-materials-capture-tests --textured --msaa)
+        foreach(light IN LISTS LUG_MATERIALS_LIGHTS)
+            lug_test_capture(lighting-${light} lug-materials-capture-tests --lighting=${light})
+            lug_test_capture(lighting-${light}-msaa lug-materials-capture-tests --lighting=${light} --msaa)
+        endforeach()
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
     endif()
