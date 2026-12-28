@@ -88,6 +88,13 @@ public:
      */
     bool isOpen() const;
 
+    /// Report native minimization on Windows, or an empty surface on other backends.
+    bool isMinimized() const;
+
+    /// Wait for activity without consuming events. Call pollEvent() after waking.
+    /// Backends without a native wait may wake periodically.
+    void waitForEvents();
+
     /**
      * @brief      Checks if an event is available from the window implementation,
      *             and fill it in the @p event parameter.

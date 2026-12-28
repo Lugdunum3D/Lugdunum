@@ -27,6 +27,8 @@ public:
     void close();
 
     bool pollEvent(lug::Window::Event&);
+    bool isMinimized() const { return _minimized; }
+    void waitForEvents();
     void setKeyRepeat(bool state);
     void setMouseCursorVisible(bool visible);
     void setMousePos(const Math::Vec2i& mousePosition);
@@ -60,6 +62,7 @@ private:
     HCURSOR _cursor{nullptr};      ///< The system cursor to display into the window
     HICON _icon{nullptr};          ///< Custom icon assigned to the window
     bool _fullscreen{false};       ///< Is the window full-screen?
+    bool _minimized{false};
 
     static uint8_t _windowCount;
     static lug::Window::priv::WindowImpl*  _fullscreenWindow;

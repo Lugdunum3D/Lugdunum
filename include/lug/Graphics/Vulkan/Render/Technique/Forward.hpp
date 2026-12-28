@@ -35,6 +35,9 @@ namespace Render {
 
 class BloomPass;
 class ShadowMapPass;
+struct ForwardFrameTest;
+struct BloomFrameTest;
+struct ShadowFrameTest;
 
 namespace Technique {
 
@@ -57,6 +60,10 @@ struct ForwardPools {
 };
 
 class LUG_GRAPHICS_API Forward final : public Technique {
+    friend struct Render::ForwardFrameTest;
+    friend struct Render::BloomFrameTest;
+    friend struct Render::ShadowFrameTest;
+
 private:
     struct ImageSet {
         API::Image image;
@@ -66,12 +73,12 @@ private:
     struct FrameData {
         struct {
             // Used to check the validity of the data
-            Renderer::Antialiasing antialiasing;
+            Renderer::Antialiasing antialiasing{Renderer::Antialiasing::NoAA};
 
             // Memory containing the image and the depth buffer
             API::DeviceMemory memory;
 
-            const API::ImageView* swapchainImageView;
+            const API::ImageView* swapchainImageView{nullptr};
 
             ImageSet sampledSkyboxImage;
             ImageSet sampledSceneImage;
@@ -144,7 +151,10 @@ private:
 
     bool updateShadowMap(ShadowMapConfig requested);
     bool initShadowFallback(const API::CommandBuffer& commands);
-    bool initAttachments(uint32_t nb);
+    bool initFrameData(size_t count);
+    void destroyFrameData();
+    bool rebuildFrameResources(const std::vector<API::ImageView>& imageViews, bool rebuildOffscreen);
+    bool initAttachments(FrameData& frameData);
     bool buildFramebuffer(FrameData& frameData);
 
 private:

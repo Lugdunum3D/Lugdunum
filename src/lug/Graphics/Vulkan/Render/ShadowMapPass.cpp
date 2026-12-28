@@ -89,72 +89,12 @@ std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, u
         return nullptr;
     }
 
-    std::unique_ptr<ShadowMapPass> pass{new ShadowMapPass(frameCount)};
-    if (!pass->initPipeline(renderer, format, resolution)) {
+    std::unique_ptr<ShadowMapPass> pass{new ShadowMapPass(format, resolution, layerCount)};
+    if (!pass->initPipeline(renderer) || !pass->initFrameResources(renderer, frameCount)) {
         return nullptr;
     }
 
-    API::Builder::Image image(device);
-    image.setPreferedFormats({format});
-    image.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
-    image.setExtent({resolution, resolution, 1});
-    image.setUsage(depthUsage);
-    image.setArrayLayers(layerCount);
-
-    API::Builder::DeviceMemory memory(device);
-    memory.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     VkResult result{VK_SUCCESS};
-    for (auto& frame : pass->_frames) {
-        if (!image.build(frame.depth, &result)) {
-            LUG_LOG.error("ShadowMapPass: Failed to create depth image ({})", result);
-            return nullptr;
-        }
-        if (!memory.addImage(frame.depth)) {
-            LUG_LOG.error("ShadowMapPass: No common memory type for depth images");
-            return nullptr;
-        }
-    }
-    if (!memory.build(pass->_memory, &result)) {
-        LUG_LOG.error("ShadowMapPass: Failed to allocate or bind depth memory ({})", result);
-        return nullptr;
-    }
-
-    for (auto& frame : pass->_frames) {
-        API::Builder::ImageView view(device, frame.depth);
-        view.setFormat(format);
-        view.setAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT);
-        view.setViewType(VK_IMAGE_VIEW_TYPE_2D_ARRAY);
-        view.setLayerCount(layerCount);
-        if (!view.build(frame.sampledArray, &result)) {
-            LUG_LOG.error("ShadowMapPass: Failed to create depth array view ({})", result);
-            return nullptr;
-        }
-
-        // Each framebuffer writes one slice of the same sampled array.
-        frame.layers.resize(layerCount);
-        view.setViewType(VK_IMAGE_VIEW_TYPE_2D);
-        view.setLayerCount(1);
-        for (uint32_t i = 0; i < layerCount; ++i) {
-            auto& layer = frame.layers[i];
-            view.setBaseArrayLayer(i);
-            if (!view.build(layer.attachment, &result)) {
-                LUG_LOG.error("ShadowMapPass: Failed to create depth view for layer {} ({})", i, result);
-                return nullptr;
-            }
-
-            API::Builder::Framebuffer framebuffer(device);
-            framebuffer.setRenderPass(pass->_opaquePipeline.getRenderPass());
-            framebuffer.addAttachment(&layer.attachment);
-            framebuffer.setWidth(resolution);
-            framebuffer.setHeight(resolution);
-            framebuffer.setLayers(1);
-            if (!framebuffer.build(layer.framebuffer, &result)) {
-                LUG_LOG.error("ShadowMapPass: Failed to create framebuffer for layer {} ({})", i, result);
-                return nullptr;
-            }
-        }
-    }
-
     API::Builder::Sampler sampler(device);
     sampler.setMinFilter(VK_FILTER_NEAREST);
     sampler.setMagFilter(VK_FILTER_NEAREST);
@@ -185,7 +125,95 @@ std::unique_ptr<ShadowMapPass> ShadowMapPass::create(const Renderer& renderer, u
     return pass;
 }
 
-bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint32_t resolution) {
+void ShadowMapPass::destroyFrameResources() {
+    _frames.clear();
+    _memory.destroy();
+}
+
+bool ShadowMapPass::rebuildFrameResources(const Renderer& renderer, std::size_t frameCount) {
+    if (!frameCount) {
+        return false;
+    }
+    if (frameCount == _frames.size()) {
+        return true;
+    }
+
+    // One allocation backs all depth arrays. Drop it before allocating its replacement.
+    destroyFrameResources();
+    if (!initFrameResources(renderer, frameCount)) {
+        destroyFrameResources();
+        return false;
+    }
+    return true;
+}
+
+bool ShadowMapPass::initFrameResources(const Renderer& renderer, std::size_t frameCount) {
+    const auto& device = renderer.getDevice();
+    _frames.resize(frameCount);
+    API::Builder::Image image(device);
+    image.setPreferedFormats({_format});
+    image.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+    image.setExtent({_resolution, _resolution, 1});
+    image.setUsage(depthUsage);
+    image.setArrayLayers(_layerCount);
+
+    API::Builder::DeviceMemory memory(device);
+    memory.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkResult result{VK_SUCCESS};
+    for (auto& frame : _frames) {
+        if (!image.build(frame.depth, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create depth image ({})", result);
+            return false;
+        }
+        if (!memory.addImage(frame.depth)) {
+            LUG_LOG.error("ShadowMapPass: No common memory type for depth images");
+            return false;
+        }
+    }
+    if (!memory.build(_memory, &result)) {
+        LUG_LOG.error("ShadowMapPass: Failed to allocate or bind depth memory ({})", result);
+        return false;
+    }
+
+    for (auto& frame : _frames) {
+        API::Builder::ImageView view(device, frame.depth);
+        view.setFormat(_format);
+        view.setAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT);
+        view.setViewType(VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+        view.setLayerCount(_layerCount);
+        if (!view.build(frame.sampledArray, &result)) {
+            LUG_LOG.error("ShadowMapPass: Failed to create depth array view ({})", result);
+            return false;
+        }
+
+        // Each framebuffer writes one slice of the same sampled array.
+        frame.layers.resize(_layerCount);
+        view.setViewType(VK_IMAGE_VIEW_TYPE_2D);
+        view.setLayerCount(1);
+        for (uint32_t i = 0; i < _layerCount; ++i) {
+            auto& layer = frame.layers[i];
+            view.setBaseArrayLayer(i);
+            if (!view.build(layer.attachment, &result)) {
+                LUG_LOG.error("ShadowMapPass: Failed to create depth view for layer {} ({})", i, result);
+                return false;
+            }
+
+            API::Builder::Framebuffer framebuffer(device);
+            framebuffer.setRenderPass(_opaquePipeline.getRenderPass());
+            framebuffer.addAttachment(&layer.attachment);
+            framebuffer.setWidth(_resolution);
+            framebuffer.setHeight(_resolution);
+            framebuffer.setLayers(1);
+            if (!framebuffer.build(layer.framebuffer, &result)) {
+                LUG_LOG.error("ShadowMapPass: Failed to create framebuffer for layer {} ({})", i, result);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool ShadowMapPass::initPipeline(const Renderer& renderer) {
     const auto& device = renderer.getDevice();
     API::Builder::GraphicsPipeline pipeline(device);
     if (!pipeline.setShaderFromFile(VK_SHADER_STAGE_VERTEX_BIT, "main", renderer.getInfo().shadersRoot + "shadow-depth.vert.spv")) {
@@ -194,10 +222,10 @@ bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint
     }
 
     // The target has a fixed extent for the lifetime of this pass, independent of the camera viewport.
-    const float size = static_cast<float>(resolution);
+    const float size = static_cast<float>(_resolution);
     auto viewport = pipeline.getViewportState();
     viewport.addViewport({0.f, 0.f, size, size, 0.f, 1.f});
-    viewport.addScissor({{0, 0}, {resolution, resolution}});
+    viewport.addScissor({{0, 0}, {_resolution, _resolution}});
     pipeline.addInputBinding(sizeof(Math::Vec3f)).addAttributes(VK_FORMAT_R32G32B32_SFLOAT, 0);
     pipeline.setInputAssemblyInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false);
     auto raster = pipeline.getRasterizationState();
@@ -221,7 +249,7 @@ bool ShadowMapPass::initPipeline(const Renderer& renderer, VkFormat format, uint
     // The frame's fence protects reuse. Discard its old contents, even if there are no casters.
     API::Builder::RenderPass builder(device);
     VkAttachmentDescription attachment{};
-    attachment.format = format;
+    attachment.format = _format;
     attachment.samples = VK_SAMPLE_COUNT_1_BIT;
     attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;

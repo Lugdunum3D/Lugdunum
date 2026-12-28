@@ -5,6 +5,7 @@
 #include <string>
 
 #include <lug/Core/Version.hpp>
+#include <lug/Graphics/FrameStatus.hpp>
 #include <lug/Graphics/Module.hpp>
 #include <lug/Graphics/Render/Window.hpp>
 #include <lug/Graphics/Render/Technique/Type.hpp>
@@ -73,8 +74,8 @@ public:
     virtual bool beginInit(const std::string& appName, const Core::Version& appVersion, const InitInfo& initInfo) = 0;
     virtual bool finishInit() = 0;
 
-    virtual bool beginFrame(const lug::System::Time& elapsedTime) = 0;
-    virtual bool endFrame() = 0;
+    virtual FrameStatus beginFrame(const lug::System::Time& elapsedTime) = 0;
+    virtual FrameStatus endFrame() = 0;
 
     virtual Render::Window* createWindow(Render::Window::InitInfo& initInfo) = 0;
     virtual Render::Window* getWindow() = 0;

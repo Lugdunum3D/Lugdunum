@@ -39,9 +39,9 @@ WindowImpl::~WindowImpl() {
 
 bool WindowImpl::init(const Window::InitInfo& initInfo) {
 
-    // Register the window class at first call
+    // Each Vulkan surface needs the module handle, even when the class is already registered.
+    _hinstance = GetModuleHandleW(nullptr);
     if (_windowCount == 0) {
-        _hinstance = GetModuleHandleW(nullptr);
         registerWindow();
     }
 
@@ -94,7 +94,7 @@ bool WindowImpl::init(const Window::InitInfo& initInfo) {
         rectangle.bottom - rectangle.top,
         nullptr,
         nullptr,
-        GetModuleHandleW(nullptr),
+        _hinstance,
         this);
 
     // Switch to full-screen if requested
@@ -362,6 +362,19 @@ bool WindowImpl::pollEvent(Event& event) {
     return false;
 }
 
+void WindowImpl::waitForEvents() {
+    // A synchronous window message may already have populated our own queue.
+    if (!_events.empty()) {
+        return;
+    }
+
+    // PeekMessage can mark pending input as seen. Wake for that input too.
+    if (MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
+        LUG_LOG.error("WindowImpl::waitForEvents failed (Win32 error {})", GetLastError());
+        Sleep(20);
+    }
+}
+
 void WindowImpl::setKeyRepeat(bool state) {
     _keyRepeat = state;
 }
@@ -392,6 +405,12 @@ void WindowImpl::processWindowEvents(UINT message, WPARAM wParam, LPARAM lParam)
         case WM_SIZE:
             e.type = Event::Type::Resize;
 
+            if (wParam == SIZE_MINIMIZED) {
+                _minimized = true;
+            } else if (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED) {
+                _minimized = false;
+            }
+
             // The handle is not set on first call (window not yet created)
             if (!_handle) {
                 return;
@@ -403,11 +422,12 @@ void WindowImpl::processWindowEvents(UINT message, WPARAM wParam, LPARAM lParam)
                 _parent->_mode.width = static_cast<uint16_t>(rect.right - rect.left);
                 _parent->_mode.height = static_cast<uint16_t>(rect.bottom - rect.top);
 
-                if (!_parent->_mode.width || !_parent->_mode.height) {
+                if (_minimized || !_parent->_mode.width || !_parent->_mode.height) {
                     return;
                 }
             } else {
                 LUG_LOG.error("WindowImpl::Win32::processWindowEvents Can't get window rect");
+                return;
             }
             break;
 

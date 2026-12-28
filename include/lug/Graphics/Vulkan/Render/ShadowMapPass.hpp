@@ -33,10 +33,15 @@ namespace Render {
 
 /// One view's shadow targets. Their extent is independent of the window and MSAA.
 class ShadowMapPass final {
+    friend struct ShadowFrameTest;
+
 public:
     static bool supportsComparison(const Renderer& renderer);
     static std::unique_ptr<ShadowMapPass> create(const Renderer& renderer, uint32_t resolution,
                                                   std::size_t frameCount, uint32_t layerCount = 1);
+
+    /// Requires an idle device and all lighting and inspector references retired.
+    bool rebuildFrameResources(const Renderer& renderer, std::size_t frameCount);
 
     /// Record all layers before sampling. An empty map is a successful pass with zero draws.
     /// If supplied, accumulate per-layer statistics into the current frame.
@@ -52,9 +57,12 @@ public:
     ShadowMapPass& operator=(const ShadowMapPass&) = delete;
 
 private:
-    explicit ShadowMapPass(std::size_t frameCount) : _frames(frameCount) {}
+    ShadowMapPass(VkFormat format, uint32_t resolution, uint32_t layerCount)
+        : _format(format), _resolution(resolution), _layerCount(layerCount) {}
 
-    bool initPipeline(const Renderer& renderer, VkFormat format, uint32_t resolution);
+    bool initPipeline(const Renderer& renderer);
+    bool initFrameResources(const Renderer& renderer, std::size_t frameCount);
+    void destroyFrameResources();
 
     uint32_t recordLayer(const API::CommandBuffer& commands, const API::Framebuffer& framebuffer,
                          const ::lug::Graphics::Render::RenderScene& scene,
@@ -73,6 +81,9 @@ private:
 
     // Views reference their image and images reference the shared allocation.
     // Keep their addresses stable and release them in reverse dependency order.
+    const VkFormat _format;
+    const uint32_t _resolution;
+    const uint32_t _layerCount;
     API::GraphicsPipeline _opaquePipeline;
     API::DeviceMemory _memory;
     std::vector<Frame> _frames;

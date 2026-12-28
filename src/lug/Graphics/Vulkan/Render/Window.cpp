@@ -3,6 +3,8 @@
 #include <imgui.h>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
+#include <lug/Graphics/Vulkan/Render/SwapchainChanges.hpp>
+#include <lug/Graphics/Vulkan/Render/SwapchainConfig.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
@@ -46,7 +48,7 @@ bool Window::isMouseCaptured() const {
 bool Window::pollEvent(lug::Window::Event& event) {
     if (lug::Window::Window::pollEvent(event)) {
         if (event.type == lug::Window::Event::Type::Resize) {
-            _swapchain.setOutOfDate(true);
+            _swapchainStatus.requestRecreation();
         }
 
         if (_isGuiInitialized) {
@@ -59,67 +61,93 @@ bool Window::pollEvent(lug::Window::Event& event) {
     return false;
 }
 
-bool Window::beginFrame(const lug::System::Time &elapsedTime) {
+FrameStatus Window::beginFrame(const lug::System::Time& elapsedTime) {
+    if (isMinimized() || !getWidth() || !getHeight()) {
+        return FrameStatus::Deferred;
+    }
+    if (_swapchainStatus.needsRecreation()) {
+        const auto status = recreateSwapchain();
+        if (status != FrameStatus::Ready) {
+            return status;
+        }
+        _swapchainStatus.recreated();
+    }
+
     AcquireImageData* acquireImageData = nullptr;
-    // Retrieve free AcquireImageData
-    {
-        for (auto& acquireImageData_ : _acquireImageDatas) {
-            if (acquireImageData_.imageIdx == -1) {
-                acquireImageData = &acquireImageData_;
-                break;
-            }
+    for (auto& data : _acquireImageDatas) {
+        if (data.imageIdx == -1) {
+            acquireImageData = &data;
+            break;
         }
     }
-
-    while (_swapchain.isOutOfDate() || !_swapchain.getNextImage(&_currentImageIndex, static_cast<VkSemaphore>(acquireImageData->completeSemaphore))) {
-        if (!_swapchain.isOutOfDate() || !recreateSwapchain()) {
-            return false;
-        }
+    if (!acquireImageData) {
+        LUG_LOG.error("Window::beginFrame: No free acquire semaphore");
+        return FrameStatus::Error;
     }
 
+    // One bounded attempt per event pump. No image or semaphore is consumed on deferral.
+    constexpr uint64_t timeoutNs = 100'000'000; // 100 ms
+    uint32_t imageIndex{};
+    const auto result = _swapchain.getNextImage(&imageIndex, static_cast<VkSemaphore>(acquireImageData->completeSemaphore), timeoutNs);
+    const auto status = _swapchainStatus.onAcquire(result);
+    if (status == FrameStatus::Error) {
+        LUG_LOG.error("Window::beginFrame: vkAcquireNextImageKHR failed: {}", result);
+    }
+    if (status != FrameStatus::Ready) {
+        return status;
+    }
+
+    _currentImageIndex = imageIndex;
     if (_isGuiInitialized && !_guiInstance.beginFrame(elapsedTime, _currentImageIndex)) {
-        return false;
+        return FrameStatus::Error;
     }
 
-    // Set previous AcquireImageData free
-    {
-        for (auto& acquireImageData_ : _acquireImageDatas) {
-            if (acquireImageData_.imageIdx == (int)_currentImageIndex) {
-                acquireImageData_.imageIdx = -1;
-            }
+    // Reacquiring this image retires the previous wait on its acquire semaphore.
+    for (auto& data : _acquireImageDatas) {
+        if (data.imageIdx == static_cast<int>(imageIndex)) {
+            data.imageIdx = -1;
         }
     }
-
-    acquireImageData->imageIdx = (int)_currentImageIndex;
+    acquireImageData->imageIdx = static_cast<int>(imageIndex);
 
     FrameData& frameData = _framesData[_currentImageIndex];
     API::CommandBuffer& cmdBuffer = frameData.cmdBuffers[0];
 
-    return _presentQueue->submit(
+    const bool submitted = _presentQueue->submit(
         cmdBuffer,
         {static_cast<VkSemaphore>(frameData.imageReadySemaphore)},
         {static_cast<VkSemaphore>(acquireImageData->completeSemaphore)},
         {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT}
     );
+    return submitted ? FrameStatus::Ready : FrameStatus::Error;
 }
 
-bool Window::endFrame() {
+FrameStatus Window::endFrame() {
     FrameData& frameData = _framesData[_currentImageIndex];
     VkSemaphore waitSemaphore = frameData.viewsFinished;
 
     if (_isGuiInitialized) {
         if (!_guiInstance.endFrame({waitSemaphore}, _currentImageIndex)) {
-            return false;
+            return FrameStatus::Error;
         }
         waitSemaphore = static_cast<VkSemaphore>(_guiInstance.getSemaphore(_currentImageIndex));
     }
 
-    return _presentQueue->submit(
+    if (!_presentQueue->submit(
         frameData.cmdBuffers[1],
         {static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore)},
         {waitSemaphore},
         {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT}
-    ) && _swapchain.present(_presentQueue, _currentImageIndex, static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore));
+    )) {
+        return FrameStatus::Error;
+    }
+
+    const auto result = _swapchain.present(_presentQueue, _currentImageIndex, static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore));
+    const auto status = _swapchainStatus.onPresent(result);
+    if (status == FrameStatus::Error) {
+        LUG_LOG.error("Window::endFrame: vkQueuePresentKHR failed: {}", result);
+    }
+    return status;
 }
 
 lug::Graphics::Render::View* Window::createView(lug::Graphics::Render::View::InitInfo& initInfo) {
@@ -202,55 +230,52 @@ bool Window::initSurface() {
     return true;
 }
 
-bool Window::initSwapchainCapabilities() {
-    VkResult result{VK_SUCCESS};
-    PhysicalDeviceInfo* info = _renderer.getPhysicalDeviceInfo();
-
-    LUG_ASSERT(info != nullptr, "PhysicalDeviceInfo cannot be null");
-
-    // Get swapchain capabilities
-    {
-        result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &info->swapchain.capabilities);
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't get surface capabilities: {}", result);
-            return false;
-        }
-
-        uint32_t formatsCount = 0;
-        result = vkGetPhysicalDeviceSurfaceFormatsKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &formatsCount, nullptr);
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve formats count: {}", result);
-            return false;
-        }
-
-        info->swapchain.formats.resize(formatsCount);
-        result = vkGetPhysicalDeviceSurfaceFormatsKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &formatsCount, info->swapchain.formats.data());
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve formats: {}", result);
-            return false;
-        }
-
-        uint32_t presentModesCount = 0;
-        result = vkGetPhysicalDeviceSurfacePresentModesKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &presentModesCount, nullptr);
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve present modes count: {}", result);
-            return false;
-        }
-
-        info->swapchain.presentModes.resize(presentModesCount);
-        result = vkGetPhysicalDeviceSurfacePresentModesKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &presentModesCount, info->swapchain.presentModes.data());
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve present modes: {}", result);
-            return false;
-        }
+FrameStatus Window::prepareSwapchain(SwapchainConfig& config) {
+    auto* info = _renderer.getPhysicalDeviceInfo();
+    const auto surface = static_cast<VkSurfaceKHR>(_surface);
+    PhysicalDeviceInfo::Swapchain support{};
+    auto result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(info->handle, surface, &support.capabilities);
+    if (result != VK_SUCCESS) {
+        LUG_LOG.error("Window::prepareSwapchain: Can't get surface capabilities: {}", result);
+        return FrameStatus::Error;
     }
 
-    return true;
+    const auto status = config.select(support.capabilities, {_mode.width, _mode.height}, _initInfo.allowReadback);
+    if (status == FrameStatus::Error) {
+        LUG_LOG.error("Window::prepareSwapchain: Unsupported surface extent, image count or usage (flags {})",
+                      support.capabilities.supportedUsageFlags);
+    }
+    if (status != FrameStatus::Ready) {
+        return status;
+    }
+
+    // Surface support can change between the count and data queries during a resize.
+    const auto enumerate = [&](auto query, auto& values) {
+        uint32_t count = 0;
+        auto code = query(info->handle, surface, &count, nullptr);
+        if (code == VK_SUCCESS && count) {
+            values.resize(count);
+            code = query(info->handle, surface, &count, values.data());
+            if (code == VK_SUCCESS) {
+                values.resize(count);
+            }
+        }
+        return code;
+    };
+    result = enumerate(vkGetPhysicalDeviceSurfaceFormatsKHR, support.formats);
+    if (result == VK_SUCCESS) {
+        result = enumerate(vkGetPhysicalDeviceSurfacePresentModesKHR, support.presentModes);
+    }
+    if (result == VK_INCOMPLETE) {
+        return FrameStatus::Deferred;
+    }
+    if (result != VK_SUCCESS || support.formats.empty() || support.presentModes.empty()) {
+        LUG_LOG.error("Window::prepareSwapchain: No usable surface formats or present modes: {}", result);
+        return FrameStatus::Error;
+    }
+
+    info->swapchain = std::move(support);
+    return FrameStatus::Ready;
 }
 
 uint64_t Window::getShadowMapTextureId(const ::lug::Graphics::Render::View& view, const Gui::DepthDisplay& display) {
@@ -325,12 +350,45 @@ bool Window::initPresentQueue() {
     return true;
 }
 
-bool Window::recreateSwapchain() {
-    // All views and post-processing queues must be finished with the old attachments.
-    if (!_renderer.getDevice().waitIdle() || !initSwapchainCapabilities()) {
-        return false;
+FrameStatus Window::recreateSwapchain() {
+    SwapchainConfig config;
+    const auto status = prepareSwapchain(config);
+    if (status != FrameStatus::Ready) {
+        return status;
+    }
+
+    // A deferred configuration must leave the current generation completely untouched.
+    if (!_renderer.getDevice().waitIdle()) {
+        return FrameStatus::Error;
+    }
+    API::Swapchain next;
+    if (!buildSwapchain(config, next)) {
+        // vkCreateSwapchainKHR retires oldSwapchain even on failure. Never acquire from it again.
+        return FrameStatus::Error;
+    }
+    const auto changes = SwapchainChanges::between(_swapchain, next);
+    if (changes.requiresRendererReinitialization()) {
+        LUG_LOG.error("Window::recreateSwapchain: changing format or color space requires renderer reinitialization");
+        return FrameStatus::Error;
+    }
+
+    // Keep the old image views alive through the last Forward rebuild. No image
+    // may be acquired until all views, including inactive ones, are ready.
+    API::Swapchain previous = std::move(_swapchain);
+    _swapchain = std::move(next);
+    return rebuildSwapchainResources(changes) ? FrameStatus::Ready : FrameStatus::Error;
+}
+
+bool Window::resetFramesData() {
+    // Image indices belong to one swapchain only, including same-size replacements.
+    _currentImageIndex = 0;
+    for (auto& data : _acquireImageDatas) {
+        data.imageIdx = -1;
     }
     for (auto& frame : _framesData) {
+        frame.viewsFinished = VK_NULL_HANDLE;
+        frame.lastFrameNumber = 0;
+        frame.lastViewCount = 0;
         for (auto& commandBuffer : frame.cmdBuffers) {
             if (!commandBuffer.reset()) {
                 return false;
@@ -338,24 +396,32 @@ bool Window::recreateSwapchain() {
         }
     }
 
-    // Keep the previous image views alive until all dependent framebuffers have been replaced.
-    API::Swapchain previous = std::move(_swapchain);
-    if (!initSwapchain(static_cast<VkSwapchainKHR>(previous))) {
+    return buildCommandBuffers();
+}
+
+// Called with the device idle. Even an identical configuration has new image handles.
+bool Window::rebuildFrameResources(const SwapchainChanges& changes) {
+    const auto& imageViews = _swapchain.getImagesViews();
+    if (changes.imageCountChanged) {
+        if (!initFramesData()) {
+            return false;
+        }
+        for (auto& renderView : _renderViews) {
+            if (!static_cast<View&>(*renderView).initFrameData(imageViews.size())) {
+                return false;
+            }
+        }
+    } else if (!resetFramesData()) {
+        return false;
+    }
+    return !_isGuiInitialized || _guiInstance.initFramebuffers(imageViews);
+}
+
+bool Window::rebuildSwapchainResources(const SwapchainChanges& changes) {
+    if (!rebuildFrameResources(changes)) {
         return false;
     }
     const auto& imageViews = _swapchain.getImagesViews();
-    if (imageViews.size() != _framesData.size() || _swapchain.getFormat().format != previous.getFormat().format) {
-        LUG_LOG.error("Window::recreateSwapchain: changing image count or format requires renderer reinitialization");
-        return false;
-    }
-
-    if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
-        return false;
-    }
-    for (auto& frame : _framesData) {
-        frame.lastFrameNumber = 0;
-        frame.lastViewCount = 0;
-    }
     for (auto& renderView : _renderViews) {
         auto& view = static_cast<View&>(*renderView);
         view.update();
@@ -366,122 +432,66 @@ bool Window::recreateSwapchain() {
     return true;
 }
 
-bool Window::initSwapchain(VkSwapchainKHR oldSwapchain) {
-    PhysicalDeviceInfo* info = _renderer.getPhysicalDeviceInfo();
-
-    API::Builder::Swapchain swapchainBuilder(_renderer.getDevice());
-    swapchainBuilder.setPreferences(_renderer.getPreferences().swapchain);
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    if (_initInfo.allowReadback && (info->swapchain.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
-        usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    }
-    swapchainBuilder.setImageUsage(usage);
-    swapchainBuilder.setImageColorSpace(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
-    swapchainBuilder.setMinImageCount(3);
-
-    // If width (and height) equals the special value 0xFFFFFFFF, the size of the surface will be set by the swapchain
-    if (info->swapchain.capabilities.currentExtent.height == 0xFFFFFFFF
-        && info->swapchain.capabilities.currentExtent.width == 0xFFFFFFFF) {
-        swapchainBuilder.setImageExtent(
-            {
-                _mode.width,
-                _mode.height
-            });
-    } else {
-        swapchainBuilder.setImageExtent(
-            {
-                info->swapchain.capabilities.currentExtent.width,
-                info->swapchain.capabilities.currentExtent.height
-            });
+bool Window::buildSwapchain(const SwapchainConfig& config, API::Swapchain& next) {
+    const auto* graphicsFamily = _renderer.getDevice().getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
+    if (!graphicsFamily) {
+        return false;
     }
 
-    // Find the transformation of the surface
-    if (info->swapchain.capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
-        // We prefer a non-rotated transform
-        swapchainBuilder.setPreTransform(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
-    } else {
-        swapchainBuilder.setPreTransform(info->swapchain.capabilities.currentTransform);
-    }
+    API::Builder::Swapchain builder(_renderer.getDevice());
+    builder.setPreferences(_renderer.getPreferences().swapchain);
+    builder.setImageUsage(config.usage);
+    builder.setImageColorSpace(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
+    builder.setMinImageCount(config.minImageCount);
+    builder.setImageExtent(config.extent);
+    builder.setPreTransform(config.transform);
+    builder.setSurface(static_cast<VkSurfaceKHR>(_surface));
+    builder.setOldSwapchain(static_cast<VkSwapchainKHR>(_swapchain));
+    builder.setQueueFamilyIndices({_presentQueueFamily->getIdx(), graphicsFamily->getIdx()});
 
-    swapchainBuilder.setSurface(static_cast<VkSurfaceKHR>(_surface));
-    swapchainBuilder.setOldSwapchain(oldSwapchain);
-
-    // Create the swapchain
-    {
-        // Check if the presentation and graphics queue are the same
-        const API::QueueFamily* graphicsQueueFamily = _renderer.getDevice().getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
-        if (graphicsQueueFamily != _presentQueueFamily) {
-
-            if (!graphicsQueueFamily) {
-                LUG_LOG.error("RendererWindow: Can't find graphics queue");
-                return false;
-            }
-
-            swapchainBuilder.setQueueFamilyIndices({_presentQueueFamily->getIdx(), graphicsQueueFamily->getIdx()});
+    VkResult result{VK_SUCCESS};
+    if (!builder.build(next, &result)) {
+        if (result != VK_SUCCESS) {
+            LUG_LOG.error("Window::buildSwapchain: vkCreateSwapchainKHR failed: {}", result);
         }
-        else {
-            swapchainBuilder.setQueueFamilyIndices({_presentQueueFamily->getIdx()});
-        }
-
-        VkResult result{VK_SUCCESS};
-        if (!swapchainBuilder.build(_swapchain, &result)) {
-            LUG_LOG.error("Window::initSwapchain: Can't create swapchain: {}", result);
-            return false;
-        }
-
-        return true;
+        return false;
     }
+    return true;
 }
 
 bool Window::initFramesData() {
-    uint32_t frameDataSize = (uint32_t)_swapchain.getImages().size();
-
-    if (_framesData.size() == frameDataSize) {
-        return true;
+    const auto count = _swapchain.getImages().size();
+    if (!count) {
+        return false;
     }
 
-    _framesData.resize(frameDataSize);
-    _acquireImageDatas.resize(frameDataSize + 1);
-
+    std::vector<FrameData> frames(count);
+    // Acquire needs one free semaphore before we know which image is recycled.
+    std::vector<AcquireImageData> acquisitions(count + 1);
     API::Builder::CommandBuffer commandBufferBuilder(_renderer.getDevice(), _commandPool);
     commandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
 
-    for (uint32_t i = 0; i < frameDataSize; ++i) {
-        {
-            VkResult result{VK_SUCCESS};
-            if (!semaphoreBuilder.build(_framesData[i].imageReadySemaphore, &result) ||
-                !semaphoreBuilder.build(_framesData[i].allDrawsFinishedSemaphore, &result)) {
-                LUG_LOG.error("Window::initFramesData: Can't create semaphore: {}", result);
-                return false;
-            }
+    VkResult result{VK_SUCCESS};
+    for (auto& frame : frames) {
+        frame.cmdBuffers.resize(2);
+        if (!semaphoreBuilder.build(frame.imageReadySemaphore, &result) ||
+            !semaphoreBuilder.build(frame.allDrawsFinishedSemaphore, &result) ||
+            !commandBufferBuilder.build(frame.cmdBuffers, &result)) {
+            LUG_LOG.error("Window::initFramesData: Can't create frame resources: {}", result);
+            return false;
         }
-
-        // Command buffers
-        {
-            VkResult result{VK_SUCCESS};
-            _framesData[i].cmdBuffers.resize(2); // The builder will build according to the array size.
-            if (!commandBufferBuilder.build(_framesData[i].cmdBuffers, &result)) {
-                LUG_LOG.error("Window::initFramesData: Can't create the command buffer: {}", result);
-                return false;
-            }
+    }
+    for (auto& acquisition : acquisitions) {
+        if (!semaphoreBuilder.build(acquisition.completeSemaphore, &result)) {
+            LUG_LOG.error("Window::initFramesData: Can't create acquire semaphore: {}", result);
+            return false;
         }
     }
 
-    for (uint32_t i = 0; i < frameDataSize + 1; ++i) {
-        // Acquire image semaphore
-        {
-            VkResult result{VK_SUCCESS};
-            if (!semaphoreBuilder.build(_acquireImageDatas[i].completeSemaphore, &result)) {
-                LUG_LOG.error("Window::initFramesData: Can't create semaphore: {}", result);
-                return false;
-            }
-
-            _acquireImageDatas[i].imageIdx = -1;
-        }
-    }
-
+    _framesData.swap(frames);
+    _acquireImageDatas.swap(acquisitions);
+    _currentImageIndex = 0;
     return buildCommandBuffers();
 }
 
@@ -629,7 +639,9 @@ bool Window::init(Window::InitInfo& initInfo) {
 }
 
 bool Window::initRender() {
-    if (!(initSurface() && initSwapchainCapabilities() && initPresentQueue() && initSwapchain() && initFramesData())) {
+    SwapchainConfig config;
+    if (!initSurface() || prepareSwapchain(config) != FrameStatus::Ready || !initPresentQueue() ||
+        !buildSwapchain(config, _swapchain) || !initFramesData()) {
         return false;
     }
 
@@ -660,14 +672,11 @@ void Window::destroyRender() {
         _isGuiInitialized = false;
     }
 
+    _framesData.clear();
+    _acquireImageDatas.clear();
+    _commandPool.destroy();
     _swapchain.destroy();
     _surface.destroy();
-
-    _framesData.clear();
-
-    _acquireImageDatas.clear();
-
-    _commandPool.destroy();
 }
 
 } // Render

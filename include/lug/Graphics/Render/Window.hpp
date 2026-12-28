@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <lug/Graphics/Export.hpp>
+#include <lug/Graphics/FrameStatus.hpp>
 #include <lug/Graphics/Render/Target.hpp>
 #include <lug/Graphics/Render/View.hpp>
 #include <lug/Window/Window.hpp>
@@ -30,8 +31,8 @@ public:
 
     virtual ~Window() = default;
 
-    virtual bool beginFrame(const lug::System::Time& elapsedTime) = 0;
-    virtual bool endFrame() = 0;
+    virtual FrameStatus beginFrame(const lug::System::Time& elapsedTime) = 0;
+    virtual FrameStatus endFrame() = 0;
 
     virtual bool isKeyboardCaptured() const { return false; }
     virtual bool isMouseCaptured() const { return false; }

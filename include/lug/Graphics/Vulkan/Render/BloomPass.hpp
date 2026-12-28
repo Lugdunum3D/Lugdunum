@@ -34,21 +34,23 @@ namespace DescriptorSetCache {
 class Window;
 
 class LUG_GRAPHICS_API BloomPass {
+    friend struct BloomFrameTest;
+
 private:
     struct BlurPass {
         // We need 2 passes to blur : one vertical blur, one horizontal blur
         // Each pass has different color attachment
-        std::array<API::Framebuffer, 2> framebuffers;
-        std::array<API::Sampler, 2> samplers;
         std::array<API::Image, 2> images;
         std::array<API::ImageView, 2> imagesViews;
+        std::array<API::Sampler, 2> samplers;
+        std::array<API::Framebuffer, 2> framebuffers;
     };
 
     struct BlendPass {
-        API::Framebuffer framebuffer;
         API::Image image;
         API::ImageView imageView;
         API::Sampler sampler;
+        API::Framebuffer framebuffer;
     };
 
     struct HdrPass {
@@ -107,9 +109,15 @@ public:
     const Vulkan::API::Semaphore& getHdrSemaphore(uint32_t currentImageIndex) const;
 
     ToneMappingCapture& getToneMappingCapture() { return _capture; }
+    // The new swapchain is already installed and the device is idle. Call these
+    // on either side of the Forward attachment rebuild, even with bloom disabled.
+    bool releaseSwapchainResources(bool rebuildOffscreen);
     bool onSwapchainRecreated(bool rebuildOffscreen);
 
 private:
+    bool initFrameData(size_t count);
+    void releaseBindings(FrameData& frame);
+    void destroyFrameData();
     bool initBlurPass();
     bool buildEndCommandBuffer();
     bool renderBlurPass(uint32_t currentImageIndex);

@@ -96,6 +96,8 @@ void View::setFrustumFrozen(bool frozen) {
 }
 
 void View::update() {
+    // A positive fractional viewport still needs a drawable pixel on a tiny target.
+    const auto pixels = [](float size) { return size > 0.f && size < 1.f ? 1.f : size; };
     _viewport = {
         {                                                               // offset
             _renderTarget->getWidth() * _info.viewport.offset.x,        // x
@@ -103,8 +105,8 @@ void View::update() {
         },
 
         {                                                               // extent
-            _renderTarget->getWidth() * _info.viewport.extent.width,    // width
-            _renderTarget->getHeight() * _info.viewport.extent.height   // height
+            pixels(_renderTarget->getWidth() * _info.viewport.extent.width),
+            pixels(_renderTarget->getHeight() * _info.viewport.extent.height)
         },
 
         _info.viewport.minDepth,                                        // minDepth
@@ -118,8 +120,8 @@ void View::update() {
         },
 
         {                                                               // extent
-            _renderTarget->getWidth() * _info.scissor.extent.width,     // width
-            _renderTarget->getHeight() * _info.scissor.extent.height    // height
+            pixels(_renderTarget->getWidth() * _info.scissor.extent.width),
+            pixels(_renderTarget->getHeight() * _info.scissor.extent.height)
         }
     };
 

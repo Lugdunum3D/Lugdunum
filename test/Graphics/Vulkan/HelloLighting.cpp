@@ -14,6 +14,7 @@
 
 namespace {
 namespace vk = lug::Graphics::Vulkan;
+using lug::Graphics::FrameStatus;
 using Capture = vk::Render::ToneMappingCapture;
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
 
@@ -42,8 +43,8 @@ int run(int argc, char* argv[]) {
         while (window.pollEvent(event)) {
             CHECK(event.type != lug::Window::Event::Type::Close);
         }
-        CHECK(renderer.beginFrame(lug::System::Time{16667}));
-        CHECK(renderer.endFrame());
+        CHECK(renderer.beginFrame(lug::System::Time{16667}) == FrameStatus::Ready);
+        CHECK(renderer.endFrame() == FrameStatus::Ready);
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == 1 && stats.skyBoxDrawCalls == 1);
     };
