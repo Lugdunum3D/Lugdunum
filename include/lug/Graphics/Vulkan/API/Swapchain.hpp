@@ -55,7 +55,7 @@ public:
 private:
     explicit Swapchain(VkSwapchainKHR swapchain, const Device* device, const VkSurfaceFormatKHR& swapchainFormat, const VkExtent2D& extent);
 
-    bool init();
+    bool init(VkImageUsageFlags usage);
 
 private:
     VkSwapchainKHR _swapchain{VK_NULL_HANDLE};

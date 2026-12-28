@@ -57,6 +57,7 @@ public:
     VkDeviceSize getDeviceMemoryOffset() const;
     VkFormat getFormat() const;
     VkImageUsageFlags getUsage() const { return _usage; }
+    bool isSwapchainImage() const { return _swapchainImage; }
     VkSampleCountFlagBits getSampleCount() const { return _sampleCount; }
 
     // Return first format supported by given features and tiling

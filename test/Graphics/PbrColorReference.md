@@ -26,6 +26,26 @@ ctest --test-dir build -V -R graphics.image-readback
 
 The test checks native bytes, RGBA channel order, image layout restoration and reuse across sizes. A separate render pass clears a 1280 × 720 FP16 attachment to (8, 4, 0.125, 1). Every texel must match exactly. This checks the capture path before testing lighting or tone mapping.
 
+## Paired captures in Materials
+
+With `BUILD_SAMPLES=ON` and `BUILD_GPU_TESTS=ON`, the [Materials integration tests](Vulkan/MaterialsCapture.cpp) run the sample scene in short-lived windows. Use the same validation environment as above and a desktop session.
+
+```bat
+cmake -S . -B build -DBUILD_SAMPLES=ON -DBUILD_GPU_TESTS=ON
+cmake --build build --target lug-materials-capture-tests
+ctest --test-dir build -V -L window
+```
+
+Set `Window::InitInfo::allowReadback` before creating the window. The default is off. On the render thread, obtain [ToneMappingCapture](../../include/lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp) from the Vulkan view's render technique. Check for a non-null pointer and `isSupported()`. Direct capture needs a readable swapchain, supported color formats and a full-size view.
+
+Call `request()` once before rendering the desired frame. Poll `tryTake(frame)` on subsequent frames. A second request is rejected until the pair is consumed or the capture fails. Check `getState()` for `Failed` before retrying. Read the frame number, bloom flag and image dimensions from the result, since the camera or window may already have changed.
+
+- `before` holds the resolved scene with bloom off, or the bloom composite with bloom on. Both are sampled by [hdr.frag](../../resources/shaders/hdr.frag).
+- `after` holds the stored swapchain values after additive composition and before ImGui. The historical background contributes to uncovered pixels.
+- The CPU check evaluates the measured input at 0 EV over a 16 × 16 patch at each sphere center, allowing one UNORM8 code per channel. A separate full-image check compares the output to a frame with no capture request. The count of pixels at code 255 measures how often the input reaches the storage limit. It cannot recover the original lighting intensity.
+
+The tests cover the grid and textured sphere with bloom on and off, single sampling and MSAA 4×, camera motion, ImGui exclusion and shutdown with a pending pair. Windows also exercises resizing with an unread result.
+
 ## Reading the chart
 
 The [4 × 4 chart](PbrColorReference.hpp) is ordered left to right, starting at the top. Inputs are linear RGB. Read the center of each patch. The first 11 patches span black through 8, followed by red, green, blue and two mixed HDR colors. Keep the overlay, MSAA, sky and bloom off for a single-pixel comparison.

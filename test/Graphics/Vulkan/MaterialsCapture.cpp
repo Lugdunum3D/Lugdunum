@@ -1,0 +1,285 @@
+#include "Application.hpp"
+#include "../PbrColorReference.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+#include <imgui.h>
+#include <lug/Graphics/Render/Camera/Camera.hpp>
+#include <lug/Graphics/Scene/Node.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/Fence.hpp>
+#include <lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp>
+#include <lug/Graphics/Vulkan/Render/View.hpp>
+#include <lug/Graphics/Vulkan/Render/Window.hpp>
+#include <lug/Graphics/Vulkan/Renderer.hpp>
+#include <lug/System/Logger/Logger.hpp>
+#include <lug/System/Logger/OstreamHandler.hpp>
+
+namespace {
+
+namespace vk = lug::Graphics::Vulkan;
+using Capture = vk::Render::ToneMappingCapture;
+using Readback = vk::Render::ImageReadback;
+using State = Capture::State;
+
+#define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
+
+// Read the normal output in a separate submission while paired capture is idle.
+// Only this test waits for a dedicated fence before handing the image to ImGui.
+Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
+    const auto& device = renderer.getDevice();
+    const auto* family = device.getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
+    const auto* queue = device.getQueue("queue_graphics");
+    CHECK(family && queue);
+    vk::API::CommandPool pool;
+    vk::API::Builder::CommandPool poolBuilder{device, *family};
+    CHECK(poolBuilder.build(pool));
+    vk::API::CommandBuffer commands;
+    vk::API::Builder::CommandBuffer recorder{device, pool};
+    CHECK(recorder.build(commands));
+    vk::API::Fence fence;
+    vk::API::Builder::Fence fenceBuilder{device};
+    CHECK(fenceBuilder.build(fence));
+
+    CHECK(renderer.beginFrame(lug::System::Time{16667}));
+    CHECK(window.render());
+    for (auto& view : window.getRenderViews()) {
+        CHECK(view->endFrame());
+    }
+
+    Readback probe{device};
+    Readback::Pixels pixels;
+    const Readback::Access write{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+    const Readback::Access gui{write.stages, write.access | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT};
+    CHECK(commands.begin());
+    CHECK(probe.record(commands, window.getCurrentImage(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, write, gui));
+    CHECK(commands.end());
+    CHECK(queue->submit(commands, {}, {}, {}, static_cast<VkFence>(fence)));
+    probe.submitted(fence);
+    CHECK(fence.wait() && probe.tryRead(pixels) == VK_SUCCESS);
+    CHECK(window.endFrame());
+    return pixels;
+}
+
+void checkCenters(const Capture::Frame& frame, vk::Render::View& view, bool textured) {
+    // Project the centers using the captured extent, including unread frames
+    // retrieved after a same-aspect resize. Silhouettes include the background.
+    const auto camera = view.getCamera();
+    const auto transform = camera->getProjectionMatrix() * camera->getViewMatrix();
+    const auto right = transform * lug::Math::Vec4f{materials::scene::spacing, 0.f, 0.f, 1.f};
+    const float step = textured ? 0.f : 0.5f * frame.before.width * right.x() / right.w();
+    const int side = textured ? 1 : materials::scene::gridSide;
+    int maxError = 0;
+    for (int sphere = 0; sphere < side * side; ++sphere) {
+        const auto cx = static_cast<uint32_t>(0.5f * frame.before.width + (sphere % side - side / 2) * step);
+        const auto cy = static_cast<uint32_t>(0.5f * frame.before.height + (sphere / side - side / 2) * step);
+        CHECK(cx >= 8 && cy >= 8 && cx <= frame.before.width - 8 && cy <= frame.before.height - 8);
+        for (uint32_t y = cy - 8; y < cy + 8; ++y) {
+            for (uint32_t x = cx - 8; x < cx + 8; ++x) {
+                std::array<float, 4> input{}, output{};
+                CHECK(frame.before.rgba(x, y, input) && frame.after.rgba(x, y, output));
+                for (size_t i = 0; i < 3; ++i) {
+                    const auto expected = pbr::evaluateOutput(input[i], 0.).sdr;
+                    const auto actual = pbr::quantizeUnorm8(output[i]);
+                    maxError = std::max(maxError, std::abs(actual - expected));
+                }
+            }
+        }
+    }
+    std::cout << "Frame " << frame.frameNumber << " " << frame.before.width << "x" << frame.before.height
+              << " bloom=" << frame.bloomEnabled << " pixels=" << side * side * 256 << " center max error=" << maxError << '\n';
+    CHECK(maxError <= 1);
+}
+
+#if defined(LUG_SYSTEM_WINDOWS)
+BOOL CALLBACK findTestWindow(HWND handle, LPARAM user) {
+    wchar_t title[64]{};
+    GetWindowTextW(handle, title, 64);
+    if (std::wstring{title} == L"Lugdunum Materials capture test") {
+        *reinterpret_cast<HWND*>(user) = handle;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void resizeWindow(int width, int height) {
+    HWND handle = nullptr;
+    EnumThreadWindows(GetCurrentThreadId(), findTestWindow, reinterpret_cast<LPARAM>(&handle));
+    RECT client{}, outer{};
+    CHECK(handle && GetClientRect(handle, &client) && GetWindowRect(handle, &outer));
+    CHECK(SetWindowPos(handle, nullptr, 0, 0, width + outer.right - outer.left - client.right,
+                       height + outer.bottom - outer.top - client.bottom, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+}
+#endif
+
+int run(int argc, char* argv[]) {
+    const auto option = [&](const std::string& name) {
+        return std::find(argv + 1, argv + argc, name) != argv + argc;
+    };
+    const bool enabled = !option("--disabled");
+    const bool msaa = option("--msaa");
+    const bool textured = option("--textured");
+    Application app;
+    app.getRenderWindowInfo().allowReadback = enabled;
+    app.getRenderWindowInfo().windowInitInfo.title = "Lugdunum Materials capture test";
+    using AA = lug::Graphics::Renderer::Antialiasing;
+    app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
+    CHECK(app.init(argc, argv));
+
+    auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
+    auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
+    auto& view = static_cast<vk::Render::View&>(*window.getRenderViews().front());
+    auto* probe = view.getRenderTechnique()->getToneMappingCapture();
+    CHECK(probe);
+    auto& capture = *probe;
+    std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
+              << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
+
+    const auto draw = [&](bool overlay = false) {
+        app.getInput().beginFrame();
+        lug::Window::Event event;
+        while (window.pollEvent(event)) {
+            CHECK(event.type != lug::Window::Event::Type::Close);
+        }
+        const lug::System::Time elapsed{16667};
+        CHECK(renderer.beginFrame(elapsed));
+        if (overlay) {
+            app.onFrame(elapsed);
+            ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
+        }
+        CHECK(renderer.endFrame());
+        const auto& stats = renderer.getRenderStats().frame;
+        CHECK(stats.sceneDrawCalls == (textured ? 1u : 49u));
+        if (overlay) {
+            CHECK(stats.guiDrawCalls > 0);
+        }
+        return stats.frameNumber;
+    };
+
+    draw();
+    const auto& output = window.getSwapchain().getImages().front();
+    CHECK(output.isSwapchainImage() && !output.getDeviceMemory());
+    if (!enabled) {
+        CHECK(!(output.getUsage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT));
+        CHECK(!capture.isSupported() && !capture.request());
+        draw(true);
+        std::cout << "PASS normal presentation without readback\n";
+        return 0;
+    }
+    if (!(renderer.getPhysicalDeviceInfo()->swapchain.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
+        CHECK(!capture.isSupported() && !capture.request());
+        std::cout << "SKIP surface cannot transfer presentation images\n";
+        return 77;
+    }
+    CHECK(capture.isSupported() && capture.getState() == State::Idle);
+
+    const auto take = [&](uint64_t number, bool bloom, uint32_t width = 1280, uint32_t height = 720) {
+        Capture::Frame result;
+        for (int i = 0; !capture.tryTake(result); ++i) {
+            CHECK(i < 10 && capture.getState() == State::Submitted);
+            draw();
+        }
+        CHECK(capture.getState() == State::Idle && !capture.tryTake(result));
+        CHECK(result.frameNumber == number && result.bloomEnabled == bloom);
+        CHECK(result.before.width == width && result.after.width == width);
+        CHECK(result.before.height == height && result.after.height == height);
+        CHECK(result.before.format == window.getSwapchain().getFormat().format);
+        CHECK(result.after.format == window.getSwapchain().getFormat().format);
+        checkCenters(result, view, textured);
+        return result;
+    };
+
+    for (bool bloom : {false, true}) {
+        renderer.isBloomEnabled(bloom);
+        draw();
+        const auto plain = reference(renderer, window);
+        CHECK(capture.getState() == State::Idle && capture.request());
+        CHECK(capture.getState() == State::Requested && !capture.request());
+        Capture::Frame empty;
+        CHECK(!capture.tryTake(empty));
+        const auto number = draw();
+        CHECK(capture.getState() == State::Submitted && !capture.request());
+        // Leave the result unread through several acquired images and fence resets.
+        for (size_t i = 0; i <= window.getSwapchain().getImages().size(); ++i) {
+            draw();
+        }
+        CHECK(capture.getState() == State::Ready && !capture.request());
+        const auto clean = take(number, bloom);
+        CHECK(clean.after.bytes == plain.bytes);
+        CHECK(clean.before.bytes != clean.after.bytes);
+        if (clean.before.format == VK_FORMAT_R8G8B8A8_UNORM || clean.before.format == VK_FORMAT_B8G8R8A8_UNORM) {
+            size_t atLimit = 0;
+            const auto& bytes = clean.before.bytes;
+            for (size_t i = 0; i < bytes.size(); i += 4) {
+                atLimit += bytes[i] == 255 || bytes[i + 1] == 255 || bytes[i + 2] == 255;
+            }
+            std::cout << "Input pixels with at least one RGB channel at 255: " << atLimit << '\n';
+        }
+        CHECK(capture.request());
+        const auto marked = take(draw(true), bloom);
+        CHECK(clean.before.bytes == marked.before.bytes && clean.after.bytes == marked.after.bytes);
+        std::cout << "PASS idle reference and ImGui exclusion, " << plain.width * plain.height << " pixels\n";
+    }
+
+    renderer.isBloomEnabled(false);
+    if (textured) {
+        Capture::Frame previous;
+        auto camera = view.getCamera();
+        materials::Orbit orbit;
+        const auto pose = [&]() {
+            using Space = lug::Graphics::Node::TransformSpace;
+            camera->getParent()->setPosition(orbit.position(view.getViewport().getRatio()), Space::Parent);
+            camera->lookAt({0.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, Space::World);
+        };
+        pose();
+        for (int i = 0; i < 5; ++i) {
+            const auto plain = reference(renderer, window);
+            CHECK(capture.request());
+            const auto captured = draw();
+            // Render the next pose before polling the pair from the previous one.
+            orbit.advance(0.5f);
+            pose();
+            draw();
+            auto current = take(captured, false);
+            CHECK(current.after.bytes == plain.bytes);
+            CHECK(current.before.bytes != previous.before.bytes && current.after.bytes != previous.after.bytes);
+            previous = std::move(current);
+        }
+        std::cout << "PASS five orbit poses\n";
+    }
+#if defined(LUG_SYSTEM_WINDOWS)
+    CHECK(capture.request());
+    const auto old = draw();
+    resizeWindow(960, 540);
+    draw();
+    CHECK(capture.getState() == State::Ready);
+    take(old, false);
+    CHECK(capture.request());
+    take(draw(), false, 960, 540);
+    resizeWindow(1280, 720);
+    CHECK(capture.request());
+    take(draw(), false);
+    std::cout << "PASS unread result across resize and return to 1280x720\n";
+#endif
+    CHECK(capture.request());
+    draw();
+    CHECK(capture.getState() == State::Submitted);
+    return 0; // Exercise teardown before the last pair is consumed.
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "Materials capture failed at " << error.what() << '\n';
+        return 1;
+    }
+}

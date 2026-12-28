@@ -104,8 +104,8 @@ if(BUILD_INPUT_TESTS)
     add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
 endif()
 
-# Standalone GPU checks use the engine's Vulkan loader and do not open a window.
-option(BUILD_GPU_TESTS "Build the offscreen Vulkan tests" OFF)
+# GPU tests use the engine's Vulkan loader. Materials tests also need a desktop.
+option(BUILD_GPU_TESTS "Build Vulkan tests, including windowed checks when samples are enabled" OFF)
 if(BUILD_GPU_TESTS)
     enable_testing()
     add_executable(lug-image-readback-tests test/Graphics/Vulkan/ImageReadback.cpp)
@@ -116,6 +116,33 @@ if(BUILD_GPU_TESTS)
         LABELS "gpu;vulkan"
         TIMEOUT 60
         FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+
+    if(BUILD_SAMPLES)
+        # Exercise the real Materials scene and shaders with a deterministic frame loop.
+        add_executable(lug-materials-capture-tests
+            test/Graphics/Vulkan/MaterialsCapture.cpp
+            samples/materials/src/Application.cpp
+            samples/materials/src/RustedIron.cpp
+            samples/materials/src/SphereMesh.cpp
+            samples/common/RenderStatsOverlay.cpp
+        )
+        target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include samples/common)
+        target_link_libraries(lug-materials-capture-tests PRIVATE lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
+        add_dependencies(lug-materials-capture-tests materials)
+        set_target_properties(lug-materials-capture-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+        function(lug_test_materials_capture name)
+            add_test(NAME graphics.capture.${name} COMMAND lug-materials-capture-tests ${ARGN}
+                     WORKING_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+            set_tests_properties(graphics.capture.${name} PROPERTIES
+                LABELS "gpu;vulkan;window" TIMEOUT 60 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+        endfunction()
+        lug_test_materials_capture(disabled --disabled)
+        lug_test_materials_capture(grid)
+        lug_test_materials_capture(grid-msaa --msaa)
+        lug_test_materials_capture(textured --textured)
+        lug_test_materials_capture(textured-msaa --textured --msaa)
+    endif()
 endif()
 
 # unit test

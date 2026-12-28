@@ -105,15 +105,19 @@ bool ImageReadback::reserve(size_t bytes) {
     return true;
 }
 
+bool ImageReadback::supports(const API::Image& image) {
+    return static_cast<VkImage>(image) && (image.getDeviceMemory() || image.isSwapchainImage()) &&
+           (image.getUsage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) && image.getSampleCount() == VK_SAMPLE_COUNT_1_BIT &&
+           texelSize(image.getFormat()) != 0;
+}
+
 bool ImageReadback::record(const API::CommandBuffer& commands, const API::Image& image,
                            VkImageLayout layout, Access producer, Access consumer) {
     const auto extent = image.getExtent();
     const size_t stride = texelSize(image.getFormat());
     const uint64_t count = static_cast<uint64_t>(extent.width) * extent.height;
-    if (_size || !stride || !count || count > SIZE_MAX / stride ||
+    if (_size || !supports(image) || !count || count > SIZE_MAX / stride ||
         !static_cast<VkCommandBuffer>(commands) || commands.getCommandPool()->getDevice() != &_device ||
-        !static_cast<VkImage>(image) || !image.getDeviceMemory() ||
-        !(image.getUsage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || image.getSampleCount() != VK_SAMPLE_COUNT_1_BIT ||
         !producer.stages || !consumer.stages || layout == VK_IMAGE_LAYOUT_UNDEFINED || layout == VK_IMAGE_LAYOUT_PREINITIALIZED) {
         return false;
     }

@@ -129,6 +129,7 @@ set(SRC
     ${SRCROOT}/Vulkan/Render/Pipeline/Skybox.cpp
     ${SRCROOT}/Vulkan/Render/GpuProfiler.cpp
     ${SRCROOT}/Vulkan/Render/ImageReadback.cpp
+    ${SRCROOT}/Vulkan/Render/ToneMappingCapture.cpp
     ${SRCROOT}/Vulkan/Render/Queue.cpp
     ${SRCROOT}/Vulkan/Render/Technique/Forward.cpp
     ${SRCROOT}/Vulkan/Render/Technique/Technique.cpp
@@ -341,6 +342,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/PipelineId.hpp
     ${INCROOT}/Vulkan/Render/GpuProfiler.hpp
     ${INCROOT}/Vulkan/Render/ImageReadback.hpp
+    ${INCROOT}/Vulkan/Render/ToneMappingCapture.hpp
     ${INCROOT}/Vulkan/Render/Queue.hpp
     ${INCROOT}/Vulkan/Render/Technique/Forward.hpp
     ${INCROOT}/Vulkan/Render/Technique/Technique.hpp

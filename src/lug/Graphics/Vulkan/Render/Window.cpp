@@ -371,7 +371,11 @@ bool Window::initSwapchain(VkSwapchainKHR oldSwapchain) {
 
     API::Builder::Swapchain swapchainBuilder(_renderer.getDevice());
     swapchainBuilder.setPreferences(_renderer.getPreferences().swapchain);
-    swapchainBuilder.setImageUsage(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT  | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (_initInfo.allowReadback && (info->swapchain.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
+        usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    }
+    swapchainBuilder.setImageUsage(usage);
     swapchainBuilder.setImageColorSpace(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
     swapchainBuilder.setMinImageCount(3);
 

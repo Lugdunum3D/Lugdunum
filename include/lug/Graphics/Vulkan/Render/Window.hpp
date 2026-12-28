@@ -65,6 +65,8 @@ public:
     bool endFrame() override final;
 
     const API::Swapchain& getSwapchain() const;
+    // Valid between successful acquisition and presentation of this frame.
+    const API::Image& getCurrentImage() const { return _swapchain.getImages()[_currentImageIndex]; }
 
     ::lug::Graphics::Render::View* createView(::lug::Graphics::Render::View::InitInfo& initInfo) override final;
 
