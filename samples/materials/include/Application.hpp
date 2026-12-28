@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SampleBenchmark.hpp"
+#include <memory>
+
 #include "RenderStatsOverlay.hpp"
 #include "SceneSettings.hpp"
 #include <array>
@@ -11,11 +14,13 @@ class Application final : public lug::Core::Application {
 public:
     Application();
     bool init(int argc, char* argv[]);
+    bool benchmarkComplete() const { return !_benchmark || _benchmark->complete(); }
 
     void onEvent(const lug::Window::Event& event) override;
     void onFrame(const lug::System::Time& elapsedTime) override;
 
 private:
+    std::unique_ptr<SampleBenchmark> _benchmark;
     static constexpr int side = materials::scene::gridSide;
     static constexpr int centerIndex = side * side / 2;
 

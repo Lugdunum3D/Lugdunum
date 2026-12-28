@@ -78,6 +78,12 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
         const std::string arg = argv[i];
         if (arg == "--vsync" && !options.vsync) {
             options.vsync = true;
+        } else if (arg == "--msaa4x" && !options.msaa4x) {
+            options.msaa4x = true;
+        } else if (!hasProfile && (arg == "--benchmark-postprocess" || arg == "--benchmark-postprocess-quick")) {
+            options.postProcess = true;
+            options.quick = arg == "--benchmark-postprocess-quick";
+            hasProfile = true;
         } else if (!hasProfile && (arg == "--benchmark-shadows" || arg == "--benchmark-shadows-quick")) {
             options.shadows = Shadows::Resolution;
             options.quick = arg == "--benchmark-shadows-quick";
@@ -115,7 +121,22 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             return false;
         }
     }
-    return hasProfile;
+    return hasProfile && (!options.msaa4x || options.postProcess);
+}
+
+bool SampleBenchmark::parsePostProcess(int argc, char* argv[], std::unique_ptr<SampleBenchmark>& benchmark) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]).find("--benchmark") == 0) {
+            Options options;
+            if (!parseOptions(argc, argv, options) || !options.postProcess) {
+                LUG_LOG.error("Expected --benchmark-postprocess[-quick] [--msaa4x] [--vsync]");
+                return false;
+            }
+            benchmark = std::make_unique<SampleBenchmark>(options);
+            break;
+        }
+    }
+    return true;
 }
 
 void SampleBenchmark::add(Scenario scenario) {
@@ -127,6 +148,21 @@ void SampleBenchmark::addCullingPair(Scenario scenario) {
     scenario.culling = (_scenarios.size() / 2) % 2 != 0;
     add(scenario);
     scenario.culling = !scenario.culling;
+    add(std::move(scenario));
+}
+
+void SampleBenchmark::configurePostProcess(lug::Graphics::Renderer::InitInfo& info) const {
+    using AA = lug::Graphics::Renderer::Antialiasing;
+    info.gpuProfiling = true;
+    info.bloomEnabled = false;
+    info.antialiasing = _options.msaa4x ? AA::MSAA4X : AA::NoAA;
+}
+
+void SampleBenchmark::addPostProcessPair(Scenario scenario) {
+    scenario.mode = "PostProcess";
+    scenario.bloom = (_scenarios.size() / 2) % 2 != 0;
+    add(scenario);
+    scenario.bloom = !scenario.bloom;
     add(std::move(scenario));
 }
 
@@ -182,7 +218,7 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         return false;
     }
     _scenariosPerRun = _scenarios.size();
-    if (isShadows() && !_options.quick) {
+    if (usesTimings() && !_options.quick) {
         // Three runs, with different orders to reduce thermal and position bias.
         auto order = _scenarios;
         std::reverse(order.begin(), order.end());
@@ -208,7 +244,8 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         LUG_LOG.error("Benchmark: shadow sampling requires hardware PCF 3x3");
         return false;
     }
-    const auto suffix = isSampling() ? "-shadow-sampling" : isCascades() ? "-shadow-cascades" :
+    const auto suffix = isPostProcess() ? "-postprocess" :
+                        isSampling() ? "-shadow-sampling" : isCascades() ? "-shadow-cascades" :
                         isFiltering() ? "-shadow-filtering" :
                         isShadows() ? "-shadows" : isInspector() ? "-inspector" : "";
     const auto name = std::string(sample) + suffix;
@@ -244,9 +281,15 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         if (isFiltering() || isCascades()) {
             _csv << ",shadow_filter";
         }
-        _csv << ",view,run,shadow_resolution,shadow_distance,selected_casters,shadow_draw_calls,"
-                "first_frame,last_frame,gpu_samples,gpu_missing";
-        for (const auto* metric : {"cpu_queue", "gpu_forward", "gpu_scene", "gpu_shadow"}) {
+        _csv << ",view,run,shadow_resolution,shadow_distance,selected_casters,shadow_draw_calls";
+    }
+    if (isPostProcess()) {
+        _csv << ",view,run,shadow_layers,shadow_draw_calls";
+    }
+    if (usesTimings()) {
+        _csv << ",first_frame,last_frame,gpu_samples,gpu_missing";
+        for (const auto* metric : {"cpu_queue", "gpu_forward", "gpu_scene", "gpu_shadow", "gpu_geometry",
+                                   "gpu_resolve", "gpu_bloom", "gpu_tone_mapping", "gpu_view"}) {
             for (const auto* stat : {"mean", "median", "p95", "p99"}) {
                 _csv << ',' << metric << '_' << stat << "_ms";
             }
@@ -273,6 +316,9 @@ bool SampleBenchmark::prepare() {
 
     const auto start = std::chrono::steady_clock::now();
     _renderer->getWindow()->getRenderViews().front()->setFrustumCullingEnabled(scenario.culling);
+    if (isPostProcess()) {
+        _renderer->isBloomEnabled(scenario.bloom);
+    }
     if (!scenario.configure()) {
         LUG_LOG.error("Benchmark: failed to configure scenario {}", _index + 1);
         return false;
@@ -286,9 +332,11 @@ bool SampleBenchmark::prepare() {
         _statsOverlay.reset();
         LUG_LOG.info("Inspector: {} / {}", scenario.view, mode);
     }
-    if (isShadows()) {
+    if (usesTimings()) {
         _samples = {};
         _drainRemaining = 0;
+    }
+    if (isShadows()) {
         LUG_LOG.info("Shadows: {} / {} / {} px / {} layers / {}", scenario.view, scenario.mode, scenario.shadow.resolution,
                      scenario.shadow.resolution ? scenario.shadow.cascadeCount : 0, ShadowBenchmark::filterName(scenario.shadow.filterMask()));
     }
@@ -377,7 +425,15 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
             LUG_LOG.error("Benchmark: unexpected GUI, shadow pass or cascade resolution");
             return false;
         }
-        if ((!_drainRemaining && !_samples.measure(frame)) || !_samples.collect(frame.gpu, resolution != 0)) {
+    }
+    if (usesTimings()) {
+        const auto& frame = stats.frame;
+        const auto& scenario = _scenarios[_index];
+        const bool shadows = isShadows() ? scenario.shadow.resolution != 0 : frame.shadowLayers != 0;
+        if (frame.guiDrawCalls || !frame.sceneDrawCalls || !frame.postProcessDrawCalls ||
+            (frame.postProcessDrawCalls > 1) != scenario.bloom ||
+            (!_drainRemaining && !_samples.measure(frame)) ||
+            !_samples.collect(frame.gpu, shadows, _options.msaa4x, scenario.bloom)) {
             LUG_LOG.error("Benchmark: invalid frame sequence or GPU sample for frame {}", frame.gpu.frameNumber);
             return false;
         }
@@ -391,8 +447,8 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
                 return false;
             }
             if (_samples.missing()) {
-                if (isCascades()) {
-                    LUG_LOG.error("Benchmark: incomplete cascade timings, {} missing GPU samples", _samples.missing());
+                if (isCascades() || isPostProcess()) {
+                    LUG_LOG.error("Benchmark: incomplete GPU timings, {} missing GPU samples", _samples.missing());
                     return false;
                 }
                 LUG_LOG.warn("Benchmark: {} missing GPU samples", _samples.missing());
@@ -419,7 +475,7 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
     if (_times.size() < 10 || _measuredMs < (_options.quick ? 1000.0 : 10000.0)) {
         return true;
     }
-    if (isShadows() && _samples.missing()) {
+    if (usesTimings() && _samples.missing()) {
         _lastMeasured = stats;
         // Bound the drain even when timestamps are unsupported or one image stops circulating.
         _drainRemaining = 2 * window->getSwapchain().getImages().size() + 1;
@@ -514,10 +570,17 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
         }
         _csv << ',' << scenario.view << ',' << 1 + _index / _scenariosPerRun
              << ',' << last.mapResolution << ',' << last.splitFar
-             << ',' << selected << ',' << frame.shadowDrawCalls
-             << ',' << _samples.firstFrame << ',' << frame.frameNumber
+             << ',' << selected << ',' << frame.shadowDrawCalls;
+    }
+    if (isPostProcess()) {
+        _csv << ',' << scenario.view << ',' << 1 + _index / _scenariosPerRun
+             << ',' << frame.shadowLayers << ',' << frame.shadowDrawCalls;
+    }
+    if (usesTimings()) {
+        _csv << ',' << _samples.firstFrame << ',' << frame.frameNumber
              << ',' << _samples.forward.size() << ',' << _samples.missing();
-        for (auto* values : {&_samples.queue, &_samples.forward, &_samples.scene, &_samples.shadow}) {
+        for (auto* values : {&_samples.queue, &_samples.forward, &_samples.scene, &_samples.shadow,
+                             &_samples.geometry, &_samples.resolve, &_samples.bloom, &_samples.toneMapping, &_samples.view}) {
             const auto times = ShadowBenchmark::summarize(*values);
             _csv << ',' << times.mean << ',' << times.median << ',' << times.p95 << ',' << times.p99;
         }

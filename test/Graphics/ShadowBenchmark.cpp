@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "ShadowBenchmark.hpp"
+#include <limits>
 
 namespace {
 using lug::Graphics::RenderStats;
@@ -190,15 +191,53 @@ TEST(ShadowBenchmark, ChecksPerLayerSelectionAndDrawsAfterMaterialFiltering) {
     EXPECT_FALSE(ShadowBenchmark::matchesCascades(test, cascades, frame));
 }
 
+RenderStats::Gpu measurement(uint64_t id, uint32_t views, uint32_t shadows, double shadow, double scene, double forward) {
+    RenderStats::Gpu gpu{id, views, shadows, shadow, scene, forward};
+    gpu.geometryMs = scene;
+    gpu.toneMappingMs = 0.25;
+    gpu.viewMs = forward + 0.25;
+    return gpu;
+}
+
+TEST(ShadowBenchmark, ChecksTheCompleteViewBeforeAcceptingDelayedResults) {
+    Samples samples;
+    RenderStats::Frame frame;
+    frame.frameNumber = 52;
+    ASSERT_TRUE(samples.measure(frame));
+    auto gpu = measurement(52, 1, 0, 0, 3, 3);
+    gpu.viewMs = 4.25;
+    gpu.resolvePasses = gpu.bloomPasses = 1;
+    gpu.bloomMs = 1.;
+    gpu.geometryMs = 2.5;
+    gpu.resolveMs = 0.5;
+    EXPECT_FALSE(samples.collect(gpu, false, false, true));
+    EXPECT_FALSE(samples.collect(gpu, false, true, false));
+    for (double invalid : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+        auto bad = gpu;
+        bad.toneMappingMs = invalid;
+        EXPECT_FALSE(samples.collect(bad, false, true, true));
+    }
+    auto bad = gpu;
+    bad.viewMs = 2.;
+    EXPECT_FALSE(samples.collect(bad, false, true, true));
+    EXPECT_EQ(samples.missing(), 1u);
+    ASSERT_TRUE(samples.collect(gpu, false, true, true));
+    EXPECT_EQ(samples.view.front(), 4.25);
+    EXPECT_EQ(samples.geometry.front(), 2.5);
+    EXPECT_EQ(samples.resolve.front(), 0.5);
+    EXPECT_EQ(samples.bloom.front(), 1.);
+    EXPECT_EQ(samples.toneMapping.front(), 0.25);
+}
+
 TEST(ShadowBenchmark, FourLayersShareOneGpuIntervalPerView) {
     Samples samples;
     RenderStats::Frame frame;
     frame.frameNumber = 31;
     frame.shadowLayers = 4;
     ASSERT_TRUE(samples.measure(frame));
-    EXPECT_FALSE(samples.collect({31, 1, 4, 2, 5, 6}, true));
+    EXPECT_FALSE(samples.collect(measurement(31, 1, 4, 2, 5, 6), true));
     EXPECT_EQ(samples.missing(), 1u);
-    EXPECT_TRUE(samples.collect({31, 1, 1, 2, 5, 6}, true));
+    EXPECT_TRUE(samples.collect(measurement(31, 1, 1, 2, 5, 6), true));
     EXPECT_EQ(samples.missing(), 0u);
     EXPECT_DOUBLE_EQ(samples.shadow.front(), 2.);
 }
@@ -219,13 +258,13 @@ TEST(ShadowBenchmark, KeepsDelayedAndOutOfOrderResultsInsideTheMeasuredInterval)
         ASSERT_TRUE(samples.measure(frame));
     }
     EXPECT_TRUE(samples.collect({}, true));
-    EXPECT_TRUE(samples.collect({99, 1, 0, 0, 7, 7}, true)); // Previous scenario or warm-up.
-    EXPECT_TRUE(samples.collect({101, 1, 1, 1, 3, 4}, true));
-    EXPECT_TRUE(samples.collect({100, 1, 1, 1, 4, 5}, true));
-    EXPECT_TRUE(samples.collect({103, 1, 1, 1, 5, 6}, true)); // Drain frame.
+    EXPECT_TRUE(samples.collect(measurement(99, 1, 0, 0, 7, 7), true)); // Previous scenario or warm-up.
+    EXPECT_TRUE(samples.collect(measurement(101, 1, 1, 1, 3, 4), true));
+    EXPECT_TRUE(samples.collect(measurement(100, 1, 1, 1, 4, 5), true));
+    EXPECT_TRUE(samples.collect(measurement(103, 1, 1, 1, 5, 6), true)); // Drain frame.
     EXPECT_EQ(samples.missing(), 1u);
-    EXPECT_FALSE(samples.collect({101, 1, 1, 1, 3, 4}, true));
-    EXPECT_TRUE(samples.collect({102, 1, 1, 1, 6, 7}, true));
+    EXPECT_FALSE(samples.collect(measurement(101, 1, 1, 1, 3, 4), true));
+    EXPECT_TRUE(samples.collect(measurement(102, 1, 1, 1, 6, 7), true));
     EXPECT_EQ(samples.missing(), 0u);
     EXPECT_EQ(samples.forward, (std::vector<double>{4, 5, 7}));
 }
@@ -237,12 +276,12 @@ TEST(ShadowBenchmark, RejectsInconsistentPassesAndInvalidFrames) {
     ASSERT_TRUE(samples.measure(frame));
     frame.frameNumber = 10;
     EXPECT_FALSE(samples.measure(frame));
-    EXPECT_FALSE(samples.collect({8, 1, 1, 1, 3, 4}, false));
-    EXPECT_FALSE(samples.collect({8, 1, 0, 0, 3, 3}, true));
-    EXPECT_FALSE(samples.collect({8, 2, 0, 0, 3, 3}, false));
-    EXPECT_FALSE(samples.collect({8, 1, 0, 0, 3, 0}, false));
+    EXPECT_FALSE(samples.collect(measurement(8, 1, 1, 1, 3, 4), false));
+    EXPECT_FALSE(samples.collect(measurement(8, 1, 0, 0, 3, 3), true));
+    EXPECT_FALSE(samples.collect(measurement(8, 2, 0, 0, 3, 3), false));
+    EXPECT_FALSE(samples.collect(measurement(8, 1, 0, 0, 3, 0), false));
     EXPECT_EQ(samples.missing(), 1u);
-    EXPECT_TRUE(samples.collect({8, 1, 0, 0, 3, 3}, false));
+    EXPECT_TRUE(samples.collect(measurement(8, 1, 0, 0, 3, 3), false));
     EXPECT_EQ(samples.missing(), 0u);
 }
 

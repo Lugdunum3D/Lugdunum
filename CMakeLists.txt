@@ -68,6 +68,7 @@ option(BUILD_SAMPLES "Build Lugdunum samples" OFF)
 if(BUILD_SAMPLES)
     include(samples/Macros.cmake)
     lug_compile_sample_shaders()
+    lug_add_sample_benchmark(lug-sample-benchmark)
     add_subdirectory(samples/triangle)
     add_subdirectory(samples/hello)
     add_subdirectory(samples/materials)
@@ -125,9 +126,9 @@ if(BUILD_GPU_TESTS)
             samples/materials/src/Application.cpp
             samples/materials/src/RustedIron.cpp
             samples/materials/src/SphereMesh.cpp
-            samples/common/RenderStatsOverlay.cpp
         )
-        target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include samples/common)
+        target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include)
+        target_link_libraries(lug-materials-capture-tests PRIVATE lug-sample-benchmark)
         add_executable(lug-emissive-chart-tests test/Graphics/Vulkan/EmissiveChart.cpp)
 
         # Both tests run against the same staged Forward shaders and runtime DLLs.
@@ -144,6 +145,8 @@ if(BUILD_GPU_TESTS)
                 FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
         endfunction()
         lug_test_capture(disabled lug-materials-capture-tests --disabled)
+        lug_test_capture(timings lug-materials-capture-tests --timings)
+        lug_test_capture(timings-msaa lug-materials-capture-tests --timings --msaa)
         lug_test_capture(grid lug-materials-capture-tests)
         lug_test_capture(grid-msaa lug-materials-capture-tests --msaa)
         lug_test_capture(textured lug-materials-capture-tests --textured)

@@ -183,7 +183,7 @@ bool Forward::render(
         frameData.cameraBuffer = cameraBuffer;
     }
 
-    if (!frameData.renderFence.wait()) {
+    if (!frameData.renderFence.wait() || !_bloomPass->waitForOutput(currentImageIndex)) {
         return false;
     }
     _gpuProfiler.collect(currentImageIndex, stats.gpu);
@@ -195,7 +195,9 @@ bool Forward::render(
         return false;
     }
 
-    _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, _shadowMapPass != nullptr);
+    const bool resolve = frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA;
+    const bool bloom = _renderer.isBloomEnabled();
+    _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, {_shadowMapPass != nullptr, resolve, bloom});
     using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
     const auto* shadowLight = scene.getShadowLight();
     const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
@@ -675,9 +677,10 @@ bool Forward::render(
 
     // End of the render pass
     frameData.renderCmdBuffer.endRenderPass();
+    _gpuProfiler.endGeometry(frameData.renderCmdBuffer, currentImageIndex);
 
     // Resolve the image if antialiasing is enabled
-    if (frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
+    if (resolve) {
         const auto& viewport = _renderView.getViewport();
 
         const VkImageResolve imageResolve = {
@@ -760,9 +763,9 @@ bool Forward::render(
         }
 
         frameData.renderCmdBuffer.pipelineBarrier(afterResolve, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+        _gpuProfiler.endResolve(frameData.renderCmdBuffer, currentImageIndex);
     }
 
-    _gpuProfiler.end(frameData.renderCmdBuffer, currentImageIndex);
     if (!frameData.renderCmdBuffer.end() || !frameData.transferCmdBuffer.end()) {
         return false;
     }
@@ -784,10 +787,9 @@ bool Forward::render(
         return false;
     }
 
-    _gpuProfiler.submitted(currentImageIndex, stats.frameNumber);
     std::vector<VkSemaphore> waitSemaphores {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)};
     std::vector<VkSemaphore> signalSemaphores {static_cast<VkSemaphore>(drawCompleteSemaphore)};
-    if (_renderer.isBloomEnabled()) {
+    if (bloom) {
         if (!_bloomPass->endFrame(signalSemaphores, waitSemaphores, currentImageIndex)) {
             return false;
         }
@@ -887,7 +889,7 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
         }
     }
 
-    _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this);
+    _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
     return _bloomPass->init() && onSwapchainRecreated(imageViews);
 }
 

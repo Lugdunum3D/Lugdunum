@@ -26,7 +26,8 @@ namespace Render {
 BloomPass::BloomPass(
     lug::Graphics::Vulkan::Renderer& renderer,
     lug::Graphics::Vulkan::Render::Window& window,
-    lug::Graphics::Vulkan::Render::Technique::Forward& forward) : _renderer(renderer), _window(window), _forward(forward), _capture(renderer.getDevice()) {}
+    lug::Graphics::Vulkan::Render::Technique::Forward& forward,
+    GpuProfiler& profiler) : _renderer(renderer), _window(window), _forward(forward), _profiler(profiler), _capture(renderer.getDevice()) {}
 
 BloomPass::~BloomPass() {
     destroy();
@@ -80,7 +81,7 @@ bool BloomPass::init() {
     API::Builder::CommandBuffer transferCommandBufferBuilder(device, _transferQueueCommandPool);
     transferCommandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
 
-    API::Builder::CommandBuffer graphicsCommandBufferBuilder(device, _transferQueueCommandPool);
+    API::Builder::CommandBuffer graphicsCommandBufferBuilder(device, _graphicsCommandPool);
     graphicsCommandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
 
     API::Builder::Semaphore semaphoreBuilder(device);
@@ -165,6 +166,10 @@ void BloomPass::destroy() {
     _graphicsCommandPool.destroy();
 }
 
+bool BloomPass::waitForOutput(uint32_t image) const {
+    return _framesData[image].hdrPass.fence.wait();
+}
+
 bool BloomPass::endFrame(const std::vector<VkSemaphore>& signalSemaphores, const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex) {
     FrameData& frameData = _framesData[currentImageIndex];
 
@@ -204,14 +209,14 @@ bool BloomPass::renderHdr(
 ) {
     FrameData& frameData = _framesData[currentImageIndex];
 
-    if (!frameData.hdrPass.fence.wait()) {
-        return false;
-    }
+    // Forward already waited for this image's output fence before reusing its queries.
     // A pending capture may still refer to this fence. Collect before resetting it.
     _capture.collect();
     if (!frameData.hdrCmdBuffer.reset() || !frameData.hdrCmdBuffer.begin()) {
         return false;
     }
+
+    _profiler.beginToneMapping(frameData.hdrCmdBuffer, currentImageIndex);
 
     // With bloom disabled, HDR samples the scene directly. The usual blend
     // and cleanup passes that transition this image are both skipped.
@@ -318,6 +323,7 @@ bool BloomPass::renderHdr(
     frameData.hdrCmdBuffer.draw(cmdDraw);
     ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
     frameData.hdrCmdBuffer.endRenderPass();
+    _profiler.endToneMapping(frameData.hdrCmdBuffer, currentImageIndex);
     if (capturing) {
         _capture.recordAfter(frameData.hdrCmdBuffer, _window.getCurrentImage());
     }
@@ -357,6 +363,9 @@ bool BloomPass::renderHdr(
     }
     if (capturing) {
         _capture.submitted(frameData.hdrPass.fence, _renderer.getCurrentFrameStats().frameNumber, !samplesScene);
+    } else {
+        // Captures insert readback work into this interval. Exclude them from timing samples.
+        _profiler.submitted(currentImageIndex, _renderer.getCurrentFrameStats().frameNumber);
     }
 
     return true;

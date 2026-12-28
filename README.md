@@ -205,6 +205,36 @@ Both Stress and Sponza test one world-space bounding box per mesh primitive inst
 2. With culling enabled, press **F4** and select **Visibility** under **Debug**. Green boxes mark retained primitives and red boxes mark rejected ones.
 3. Check **Freeze frustum** and move away. The yellow outline stays in place while the camera moves. Use **Show culled only** to isolate rejected boxes, or **Single primitive** to inspect one box. Uncheck **Freeze frustum** to resume normal culling. Disabling culling also releases the freeze.
 
+#### GPU timings and post-processing benchmarks
+
+In Materials, use **Bloom** to toggle the effect. Run `materials.exe --msaa4x` to include MSAA resolve. The default stays at 1× with bloom off. Materials, Stress and Sponza share the **GPU timings** panel on devices with graphics timestamps. The GPU frame number identifies an earlier frame whose results became available when the renderer reused its swapchain image.
+
+| Timing | Measured interval |
+|---|---|
+| View total | First shadow or scene marker through the end of tone mapping, before ImGui and presentation |
+| Forward | Original interval through the last scene resolve, including shadows when present |
+| Shadow map | All shadow layers for the view |
+| Scene | Geometry and skybox through optional MSAA resolve |
+| Geometry | Main render pass including the skybox |
+| MSAA resolve | From geometry completion through the last resolve |
+| Bloom | From Forward completion to the start of tone mapping when bloom is active, including the glow copy, blur and blend |
+| Tone mapping | Output submission through the last draw of the tone mapping pass |
+
+**View total** is measured directly. GPU intervals can overlap and include gaps between submissions. Summing the rows would count some work twice. Multiple sequential views contribute one interval each. Frames with pixel readback are excluded. An inactive pass displays `off` and contributes zero to the CSV.
+
+Run the post-processing profile from each sample's output directory. This example starts at the repository root after building Materials.
+
+```bat
+pushd build\samples\materials
+materials.exe --benchmark-postprocess-quick
+materials.exe --benchmark-postprocess-quick --msaa4x
+popd
+```
+
+Hello, Sponza and Stress accept the same flags. All four profiles request 1280 × 720, disable ImGui and compare bloom off and on from identical camera positions. Materials tests the grid and rusted iron. Hello renders the helmet, Sponza visits the atrium, gallery and corner, and Stress uses 100 helmets sharing a material. Add `--vsync` to request FIFO. Check `present_mode` for the selected mode.
+
+The quick profile measures each case for at least one second. Use `--benchmark-postprocess` for three runs in different orders with at least three seconds of warm-up and ten seconds of measurement per case. Run without validation layers for performance comparisons. Each CSV under `benchmarks/` includes the sample count, missing results, mean, median, p95 and p99 in milliseconds. Match rows by `view`, `msaa`, `bloom` and `run`. Only use completed runs with `gpu_samples` equal to `frames` and `gpu_missing` equal to zero. The post-processing profile fails when it cannot collect all timestamps.
+
 #### Stress benchmarks
 
 Once you have built [Stress](#stress), run a quick check from the repository root.

@@ -20,5 +20,5 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    return app.run() ? 0 : 1;
+    return app.run() && app.benchmarkComplete() ? 0 : 1;
 }

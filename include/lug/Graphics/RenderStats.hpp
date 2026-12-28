@@ -29,14 +29,21 @@ struct RenderStats {
     };
 
     /// Completed GPU work for an earlier frame. A zero frame number means no sample.
-    /// Durations sum the sequential views. Shadow and scene intervals can overlap.
+    /// Durations sum the sequential views. Individual intervals can overlap.
     struct Gpu {
         uint64_t frameNumber{0};
         uint32_t viewCount{0};
         uint32_t shadowPasses{0}; // One timed interval per view with shadows, including all its layers.
         double shadowMs{0.0};
         double sceneMs{0.0};   // Main pass including optional MSAA resolves.
-        double forwardMs{0.0}; // Entire graphics submission, excluding HDR, bloom and GUI.
+        double forwardMs{0.0}; // Historical span through the scene and its resolves.
+        uint32_t resolvePasses{0};
+        uint32_t bloomPasses{0};
+        double geometryMs{0.0}; // Main render pass including the skybox.
+        double resolveMs{0.0};  // Time from geometry completion to the last resolve.
+        double bloomMs{0.0};    // Glow copy, blur and blend, including gaps between submissions.
+        double toneMappingMs{0.0};
+        double viewMs{0.0};     // First GPU marker through tone mapping, before GUI and presentation.
     };
 
     struct Frame {

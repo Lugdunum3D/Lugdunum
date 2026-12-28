@@ -10,7 +10,7 @@ namespace Vulkan {
 namespace Render {
 
 namespace {
-enum Timestamp : uint32_t { ShadowStart, ShadowEnd, SceneStart, SceneEnd, Count };
+constexpr uint32_t Count = GpuProfiler::Layout{true, true, true}.count();
 }
 
 bool GpuProfiler::Clock::supported() const {
@@ -57,36 +57,53 @@ void GpuProfiler::collect(uint32_t image, RenderStats::Gpu& sample) {
         return;
     }
 
-    // Frames without shadows only wrote the scene pair. Never poll unwritten queries.
-    const uint32_t first = previous.shadows ? ShadowStart : SceneStart;
     uint64_t ticks[Count]{};
-    const auto result = _pool.readTimestamps(image * Count + first, Count - first, ticks + first);
+    const auto result = _pool.readTimestamps(image * Count, previous.layout.count(), ticks);
     if (result != VK_SUCCESS) {
         if (result != VK_NOT_READY) {
             LUG_LOG.warn("GpuProfiler: skipping sample, timestamp read failed: {}", result);
         }
         return;
     }
-
-    ++sample.viewCount;
-    if (previous.shadows) {
-        ++sample.shadowPasses;
-        sample.shadowMs += _clock.milliseconds(ticks[ShadowStart], ticks[ShadowEnd]);
-    }
-    sample.sceneMs += _clock.milliseconds(ticks[SceneStart], ticks[SceneEnd]);
-    // TOP of the main pass may overlap BOTTOM of the shadow pass. Time the span directly.
-    sample.forwardMs += _clock.milliseconds(ticks[first], ticks[SceneEnd]);
+    previous.layout.accumulate(_clock, ticks, sample);
 }
 
-void GpuProfiler::begin(const API::CommandBuffer& commands, uint32_t image, bool shadows) {
+void GpuProfiler::Layout::accumulate(const Clock& clock, const uint64_t* ticks, RenderStats::Gpu& sample) const {
+    const auto elapsed = [&](uint32_t start, uint32_t end) {
+        return clock.milliseconds(ticks[start], ticks[end]);
+    };
+    ++sample.viewCount;
+    if (shadows) {
+        ++sample.shadowPasses;
+        sample.shadowMs += elapsed(0, 1);
+    }
+    sample.geometryMs += elapsed(sceneStart(), geometryEnd());
+    if (resolve) {
+        ++sample.resolvePasses;
+        sample.resolveMs += elapsed(geometryEnd(), sceneEnd());
+    }
+    if (bloom) {
+        // The semaphore chain orders the glow copy, blur and blend between these
+        // two graphics timestamps. Never compare clocks from different queues.
+        ++sample.bloomPasses;
+        sample.bloomMs += elapsed(sceneEnd(), toneStart());
+    }
+    sample.toneMappingMs += elapsed(toneStart(), toneEnd());
+    sample.sceneMs += elapsed(sceneStart(), sceneEnd());
+    // TOP of the main pass may overlap BOTTOM of the shadow pass.
+    sample.forwardMs += elapsed(0, sceneEnd());
+    sample.viewMs += elapsed(0, toneEnd());
+}
+
+void GpuProfiler::begin(const API::CommandBuffer& commands, uint32_t image, Layout layout) {
     if (_slots.empty()) {
         return;
     }
-    _slots[image].shadows = shadows;
+    _slots[image].layout = layout;
     const auto base = image * Count;
-    _pool.reset(commands, base, Count);
-    if (shadows) {
-        _pool.writeTimestamp(commands, base + ShadowStart, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+    _pool.reset(commands, base, layout.count());
+    if (layout.shadows) {
+        _pool.writeTimestamp(commands, base, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
     }
 }
 
@@ -95,15 +112,34 @@ void GpuProfiler::beginScene(const API::CommandBuffer& commands, uint32_t image)
         return;
     }
     const auto base = image * Count;
-    if (_slots[image].shadows) {
-        _pool.writeTimestamp(commands, base + ShadowEnd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    const auto& layout = _slots[image].layout;
+    if (layout.shadows) {
+        _pool.writeTimestamp(commands, base + 1, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
-    _pool.writeTimestamp(commands, base + SceneStart, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+    _pool.writeTimestamp(commands, base + layout.sceneStart(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
 }
 
-void GpuProfiler::end(const API::CommandBuffer& commands, uint32_t image) const {
+void GpuProfiler::endGeometry(const API::CommandBuffer& commands, uint32_t image) const {
     if (!_slots.empty()) {
-        _pool.writeTimestamp(commands, image * Count + SceneEnd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+        _pool.writeTimestamp(commands, image * Count + _slots[image].layout.geometryEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    }
+}
+
+void GpuProfiler::endResolve(const API::CommandBuffer& commands, uint32_t image) const {
+    if (!_slots.empty() && _slots[image].layout.resolve) {
+        _pool.writeTimestamp(commands, image * Count + _slots[image].layout.sceneEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    }
+}
+
+void GpuProfiler::beginToneMapping(const API::CommandBuffer& commands, uint32_t image) const {
+    if (!_slots.empty()) {
+        _pool.writeTimestamp(commands, image * Count + _slots[image].layout.toneStart(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+    }
+}
+
+void GpuProfiler::endToneMapping(const API::CommandBuffer& commands, uint32_t image) const {
+    if (!_slots.empty()) {
+        _pool.writeTimestamp(commands, image * Count + _slots[image].layout.toneEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 }
 

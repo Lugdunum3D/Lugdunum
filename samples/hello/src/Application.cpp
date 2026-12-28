@@ -24,7 +24,7 @@ Application::Application() : lug::Core::Application::Application{{"hello", {0, 1
     // We can set the display mode, by default to full
     getGraphicsInfo().rendererInitInfo.displayMode = ::lug::Graphics::Renderer::DisplayMode::Full;
 
-    // Set the antialiasing to MSAA 2x
+    // Set the antialiasing to MSAA 4x
     getGraphicsInfo().rendererInitInfo.antialiasing = ::lug::Graphics::Renderer::Antialiasing::MSAA4X;
 }
 
@@ -43,7 +43,22 @@ void applyIBL(const lug::Graphics::Scene::Node* node, lug::Graphics::Resource::S
 }
 
 bool Application::init(int argc, char* argv[]) {
-    if (!lug::Core::Application::init(argc, argv)) {
+    if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
+        return false;
+    }
+    if (_benchmark) {
+        _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
+        getRenderWindowInfo().windowInitInfo.width = 1280;
+        getRenderWindowInfo().windowInitInfo.height = 720;
+    }
+    if (!beginInit(argc, argv)) {
+        return false;
+    }
+    auto& vulkan = static_cast<lug::Graphics::Vulkan::Renderer&>(*getGraphics().getRenderer());
+    if (_benchmark) {
+        _benchmark->configurePresentation(vulkan);
+    }
+    if (!finishInit()) {
         return false;
     }
 
@@ -185,7 +200,11 @@ bool Application::init(int argc, char* argv[]) {
         applyIBL(&_scene->getRoot(), irradianceMap, prefilteredMap);
     }
 
-    return static_cast<lug::Graphics::Vulkan::Render::Window*>(_graphics.getRenderer()->getWindow())->initGui();
+    if (_benchmark) {
+        _benchmark->addPostProcessPair({"helmet", true, [] { return true; }});
+        return _benchmark->start(vulkan, "hello");
+    }
+    return vulkan.getRenderWindow()->initGui();
 }
 
 void Application::onEvent(const lug::Window::Event& event) {
@@ -195,6 +214,12 @@ void Application::onEvent(const lug::Window::Event& event) {
 }
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
+    if (_benchmark) {
+        if (!_benchmark->tick(getGraphics().getRenderer()->getRenderStats(), elapsedTime.getMilliseconds<double>())) {
+            close();
+        }
+        return;
+    }
     const auto& input = getInput();
     auto* renderer = _graphics.getRenderer();
     if (input.wasPressed(_previousDisplayMode) || input.wasPressed(_nextDisplayMode)) {

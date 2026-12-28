@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 #include "RenderStatsOverlay.hpp"
 #include "ShadowMapOverlay.hpp"
 #include "ShadowBenchmark.hpp"
+#include <lug/Graphics/Renderer.hpp>
 #include <lug/Graphics/RenderStats.hpp>
 
 namespace lug {
@@ -30,6 +32,8 @@ public:
         bool quick{false};
         bool vsync{false};
         bool culling{false};
+        bool postProcess{false};
+        bool msaa4x{false};
         Shadows shadows{Shadows::None};
         std::string inspectorModes; // A alone (no ImGui), or an ordered sequence of B through F.
     };
@@ -46,10 +50,16 @@ public:
     };
 
     static bool parseOptions(int argc, char* argv[], Options& options);
+    // Hello and Materials also accept non-benchmark arguments, including the capture test flags.
+    static bool parsePostProcess(int argc, char* argv[], std::unique_ptr<SampleBenchmark>& benchmark);
     explicit SampleBenchmark(Options options) : _options{options} {}
     void configurePresentation(lug::Graphics::Vulkan::Renderer& renderer) const;
     void add(Scenario scenario);
     void addCullingPair(Scenario scenario);
+    bool isPostProcess() const { return _options.postProcess; }
+    bool usesTimings() const { return isShadows() || isPostProcess(); }
+    void configurePostProcess(lug::Graphics::Renderer::InitInfo& info) const;
+    void addPostProcessPair(Scenario scenario);
     bool isInspector() const { return !_options.inspectorModes.empty(); }
     void addInspectorCases(Scenario scenario);
     bool isShadows() const { return _options.shadows != Shadows::None; }
