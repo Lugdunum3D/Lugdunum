@@ -16,9 +16,12 @@ This guide covers **Windows 11 x64, Visual Studio 2026 and Ninja** in Release mo
 - Visual Studio with **Desktop development with C++**, including the MSVC x64 compiler, Windows SDK, C++ CMake tools for Windows (CMake 3.25+ and Ninja) and vcpkg.
 - A Vulkan-capable GPU and driver to run the samples. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
 
-Check your terminal before cloning. The compiler banner should say **x64**. The last command checks that the vcpkg toolchain file exists.
+For a new build, set the console to UTF-8 before configuring either project. Repeat `chcp 65001` in each new build terminal. If you use an IDE, keep the same encoding for configuration and compilation. Existing builds can keep a consistent encoding such as CP850.
+
+The compiler banner should say **x64**. The last command checks that the vcpkg toolchain file exists.
 
 ```bat
+chcp 65001
 cl
 cmake --version
 ninja --version
@@ -66,6 +69,8 @@ cmake --install build\gltf --prefix "%CD%\thirdparty\glTF2-loader"
 ### 4. Configure the engine and samples
 
 CMake uses [vcpkg.json](./vcpkg.json) to install Vulkan Headers, Shaderc, fmt and FreeType. The first configuration can take several minutes.
+
+On Windows with MSVC and Ninja, Lugdunum checks that Ninja records direct and transitive headers for both C and C++. Each build then checks the localized `/showIncludes` prefix once before compiling engine or sample objects. A mismatch stops the build to prevent stale binaries. See [Troubleshooting](#troubleshooting) for recovery steps.
 
 ```bat
 cmake -S . -B build -G Ninja ^
@@ -242,6 +247,7 @@ ctest --test-dir build -R core.input --output-on-failure
 
 ### Troubleshooting
 
+- **Ninja misses headers or the MSVC prefix check fails.** Run `chcp 65001` in an x64 Developer Command Prompt and repeat step 4 with `cmake --fresh -S .`, keeping the same options. Then run `cmake --build build --clean-first --parallel 6`. A clean build alone can reuse a bad prefix. Reconfigure any other affected build directories separately.
 - **CMake rejects a 64-bit package.** Check that `cl` targets x64. In an x64 prompt, repeat step 4 with `cmake --fresh -S .` in place of `cmake -S .` to clear the cached compiler selection.
 - **Missing `shaders/fullscreen-quad.vert.spv`.** Rebuild the sample and launch it from its own directory as shown in step 5.
 - **Unknown target `stress`.** Check that your checkout contains `samples\stress\CMakeLists.txt` and repeat step 4 with `-DBUILD_SAMPLES=ON`.

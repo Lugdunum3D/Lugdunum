@@ -32,6 +32,10 @@ macro(populate_android_infos)
 endmacro()
 
 macro(lug_add_compile_options target)
+    if(TARGET lug-check-ninja)
+        add_dependencies(${target} lug-check-ninja)
+    endif()
+
     # c++14 on android
     if(LUG_OS_ANDROID)
         target_compile_options(${target} PUBLIC -std=c++14)
