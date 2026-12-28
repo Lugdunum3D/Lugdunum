@@ -66,3 +66,19 @@ CTest writes `materials-stress-1x.csv` and `materials-stress-4x.csv` in the buil
 - `change_ms` measures CPU time to update the subject, camera, lighting and bloom before rendering. The first use of a panorama includes synchronous map generation.
 - `vk_allocations` counts successful explicit Vulkan allocations since process start. `vk_live` and `vk_bytes` count the allocations still held by Lugdunum across all memory types.
 - Windows reports process private bytes, working set and DXGI local and non-local usage for the process. Unavailable counters are left blank. These values can overlap with Vulkan allocations and include driver or validation overhead. Do not sum them.
+
+### Resize, minimize and restore on Windows
+
+Use the same build, panoramas and validation settings as for the lighting stress tests. Leave the test windows alone while CTest changes their size and state. The desktop must accommodate a 1600 × 900 client area in physical pixels.
+
+```powershell
+ctest --test-dir build -R 'lighting-(resize|minimize)' -V
+```
+
+Each scenario runs at 1× and 4×. CTest writes `materials-<scenario>-1x.csv` and `materials-<scenario>-4x.csv` in the build directory.
+
+- **resize** covers 100 changes across six sizes. The test compares swapchain, viewport, scissor and projection with the client size. It checks the original subject on frames 1 and 10 before changing the subject, lighting and bloom. A negative `margin` means that an outer unit sphere crosses the frustum. Framing failures are reported after all 100 rows so both directions of an aspect change remain available. Every fifth row returns to 1280 × 720 for the memory check.
+- **minimize** runs 20 cycles. While minimized, the test calls `beginFrame` and expects `FrameStatus::Deferred` without submitting a frame or calling `endFrame`. Each successful restore checks the original camera, scene settings and live Vulkan memory.
+- **minimize-paused** is a separate control. The harness processes window messages without calling `beginFrame` during each minimized interval. A successful control verifies the restore path in isolation. Always check the regular minimize test as well.
+
+`first_present_ms` and `restore_ms` measure wall time from the window request through the first successful frame submission and presentation call. `cpu_ms` sums process CPU time across threads for each interval. Divide `gpu_view_ms` by `gpu_samples` for the mean GPU view time. A blank GPU time means no valid timestamp samples were available.

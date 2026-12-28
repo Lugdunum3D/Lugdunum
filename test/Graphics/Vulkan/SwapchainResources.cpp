@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <imgui.h>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
+#include <lug/Graphics/Scene/Node.hpp>
 #include <lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -110,6 +111,8 @@ void testSwapchainResources(Application& app, const char* title) {
     auto& view = static_cast<vk::Render::View&>(*window.getRenderViews().front());
     auto& capture = *view.getRenderTechnique()->getToneMappingCapture();
     const auto count = window.getSwapchain().getImages().size();
+    // Use a free camera so Materials' automatic framing cannot mask a pose reset.
+    view.getCamera()->getParent()->translate({0.f, 0.f, 1.f});
     const auto pose = view.getCamera()->getViewMatrix();
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
@@ -145,6 +148,7 @@ void testSwapchainResources(Application& app, const char* title) {
         check(view.getCamera()->getViewMatrix() == pose, "camera pose changed");
         check(stats.culling.candidatePrimitiveSets == 49 && stats.sceneDrawCalls > 0 &&
               stats.sceneDrawCalls + stats.culling.culledPrimitiveSets == 49, "grid lost after resize");
+        if (width == 1 && height == 100) check(stats.sceneDrawCalls == 7, "expected only the middle column");
         if (width >= height) check(stats.sceneDrawCalls == 49, "missing spheres after restore");
     };
 
