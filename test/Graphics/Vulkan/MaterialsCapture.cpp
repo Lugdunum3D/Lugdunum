@@ -23,6 +23,7 @@
 #include <lug/System/Logger/Logger.hpp>
 #include <lug/System/Logger/OstreamHandler.hpp>
 
+void testFrameStatus(Application& app);
 #if defined(LUG_SYSTEM_WINDOWS)
 void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
 #endif
@@ -30,6 +31,7 @@ void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
 namespace {
 
 namespace vk = lug::Graphics::Vulkan;
+using lug::Graphics::FrameStatus;
 using Capture = vk::Render::ToneMappingCapture;
 using Readback = vk::Render::ImageReadback;
 using State = Capture::State;
@@ -53,7 +55,7 @@ Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
     vk::API::Builder::Fence fenceBuilder{device};
     CHECK(fenceBuilder.build(fence));
 
-    CHECK(renderer.beginFrame(lug::System::Time{16667}));
+    CHECK(renderer.beginFrame(lug::System::Time{16667}) == FrameStatus::Ready);
     CHECK(window.render());
     for (auto& view : window.getRenderViews()) {
         CHECK(view->endFrame());
@@ -69,7 +71,7 @@ Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
     CHECK(queue->submit(commands, {}, {}, {}, static_cast<VkFence>(fence)));
     probe.submitted(fence);
     CHECK(fence.wait() && probe.tryRead(pixels) == VK_SUCCESS);
-    CHECK(window.endFrame());
+    CHECK(window.endFrame() == FrameStatus::Ready);
     return pixels;
 }
 
@@ -126,6 +128,11 @@ int run(int argc, char* argv[]) {
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
     CHECK(app.init(argc, argv));
 
+    if (option("--frame-status")) {
+        testFrameStatus(app);
+        return 0;
+    }
+
 #if defined(LUG_SYSTEM_WINDOWS)
     if (option("--minimize")) {
         testWindowMinimization(app, captureTest::findWindow(title), msaa);
@@ -150,12 +157,12 @@ int run(int argc, char* argv[]) {
             CHECK(event.type != lug::Window::Event::Type::Close);
         }
         const lug::System::Time elapsed{16667};
-        CHECK(renderer.beginFrame(elapsed));
+        CHECK(renderer.beginFrame(elapsed) == FrameStatus::Ready);
         if (overlay) {
             app.onFrame(elapsed);
             ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
         }
-        CHECK(renderer.endFrame());
+        CHECK(renderer.endFrame() == FrameStatus::Ready);
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == (textured ? 1u : 49u));
         if (overlay) {

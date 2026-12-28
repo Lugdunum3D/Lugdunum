@@ -44,8 +44,6 @@ Swapchain::~Swapchain() {
 }
 
 void Swapchain::destroy() {
-    _outOfDate = false;
-
     // Delete swapchain images and images views
     _imagesViews.clear();
     _images.clear();
@@ -109,23 +107,11 @@ bool Swapchain::init(VkImageUsageFlags usage) {
     return true;
 }
 
-bool Swapchain::getNextImage(uint32_t* imageIndex, VkSemaphore semaphore) {
-    // Get next image
-    // TODO: remove UINT64_MAX timeout and ask next image later if VK_NOT_READY is returned
-    VkResult result = vkAcquireNextImageKHR(static_cast<VkDevice>(*_device), _swapchain, UINT64_MAX, semaphore, VK_NULL_HANDLE, imageIndex);
-
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-        _outOfDate = true;
-        return false;
-    } else if (result != VK_SUCCESS) {
-        LUG_LOG.error("RendererVulkan: getNextImage(): Can't acquire swapchain next image: {}", result);
-        return false;
-    }
-
-    return true;
+VkResult Swapchain::getNextImage(uint32_t* imageIndex, VkSemaphore semaphore, uint64_t timeoutNs) const {
+    return vkAcquireNextImageKHR(static_cast<VkDevice>(*_device), _swapchain, timeoutNs, semaphore, VK_NULL_HANDLE, imageIndex);
 }
 
-bool Swapchain::present(const Queue* presentQueue, uint32_t imageIndex, VkSemaphore semaphore) const {
+VkResult Swapchain::present(const Queue* presentQueue, uint32_t imageIndex, VkSemaphore semaphore) const {
     // Present image
     const VkPresentInfoKHR presentInfo{
         /* presentInfo.sType */ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
@@ -138,14 +124,7 @@ bool Swapchain::present(const Queue* presentQueue, uint32_t imageIndex, VkSemaph
         /* presentInfo.pResults */ nullptr
     };
 
-    VkResult result = vkQueuePresentKHR(static_cast<VkQueue>(*presentQueue), &presentInfo);
-
-    if (result != VK_SUCCESS) {
-        LUG_LOG.error("RendererVulkan: present(): Can't acquire swapchain next image: {}", result);
-        return false;
-    }
-
-    return true;
+    return vkQueuePresentKHR(static_cast<VkQueue>(*presentQueue), &presentInfo);
 }
 
 } // API

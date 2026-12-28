@@ -23,6 +23,7 @@ set(SRC
     ${SRC_ROOT}/WorldBounds.cpp
     ${SRC_ROOT}/Vulkan/GpuProfiler.cpp
     ${SRC_ROOT}/Vulkan/Queue.cpp
+    ${SRC_ROOT}/Vulkan/SwapchainStatus.cpp
     ${SRC_ROOT}/Vulkan/Shaders.cpp
     ${SRC_ROOT}/Vulkan/ShadowData.cpp
 )

@@ -209,6 +209,7 @@ set(INC
 
     ${INCROOT}/Renderer.hpp
     ${INCROOT}/Renderer.inl
+    ${INCROOT}/FrameStatus.hpp
     ${INCROOT}/RenderStats.hpp
 
     ${INCROOT}/Scene/Node.hpp
@@ -341,6 +342,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/Pipeline.inl
     ${INCROOT}/Vulkan/Render/PipelineId.hpp
     ${INCROOT}/Vulkan/Render/GpuProfiler.hpp
+    ${INCROOT}/Vulkan/Render/SwapchainStatus.hpp
     ${INCROOT}/Vulkan/Render/ImageReadback.hpp
     ${INCROOT}/Vulkan/Render/ToneMappingCapture.hpp
     ${INCROOT}/Vulkan/Render/Queue.hpp

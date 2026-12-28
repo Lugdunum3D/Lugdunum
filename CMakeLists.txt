@@ -121,6 +121,7 @@ if(BUILD_GPU_TESTS)
     if(BUILD_SAMPLES)
         # Exercise the real Materials scene and shaders with a deterministic frame loop.
         add_executable(lug-materials-capture-tests
+            test/Graphics/Vulkan/FrameStatus.cpp
             test/Graphics/Vulkan/MaterialsCapture.cpp
             test/Graphics/Vulkan/MaterialsCaptureReport.hpp
             samples/materials/src/Application.cpp
@@ -145,6 +146,10 @@ if(BUILD_GPU_TESTS)
                 FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
         endfunction()
         lug_test_capture(disabled lug-materials-capture-tests --disabled)
+        lug_test_capture(frame-status lug-materials-capture-tests --frame-status --disabled)
+        lug_test_capture(frame-status-msaa lug-materials-capture-tests --frame-status --disabled --msaa)
+        set_tests_properties(graphics.capture.frame-status graphics.capture.frame-status-msaa PROPERTIES
+            FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
         lug_test_capture(timings lug-materials-capture-tests --timings)
         lug_test_capture(timings-msaa lug-materials-capture-tests --timings --msaa)
         lug_test_capture(grid lug-materials-capture-tests)

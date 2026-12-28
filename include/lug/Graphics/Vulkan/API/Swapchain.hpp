@@ -40,17 +40,14 @@ public:
 
     void destroy();
 
-    bool getNextImage(uint32_t *imageIndex, VkSemaphore semaphore = VK_NULL_HANDLE);
-    bool present(const Queue* presentQueue, uint32_t imageIndex, VkSemaphore semaphore = VK_NULL_HANDLE) const;
+    VkResult getNextImage(uint32_t* imageIndex, VkSemaphore semaphore, uint64_t timeoutNs) const;
+    VkResult present(const Queue* presentQueue, uint32_t imageIndex, VkSemaphore semaphore = VK_NULL_HANDLE) const;
 
     const std::vector<Image>& getImages() const;
     const std::vector<ImageView>& getImagesViews() const;
 
     const VkSurfaceFormatKHR& getFormat() const;
     const VkExtent2D& getExtent() const;
-
-    void setOutOfDate(bool outOfDate);
-    bool isOutOfDate() const;
 
 private:
     explicit Swapchain(VkSwapchainKHR swapchain, const Device* device, const VkSurfaceFormatKHR& swapchainFormat, const VkExtent2D& extent);
@@ -66,8 +63,6 @@ private:
 
     VkSurfaceFormatKHR _format;
     VkExtent2D _extent;
-
-    bool _outOfDate{false};
 };
 
 #include <lug/Graphics/Vulkan/API/Swapchain.inl>

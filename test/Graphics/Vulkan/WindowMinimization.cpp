@@ -64,6 +64,9 @@ private:
     void step() {
         if (_hidden) {
             check(IsIconic(_hwnd) && _window.isMinimized(), "minimization not reported");
+            // Capture tools also drive the renderer directly, outside Application::run.
+            check(_app.getGraphics().getRenderer()->beginFrame({}) == lug::Graphics::FrameStatus::Deferred,
+                  "renderer accepted a minimized window");
             check(frame().frameNumber == _last && ImGui::GetTime() == _guiTime, "rendered while minimized");
             if (_restored == cycles) {
                 _closing = true;

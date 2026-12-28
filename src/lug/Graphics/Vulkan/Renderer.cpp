@@ -598,34 +598,40 @@ inline std::vector<const char*> Renderer::checkRequirementsExtensions(const Info
     return _window.get();
 }
 
-bool Renderer::beginFrame(const lug::System::Time& elapsedTime) {
+FrameStatus Renderer::beginFrame(const lug::System::Time& elapsedTime) {
+    const auto status = _window->beginFrame(elapsedTime);
+    if (status != FrameStatus::Ready) {
+        return status;
+    }
+
     _currentFrameStats = {};
     _currentFrameStats.frameNumber = _renderStats.frame.frameNumber + 1;
     _currentFrameStats.frameTimeMs = elapsedTime.getMilliseconds<float>();
-    return _window->beginFrame(elapsedTime);
+    return FrameStatus::Ready;
 }
 
-bool Renderer::endFrame() {
+FrameStatus Renderer::endFrame() {
     if (!_window->render()) {
-        return false;
+        return FrameStatus::Error;
     }
 
     for (auto& renderView: _window->getRenderViews()) {
         if (!renderView->endFrame()) {
-            return false;
+            return FrameStatus::Error;
         }
     }
 
     // Window::endFrame records the GUI and presents the image.
-    if (!_window->endFrame()) {
-        return false;
+    const auto status = _window->endFrame();
+    if (status != FrameStatus::Ready) {
+        return status;
     }
 
     _currentFrameStats.drawCalls = _currentFrameStats.sceneDrawCalls + _currentFrameStats.shadowDrawCalls
         + _currentFrameStats.skyBoxDrawCalls + _currentFrameStats.postProcessDrawCalls + _currentFrameStats.guiDrawCalls;
     _renderStats.frame = _currentFrameStats;
     _renderStats.resources = _descriptorSetAllocator.getStats();
-    return true;
+    return FrameStatus::Ready;
 }
 
 } // Vulkan

@@ -106,8 +106,8 @@ public:
 
     void destroy();
 
-    bool beginFrame(const lug::System::Time& elapsedTime) override final;
-    bool endFrame() override final;
+    FrameStatus beginFrame(const lug::System::Time& elapsedTime) override final;
+    FrameStatus endFrame() override final;
 
 private:
     bool initInstance(const std::string& appName, const Core::Version& appVersion);

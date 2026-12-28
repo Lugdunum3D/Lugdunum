@@ -46,7 +46,7 @@ bool Window::isMouseCaptured() const {
 bool Window::pollEvent(lug::Window::Event& event) {
     if (lug::Window::Window::pollEvent(event)) {
         if (event.type == lug::Window::Event::Type::Resize) {
-            _swapchain.setOutOfDate(true);
+            _swapchainStatus.requestRecreation();
         }
 
         if (_isGuiInitialized) {
@@ -59,67 +59,93 @@ bool Window::pollEvent(lug::Window::Event& event) {
     return false;
 }
 
-bool Window::beginFrame(const lug::System::Time &elapsedTime) {
+FrameStatus Window::beginFrame(const lug::System::Time& elapsedTime) {
+    if (isMinimized() || !getWidth() || !getHeight()) {
+        return FrameStatus::Deferred;
+    }
+    if (_swapchainStatus.needsRecreation()) {
+        const auto status = recreateSwapchain();
+        if (status != FrameStatus::Ready) {
+            return status;
+        }
+        _swapchainStatus.recreated();
+    }
+
     AcquireImageData* acquireImageData = nullptr;
-    // Retrieve free AcquireImageData
-    {
-        for (auto& acquireImageData_ : _acquireImageDatas) {
-            if (acquireImageData_.imageIdx == -1) {
-                acquireImageData = &acquireImageData_;
-                break;
-            }
+    for (auto& data : _acquireImageDatas) {
+        if (data.imageIdx == -1) {
+            acquireImageData = &data;
+            break;
         }
     }
-
-    while (_swapchain.isOutOfDate() || !_swapchain.getNextImage(&_currentImageIndex, static_cast<VkSemaphore>(acquireImageData->completeSemaphore))) {
-        if (!_swapchain.isOutOfDate() || !recreateSwapchain()) {
-            return false;
-        }
+    if (!acquireImageData) {
+        LUG_LOG.error("Window::beginFrame: No free acquire semaphore");
+        return FrameStatus::Error;
     }
 
+    // One bounded attempt per event pump. No image or semaphore is consumed on deferral.
+    constexpr uint64_t timeoutNs = 100'000'000; // 100 ms
+    uint32_t imageIndex{};
+    const auto result = _swapchain.getNextImage(&imageIndex, static_cast<VkSemaphore>(acquireImageData->completeSemaphore), timeoutNs);
+    const auto status = _swapchainStatus.onAcquire(result);
+    if (status == FrameStatus::Error) {
+        LUG_LOG.error("Window::beginFrame: vkAcquireNextImageKHR failed: {}", result);
+    }
+    if (status != FrameStatus::Ready) {
+        return status;
+    }
+
+    _currentImageIndex = imageIndex;
     if (_isGuiInitialized && !_guiInstance.beginFrame(elapsedTime, _currentImageIndex)) {
-        return false;
+        return FrameStatus::Error;
     }
 
-    // Set previous AcquireImageData free
-    {
-        for (auto& acquireImageData_ : _acquireImageDatas) {
-            if (acquireImageData_.imageIdx == (int)_currentImageIndex) {
-                acquireImageData_.imageIdx = -1;
-            }
+    // Reacquiring this image retires the previous wait on its acquire semaphore.
+    for (auto& data : _acquireImageDatas) {
+        if (data.imageIdx == static_cast<int>(imageIndex)) {
+            data.imageIdx = -1;
         }
     }
-
-    acquireImageData->imageIdx = (int)_currentImageIndex;
+    acquireImageData->imageIdx = static_cast<int>(imageIndex);
 
     FrameData& frameData = _framesData[_currentImageIndex];
     API::CommandBuffer& cmdBuffer = frameData.cmdBuffers[0];
 
-    return _presentQueue->submit(
+    const bool submitted = _presentQueue->submit(
         cmdBuffer,
         {static_cast<VkSemaphore>(frameData.imageReadySemaphore)},
         {static_cast<VkSemaphore>(acquireImageData->completeSemaphore)},
         {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT}
     );
+    return submitted ? FrameStatus::Ready : FrameStatus::Error;
 }
 
-bool Window::endFrame() {
+FrameStatus Window::endFrame() {
     FrameData& frameData = _framesData[_currentImageIndex];
     VkSemaphore waitSemaphore = frameData.viewsFinished;
 
     if (_isGuiInitialized) {
         if (!_guiInstance.endFrame({waitSemaphore}, _currentImageIndex)) {
-            return false;
+            return FrameStatus::Error;
         }
         waitSemaphore = static_cast<VkSemaphore>(_guiInstance.getSemaphore(_currentImageIndex));
     }
 
-    return _presentQueue->submit(
+    if (!_presentQueue->submit(
         frameData.cmdBuffers[1],
         {static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore)},
         {waitSemaphore},
         {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT}
-    ) && _swapchain.present(_presentQueue, _currentImageIndex, static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore));
+    )) {
+        return FrameStatus::Error;
+    }
+
+    const auto result = _swapchain.present(_presentQueue, _currentImageIndex, static_cast<VkSemaphore>(frameData.allDrawsFinishedSemaphore));
+    const auto status = _swapchainStatus.onPresent(result);
+    if (status == FrameStatus::Error) {
+        LUG_LOG.error("Window::endFrame: vkQueuePresentKHR failed: {}", result);
+    }
+    return status;
 }
 
 lug::Graphics::Render::View* Window::createView(lug::Graphics::Render::View::InitInfo& initInfo) {
@@ -325,15 +351,23 @@ bool Window::initPresentQueue() {
     return true;
 }
 
-bool Window::recreateSwapchain() {
+FrameStatus Window::recreateSwapchain() {
+    if (!initSwapchainCapabilities()) {
+        return FrameStatus::Error;
+    }
+    const auto& caps = _renderer.getPhysicalDeviceInfo()->swapchain.capabilities;
+    if (!caps.currentExtent.width || !caps.currentExtent.height || !caps.maxImageExtent.width || !caps.maxImageExtent.height) {
+        return FrameStatus::Deferred;
+    }
+
     // All views and post-processing queues must be finished with the old attachments.
-    if (!_renderer.getDevice().waitIdle() || !initSwapchainCapabilities()) {
-        return false;
+    if (!_renderer.getDevice().waitIdle()) {
+        return FrameStatus::Error;
     }
     for (auto& frame : _framesData) {
         for (auto& commandBuffer : frame.cmdBuffers) {
             if (!commandBuffer.reset()) {
-                return false;
+                return FrameStatus::Error;
             }
         }
     }
@@ -341,16 +375,19 @@ bool Window::recreateSwapchain() {
     // Keep the previous image views alive until all dependent framebuffers have been replaced.
     API::Swapchain previous = std::move(_swapchain);
     if (!initSwapchain(static_cast<VkSwapchainKHR>(previous))) {
-        return false;
+        return FrameStatus::Error;
     }
     const auto& imageViews = _swapchain.getImagesViews();
     if (imageViews.size() != _framesData.size() || _swapchain.getFormat().format != previous.getFormat().format) {
         LUG_LOG.error("Window::recreateSwapchain: changing image count or format requires renderer reinitialization");
-        return false;
+        return FrameStatus::Error;
     }
 
     if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
-        return false;
+        return FrameStatus::Error;
+    }
+    for (auto& data : _acquireImageDatas) {
+        data.imageIdx = -1;
     }
     for (auto& frame : _framesData) {
         frame.lastFrameNumber = 0;
@@ -360,10 +397,10 @@ bool Window::recreateSwapchain() {
         auto& view = static_cast<View&>(*renderView);
         view.update();
         if (!view.getRenderTechnique()->onSwapchainRecreated(imageViews)) {
-            return false;
+            return FrameStatus::Error;
         }
     }
-    return true;
+    return FrameStatus::Ready;
 }
 
 bool Window::initSwapchain(VkSwapchainKHR oldSwapchain) {

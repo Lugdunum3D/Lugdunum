@@ -12,6 +12,7 @@
 #include <lug/Graphics/Vulkan/API/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/API/Surface.hpp>
 #include <lug/Graphics/Vulkan/API/Swapchain.hpp>
+#include <lug/Graphics/Vulkan/Render/SwapchainStatus.hpp>
 #include <lug/Graphics/Vulkan/Vulkan.hpp>
 #include <lug/Graphics/Vulkan/Gui.hpp>
 
@@ -61,8 +62,8 @@ public:
     bool isKeyboardCaptured() const override;
     bool isMouseCaptured() const override;
 
-    bool beginFrame(const lug::System::Time& elapsedTime) override final;
-    bool endFrame() override final;
+    FrameStatus beginFrame(const lug::System::Time& elapsedTime) override final;
+    FrameStatus endFrame() override final;
 
     const API::Swapchain& getSwapchain() const;
     // Valid between successful acquisition and presentation of this frame.
@@ -93,7 +94,7 @@ private:
     bool initSwapchainCapabilities();
     bool initPresentQueue();
     bool initSwapchain(VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
-    bool recreateSwapchain();
+    FrameStatus recreateSwapchain();
     bool initFramesData();
 
     bool buildBeginCommandBuffer();
@@ -106,6 +107,7 @@ private:
     lug::Graphics::Vulkan::Renderer& _renderer;
     API::Surface _surface{};
     API::Swapchain _swapchain{};
+    SwapchainStatus _swapchainStatus{};
 
     const API::Queue* _presentQueue{nullptr};
     const API::QueueFamily* _presentQueueFamily{nullptr};
