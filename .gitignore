@@ -55,3 +55,4 @@ build/
 
 # Per-user input bindings
 input.local.ini
+materials.local.ini

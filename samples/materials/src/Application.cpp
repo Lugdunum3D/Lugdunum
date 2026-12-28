@@ -1,0 +1,306 @@
+#include "Application.hpp"
+#include "SphereMesh.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <imgui.h>
+#include <lug/Graphics/Builder/Camera.hpp>
+#include <lug/Graphics/Builder/Light.hpp>
+#include <lug/Graphics/Builder/Material.hpp>
+#include <lug/Graphics/Builder/Scene.hpp>
+#include <lug/Graphics/Vulkan/Render/Window.hpp>
+#include <lug/System/Logger/Logger.hpp>
+
+namespace {
+constexpr float spacing = 2.5f;
+}
+
+float Application::factor(int i) {
+    return static_cast<float>(i) / (side - 1);
+}
+
+// The two scales align with the sphere centers only in the front view.
+void Application::drawScales() {
+    auto& camera = *_camera->getCamera();
+    const auto size = ImGui::GetIO().DisplaySize;
+    const auto transform = camera.getProjectionMatrix() * camera.getViewMatrix();
+    const auto right = transform * lug::Math::Vec4f{spacing, 0.f, 0.f, 1.f};
+    const float step = 0.5f * size.x * right.x() / right.w();
+    const float edge = (side * 0.5f) * step;
+    if (step < 44.f || edge + 48.f > size.y * 0.5f || edge + 100.f > size.x * 0.5f) {
+        return;
+    }
+
+    auto* list = ImGui::GetBackgroundDrawList();
+    const ImU32 accent = IM_COL32(74, 219, 194, 255);
+    const ImU32 text = IM_COL32(215, 223, 235, 255);
+    const auto label = [list](float x, float y, ImU32 color, const char* value) {
+        const auto extent = ImGui::CalcTextSize(value);
+        list->AddText({x - extent.x * 0.5f, y - extent.y * 0.5f}, color, value);
+    };
+    const ImVec2 center{size.x * 0.5f, size.y * 0.5f};
+    const float column = center.x + edge + 46.f;
+    const float row = center.y + edge + 12.f;
+    label(center.x, row + 21.f, accent, "ROUGHNESS");
+    label(column, center.y - edge - 12.f, accent, "METALLIC");
+    for (int i = 0; i < side; ++i) {
+        char value[12];
+        std::snprintf(value, sizeof(value), "%.2f", factor(i));
+        const float offset = (i - side / 2) * step;
+        label(center.x + offset, row, text, value);
+        label(column, center.y - offset, text, value);
+    }
+}
+
+Application::Application() : lug::Core::Application{{"Materials", {0, 1, 0}}} {
+    auto& window = getRenderWindowInfo().windowInitInfo;
+    window.title = "Lugdunum / Materials";
+    window.width = 1280;
+    window.height = 720;
+    auto& renderer = getGraphicsInfo().rendererInitInfo;
+    renderer.bloomEnabled = false;
+    renderer.gpuProfiling = true;
+}
+
+bool Application::init(int argc, char* argv[]) {
+    if (!lug::Core::Application::init(argc, argv)) {
+        return false;
+    }
+
+    lug::Graphics::Builder::Scene builder{*getGraphics().getRenderer()};
+    builder.setName("Materials");
+    _scene = builder.build();
+    if (!_scene || !createGrid() || !_iron.load(*getGraphics().getRenderer()) || !createLights() || !createCamera()) {
+        LUG_LOG.error("Materials: Failed to initialize the scene");
+        return false;
+    }
+
+    bool textured = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string{argv[i]} == "--textured") {
+            textured = true;
+        }
+    }
+    setMode(textured);
+
+    _cameraMover.setEventSource(*getWindow(), getInput());
+    auto& actions = getInput().getActionMap();
+    _resetCamera = actions.registerAction("Camera.Reset");
+    _toggleGui = actions.registerAction("Debug.ToggleGui");
+    if (!actions.loadFromFile("config/materials.ini")) {
+        return false;
+    }
+    const char* local = "config/materials.local.ini";
+    if (std::ifstream{local}) {
+        actions.loadOverridesFromFile(local);
+    }
+
+    return static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow())->initGui();
+}
+
+bool Application::createGrid() {
+    auto& renderer = *getGraphics().getRenderer();
+    _sphere = materials::SphereMesh{}.build(renderer);
+    if (!_sphere) {
+        return false;
+    }
+
+    lug::Graphics::Builder::Material builder{renderer};
+    builder.setBaseColorFactor({1.f, 0.f, 0.f, 1.f});
+    for (int row = 0; row < side; ++row) {
+        builder.setMetallicFactor(factor(row));
+        for (int col = 0; col < side; ++col) {
+            builder.setRoughnessFactor(factor(col));
+            const int index = row * side + col;
+            auto& cell = _grid[index];
+            cell.material = builder.build();
+            if (!cell.material) {
+                return false;
+            }
+            cell.node = _scene->createSceneNode("sphere" + std::to_string(index));
+            _scene->getRoot().attachChild(*cell.node);
+            cell.node->setPosition({(col - side / 2) * spacing, (row - side / 2) * spacing, 0.f});
+        }
+    }
+    return true;
+}
+
+bool Application::createLights() {
+    using namespace lug::Graphics;
+    // Keep the four inverse-square point lights from the original PBR samples.
+    Builder::Light builder{*getGraphics().getRenderer()};
+    builder.setType(Render::Light::Type::Point);
+    builder.setColor({300.f, 300.f, 300.f, 1.f});
+    builder.setLinearAttenuation(0.f);
+    int index = 0;
+    for (float x : {-10.f, 10.f}) {
+        for (float y : {-10.f, 10.f}) {
+            auto light = builder.build();
+            if (!light) {
+                return false;
+            }
+            auto* node = _scene->createSceneNode("light" + std::to_string(index++));
+            _scene->getRoot().attachChild(*node);
+            node->setPosition({x, y, 10.f});
+            node->attachLight(light);
+        }
+    }
+    return true;
+}
+
+bool Application::createCamera() {
+    lug::Graphics::Builder::Camera builder{*getGraphics().getRenderer()};
+    builder.setFovY(45.f);
+    builder.setZNear(0.1f);
+    auto camera = builder.build();
+    auto& views = getWindow()->getRenderViews();
+    if (!camera || views.empty()) {
+        return false;
+    }
+
+    _camera = _scene->createSceneNode("camera");
+    _scene->getRoot().attachChild(*_camera);
+    _camera->attachCamera(camera);
+    _cameraMover.setTargetNode(*_camera);
+    views.front()->attachCamera(camera);
+    views.front()->setClearColor({0.012f, 0.016f, 0.024f});
+    return true;
+}
+
+void Application::setMode(bool textured) {
+    _textured = textured;
+    // The grid's center is already at the origin. Reuse it for the close-up.
+    for (size_t i = 0; i < _grid.size(); ++i) {
+        auto& cell = _grid[i];
+        if (_textured && i != centerIndex) {
+            cell.node->detachMeshInstance();
+        } else {
+            cell.node->attachMeshInstance(_sphere, _textured ? _iron.variants[_maps] : cell.material);
+        }
+    }
+    resetCamera();
+    _overlay.reset();
+}
+
+void Application::frameSubject() {
+    using Space = lug::Graphics::Node::TransformSpace;
+    const auto& viewport = getWindow()->getRenderViews().front()->getViewport();
+    const float aspect = viewport.extent.width > 0 && viewport.extent.height > 0 ? viewport.getRatio() : 1.f;
+    const auto position = _textured ? _orbit.position(aspect) : lug::Math::Vec3f{0.f, 0.f, 25.f / std::min(1.f, aspect)};
+    // In a narrow portrait window the camera can move beyond the usual far plane.
+    const float farPlane = std::max(100.f, position.length() + 25.f);
+    auto& camera = *_camera->getCamera();
+    if (camera.getZFar() != farPlane) {
+        camera.setZFar(farPlane);
+    }
+    _camera->setPosition(position, Space::Parent);
+    camera.lookAt({0.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, Space::World);
+}
+
+void Application::resetCamera() {
+    _autoOrbit = false;
+    _orbit = {};
+    frameSubject();
+    _homeView = _camera->getCamera()->getViewMatrix();
+}
+
+void Application::onEvent(const lug::Window::Event& event) {
+    if (event.type == lug::Window::Event::Type::Close) {
+        close();
+    }
+}
+
+void Application::onFrame(const lug::System::Time& elapsedTime) {
+    const auto& stats = getGraphics().getRenderer()->getRenderStats();
+    if (stats.frame.frameNumber == 1) {
+        LUG_LOG.info("Materials: first frame, {} scene draws, {} triangles",
+                     stats.frame.sceneDrawCalls, stats.frame.triangles);
+    }
+    _overlay.record(stats);
+    const auto before = _camera->getCamera()->getViewMatrix();
+    _cameraMover.onFrame(elapsedTime);
+    // Manual navigation takes over at the current orbit position.
+    _autoOrbit = _autoOrbit && (_camera->getCamera()->getViewMatrix() == before);
+    if (_autoOrbit) {
+        _orbit.advance(elapsedTime.getSeconds<float>());
+        frameSubject();
+    }
+    if (getInput().wasPressed(_resetCamera)) {
+        resetCamera();
+    }
+    if (getInput().wasPressed(_toggleGui)) {
+        _showGui = !_showGui;
+    }
+    if (_showGui) {
+        drawOverlay();
+    }
+}
+
+void Application::drawSphereControls() {
+    using Iron = materials::RustedIron;
+    ImGui::TextColored({0.29f, 0.86f, 0.76f, 1.f}, "Rusted iron   /   2048 x 2048");
+    const auto previous = _maps;
+    ImGui::CheckboxFlags("Base color", &_maps, Iron::BaseColor);
+    ImGui::CheckboxFlags("Metallic / roughness", &_maps, Iron::MetallicRoughness);
+    ImGui::CheckboxFlags("Normal map", &_maps, Iron::Normal);
+    if (_maps != previous) {
+        _grid[centerIndex].node->attachMeshInstance(_sphere, _iron.variants[_maps]);
+    }
+
+    ImGui::Separator();
+    ImGui::Checkbox("Auto orbit", &_autoOrbit);
+    ImGui::SameLine();
+    if (ImGui::Button("Reset camera")) {
+        resetCamera();
+    }
+    ImGui::PushItemWidth(153.f);
+    ImGui::SliderFloat("Speed", &_orbit.speed, 1.f, 60.f, "%.1f deg/s", ImGuiSliderFlags_AlwaysClamp);
+    bool changed = ImGui::SliderFloat("Distance", &_orbit.distance, 1.5f, 8.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    changed |= ImGui::SliderFloat("Elevation", &_orbit.elevation, -85.f, 85.f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::SliderFloat("Azimuth", &_orbit.azimuth, 0.f, 360.f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp)) {
+        _autoOrbit = false;
+        changed = true;
+    }
+    ImGui::PopItemWidth();
+    if (changed) {
+        frameSubject();
+    }
+}
+
+void Application::drawOverlay() {
+    const auto size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({12.f, 12.f}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints({276.f, 0.f}, {276.f, std::max(80.f, size.y - 24.f)});
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    if (ImGui::Begin("Lugdunum  /  Materials", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::RadioButton("Grid", !_textured) && _textured) {
+            setMode(false);
+        }
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Textured sphere", _textured) && !_textured) {
+            setMode(true);
+        }
+        ImGui::Separator();
+        if (_textured) {
+            drawSphereControls();
+        } else {
+            ImGui::TextColored({0.29f, 0.86f, 0.76f, 1.f}, "Material grid   /   %d x %d", side, side);
+            ImGui::TextDisabled("Roughness   0.00 -> 0.05 in shader");
+        }
+        ImGui::TextDisabled("Classic   /   4 point lights");
+        ImGui::TextDisabled("Home  Reset view    F3  Hide UI");
+        if (ImGui::CollapsingHeader("Controls")) {
+            ImGui::TextUnformatted("Default bindings\n"
+                                   "Arrows          Move camera\n"
+                                   "Space / LShift  Up / down\n"
+                                   "C / LAlt        Capture / release");
+        }
+        _overlay.draw(*getWindow()->getRenderViews().front());
+    }
+    ImGui::End();
+    if (!_textured && _camera->getCamera()->getViewMatrix() == _homeView) {
+        drawScales();
+    }
+}

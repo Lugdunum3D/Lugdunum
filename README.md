@@ -1,6 +1,6 @@
 # Lugdunum3D
 
-Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Triangle](#triangle) to build a mesh from three vertices, or try [Hello](#hello) to see the Damaged Helmet with physically based materials, environment lighting and bloom. Use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
+Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Triangle](#triangle) to build a mesh from three vertices, or try [Hello](#hello) to see the Damaged Helmet with physically based materials, environment lighting and bloom. Compare surface finishes in [Materials](#materials), use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
 
 ![Hello sample showing the Damaged Helmet](doc/bloom.png)
 
@@ -84,7 +84,7 @@ For an **engine-only build**, use `-DBUILD_SAMPLES=OFF` in the configure command
 
 ### 5. Build and run a sample
 
-Choose [Triangle](#triangle), [Hello](#hello), [Stress](#stress) or [Sponza](#sponza) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. Use `pushd` so the executable can find its `shaders` directory. After closing the window, use `popd` to return to the repository root.
+Choose [Triangle](#triangle), [Hello](#hello), [Materials](#materials), [Stress](#stress) or [Sponza](#sponza) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. Use `pushd` so the executable can find its `shaders` directory. After closing the window, use `popd` to return to the repository root.
 
 #### Triangle
 
@@ -137,6 +137,28 @@ CaptureMouse = Mouse.Right
 The **Performance** panel shows the mean FPS, frame time history and maximum frame time over the last 120 frames. The timings include presentation waits and do not measure GPU execution time. **BRDF LUT** displays a texture from the engine.
 
 Expand **Input** to see which actions are down. Type in **Filter actions** to check that the camera and renderer shortcuts stay idle during text entry. Click outside the field to restore controls.
+
+#### Materials
+
+[Materials](./samples/materials) lets you compare surface finishes under four point lights. It starts with a 7 × 7 grid of red spheres. Choose **Textured sphere** in ImGui to inspect rusted iron, or replace `materials.exe` below with `materials.exe --textured` to open that view directly.
+
+```bat
+cmake --build build --target materials --parallel 6
+pushd build\samples\materials
+materials.exe
+popd
+```
+
+| Grid | Textured sphere |
+| --- | --- |
+| [![Red spheres with roughness increasing to the right and metallic value increasing upwards](./doc/materials-grid.png)](./doc/materials-grid.png) | [![Rusted iron sphere with all three texture maps enabled](./doc/materials-textured.png)](./doc/materials-textured.png) |
+
+- **Grid.** Read across a row to see the highlights broaden as roughness increases. Move up a column to compare a nonmetallic surface at the bottom with a metallic one at the top. Press **Home** to return to the labeled front view.
+- **Textured sphere.** Toggle **Base color**, **Metallic / roughness** and **Normal map** independently. Enable **Auto orbit** to move around the sphere, or adjust the distance, elevation and azimuth by hand.
+
+Use **WASD** (QWERTY), **ZQSD** (AZERTY) or the arrow keys to move. **Space** and **Left Shift** move up and down. Press **C** to capture the mouse and **Left Alt** to release it. **Home** resets the camera and stops the orbit. **F3** toggles the interface, including CPU and GPU statistics.
+
+See the [default bindings](./resources/config/materials.ini) and put personal overrides in `build/samples/materials/config/materials.local.ini`. The [Materials walkthrough](./doc/quickstart.md#exploring-materials) explains how to isolate each texture's contribution.
 
 #### Stress
 
@@ -252,25 +274,6 @@ ctest --test-dir build -R core.input --output-on-failure
 - **Missing `shaders/fullscreen-quad.vert.spv`.** Rebuild the sample and launch it from its own directory as shown in step 5.
 - **Unknown target `stress`.** Check that your checkout contains `samples\stress\CMakeLists.txt` and repeat step 4 with `-DBUILD_SAMPLES=ON`.
 - **Outdated engine DLLs.** Close the sample and repeat its build command in step 5 to refresh its runtime DLLs.
-
-## Other examples
-
-The following examples use the original build system. The top-level `BUILD_SAMPLES` option skips them.
-
-### [Sphere PBR](./samples/sphere_pbr)
-
-<img src="./doc/sphere_pbr.jpg" height="96px" align="left">
-
-This example draws a procedurally generated rotating sphere using PBR, which is lit by 4 directional lights.
-<br><br><br>
-
-### [Spheres PBR](./samples/spheres_pbr)
-
-<img src="./doc/spheres_pbr.jpg" height="96px" align="left">
-
-An array of spheres shows how PBR materials change across a range of parameter values.
-Move the camera to explore the reflections under four directional lights.
-<br><br>
 
 ## Project history
 

@@ -1,0 +1,55 @@
+#pragma once
+
+#include "Orbit.hpp"
+#include "RenderStatsOverlay.hpp"
+#include "RustedIron.hpp"
+#include <array>
+#include <lug/Core/Application.hpp>
+#include <lug/Core/FreeMovement.hpp>
+#include <lug/Graphics/Scene/Scene.hpp>
+
+class Application final : public lug::Core::Application {
+public:
+    Application();
+    bool init(int argc, char* argv[]);
+
+    void onEvent(const lug::Window::Event& event) override;
+    void onFrame(const lug::System::Time& elapsedTime) override;
+
+private:
+    static constexpr int side = 7;
+    static constexpr int centerIndex = side * side / 2;
+
+    struct Cell {
+        lug::Graphics::Scene::Node* node{nullptr};
+        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Material> material;
+    };
+
+    static float factor(int i);
+    bool createGrid();
+    bool createLights();
+    bool createCamera();
+    void setMode(bool textured);
+    void resetCamera();
+    void frameSubject();
+    void drawSphereControls();
+    void drawOverlay();
+    void drawScales();
+
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Mesh> _sphere;
+    std::array<Cell, side * side> _grid;
+    materials::RustedIron _iron;
+    unsigned _maps{materials::RustedIron::All};
+    bool _textured{false};
+    bool _autoOrbit{false};
+    materials::Orbit _orbit;
+
+    lug::Graphics::Scene::Node* _camera{nullptr};
+    lug::Math::Mat4x4f _homeView;
+    lug::Core::FreeMovement _cameraMover;
+    lug::Core::Input::ActionId _resetCamera;
+    lug::Core::Input::ActionId _toggleGui;
+    RenderStatsOverlay _overlay;
+    bool _showGui{true};
+};
