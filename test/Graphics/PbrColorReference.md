@@ -141,6 +141,16 @@ The response plot samples both CPU models from 0 to 8 in steps of 1/256. Only th
 
 The four counts apply to the selected channel and can overlap. Quantization counts changes caused by rounding inputs in [0, 1] to UNORM8. Clipping counts inputs above 1. Display white counts ideal HDR outputs that reach code 255 after conversion to SDR. The GPU counter includes any stored or final code differing from Legacy, even by one. This diagnostic is independent of the one-code tolerance in the export verifier.
 
+### MSAA boundaries and resolve
+
+Open **Mire HDR → Frontières MSAA** or append `#msaa` to the report URL. The tab lazily decodes the 962 × 540 single-sample and 4× exports. Two vertical boundaries cross pixel centers at x = 240 and 721. Each contains four 135-pixel segments. The central control at x = 481 lies between columns 480 and 481. Coordinates start at the top left. The four magnifiers show raw RGB codes before and after tone mapping. Click to pin, use arrow keys to move and Escape to release. The profile follows the selected row. Its legend toggles series.
+
+The sample diagram is theoretical. It uses [Vulkan's standard 4× locations](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-multisampling) when advertised. The exports contain resolved pixels only. With unknown positions the partial coverage and its predictions stay blank. A manual left coverage of 0, 25, 50, 75 or 100 percent changes the diagram and CPU table only. The measured crops and profile retain the captured geometry.
+
+The Legacy reference quantizes each side to UNORM8, averages its four stored samples with equal weights and rounds the result to an integer code before tone mapping at 0 EV. Half codes round up in the CPU model. [Vulkan leaves the resolve of normalized formats implementation-dependent](https://docs.vulkan.org/spec/latest/chapters/copies.html#copies-resolve). The verifier checks both neighboring codes, permits either direction at half steps and separately evaluates tone mapping from the actual resolved bytes. HDR averages the original linear values in double precision. The alternate order averages the individually tone-mapped Legacy SDR codes. It is a CPU experiment.
+
+For the active channel the inspector shows the unrounded mean in codes, stored GPU and CPU codes and the signed SDR difference (GPU minus Legacy). Clipping is the linear intensity lost before mixing, rounding is the stored CPU code minus the unrounded mean, and order is Legacy SDR minus the alternate mix. On the green/blue seam, 127.5 rounds to 128 and produces 191 in the Legacy model. Averaging the two SDR endpoints gives 112 instead.
+
 ## Histograms, regions and bloom analysis
 
 Open **Histogrammes** in the offline inspector. The input histogram uses the stored scene without bloom or the composite with bloom. The output samples the final GPU image before ImGui. Error is the largest absolute RGB difference against the CPU result at each pixel. Pick a channel or max RGB, drag over a graph or enter inclusive bounds. Yellow marks matching pixels on both views. The probe and loupe always show the original values. Heights use the selected pixel count as the upper bound with linear or log(1 + count) scaling.

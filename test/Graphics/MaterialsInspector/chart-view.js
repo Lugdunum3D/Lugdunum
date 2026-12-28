@@ -6,9 +6,11 @@ function setupChartView() {
     $('metricsGuide').hidden = $('lossGuide').hidden = !chartManifest.length;
     let metrics;
     const cache = new Map();
-    let view = chartManifest.length ? 'overview' : 'cpu', plane = 'after', aa = 1;
+    const edges = chartManifest.length ? setupResolveView() : null;
+    let view = edges ? (location.hash === '#msaa' ? 'boundaries' : 'overview') : 'cpu';
+    let plane = 'after', aa = 1;
     let data, pinned = false, hover = null, request = 0;
-    const active = () => lab && view !== 'cpu';
+    const active = () => lab && (view === 'overview' || view === 'pair');
     const pair = () => $('chartPair').value.split('-');
     const values = rgb => rgb.map(numeric).join(' · ');
     const color = source => 'rgb(' + chartPreview(source,plane).join(',') + ')';
@@ -173,14 +175,16 @@ function setupChartView() {
     function sync() {
         hover = null;
         $('chartViews').hidden = !lab || !chartManifest.length;
-        for (const mode of ['overview','pair','cpu']) press(mode,mode === view);
-        $('chartScene').hidden = $('labHint').hidden = !lab || active();
+        for (const button of $('chartViews').children) press(button.id,button.id === view);
+        const inspecting = lab && view === 'boundaries';
+        $('chartScene').hidden = $('labHint').hidden = !lab || view !== 'cpu';
         $('chartCompare').hidden = !active();
-        $('evBar').hidden = active();
+        $('evBar').hidden = active() || inspecting;
+        edges?.(inspecting);
         if (active()) loadChart();
         else {
             request++;
-            refreshEV(!lab && Number($('ev').value)!==0);
+            if (!inspecting) refreshEV(!lab && Number($('ev').value)!==0);
         }
     }
 

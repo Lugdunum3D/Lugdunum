@@ -7,6 +7,7 @@ import {loadCharts} from './chart-import.mjs';
 import {decodePayload} from './pixels.mjs';
 import {chartComparison, chartPreview, chartResponse, channelAt, exposureModel} from './exposure.mjs';
 import {chartAnalysis} from './chart-analysis.mjs';
+import {verifyResolve} from './verify-resolve.mjs';
 
 function checkAnalysis(patches) {
     for (const plane of ['before','after']) {
@@ -119,6 +120,13 @@ for (const [index, m] of entries.entries()) {
             if (rgb[3*p] !== file[4*p+r] || rgb[3*p+1] !== file[4*p+1] || rgb[3*p+2] !== file[4*p+2-r]) {
                 throw Error('RGB mismatch in ' + key + ' ' + name + ' at pixel ' + p);
             }
+        }
+    }
+    if (m.width === 962) {
+        console.log(key, 'resolve checks', verifyResolve({m,planes}));
+        if (m.samples === 4 && m.standardSampleLocations) {
+            const fallback = verifyResolve({m:{...m,standardSampleLocations:false},planes});
+            assert.equal(fallback.compared,0);
         }
     }
     if (m.width === 1280) {

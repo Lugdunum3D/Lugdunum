@@ -257,6 +257,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
     <div id="chartViews" class="group" role="group" aria-label="Vue de la mire" hidden>
       <button id="overview">Vue d’ensemble</button>
       <button id="pair">Comparaison A/B</button>
+      <button id="boundaries">Frontières MSAA</button>
       <button id="cpu">Simulation CPU</button>
     </div>
     <span id="labHint" hidden>Deux simulations CPU · Uncharted 2 · blanc 11,2 · gamma 2,2</span>
@@ -365,6 +366,66 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
         <span id="probeHelp">Survol pour suivre · Clic pour figer · Flèches pour naviguer · Échap pour libérer</span>
         <span id="chartOrigin"></span>
       </div>
+    </div>
+  </section>
+  <section id="edgeInspector" hidden aria-label="Frontières MSAA et resolve">
+    <div id="edgeStatus" role="status"></div>
+    <div id="edgeContent" hidden>
+      <div class="edgeBar">
+        <div id="edgeNav">
+          <button id="previousEdge" aria-label="Frontière précédente">‹</button>
+          <select id="edgeChoice" aria-label="Frontière de la mire"></select>
+          <button id="nextEdge" aria-label="Frontière suivante">›</button>
+        </div>
+        <div class="setting">Loupe<div class="group" id="edgeZoom" role="group" aria-label="Grossissement"></div></div>
+        <label class="setting"><input type="checkbox" id="edgeGrid" checked>Grille</label>
+        <button id="edgeCenter">Recentrer</button>
+      </div>
+      <div id="edgeLayout">
+        <section class="edgeCard" id="edgeImages">
+          <div class="edgeHead"><h2>Pixels Vulkan</h2><span id="edgeCoord"></span><button id="edgeHold"></button></div>
+          <div id="edgeCrops"></div>
+          <small>Survol pour explorer · Clic pour figer · Flèches pour déplacer · Échap pour libérer</small>
+        </section>
+        <section class="edgeCard" id="edgeTheory">
+          <div class="edgeHead"><h2>Couverture théorique</h2><span id="edgeCount"></span></div>
+          <div id="edgeDiagram">
+            <div id="sampleSquare" role="img"></div>
+            <div id="edgeSides">
+              <div><i></i>Gauche <b id="leftInput"></b></div>
+              <div><i></i>Droite <b id="rightInput"></b></div>
+              <small>Entrées linéaires de la mire</small>
+              <small id="edgeLocation"></small>
+            </div>
+          </div>
+          <div class="edgeHead"><span>Part gauche</span>
+            <div id="coverageChoice" class="group" role="group" aria-label="Simulation de couverture gauche"></div>
+          </div>
+          <small id="edgeModelNote"></small>
+        </section>
+        <section class="edgeCard" id="edgeProfile">
+          <div class="edgeHead">
+            <h2>Profil horizontal</h2>
+            <div class="group" id="edgePhase" role="group" aria-label="Étape du profil">
+              <button id="edgeLinear">Avant</button><button id="edgeSDR">Après</button>
+            </div>
+            <div class="group" id="edgeChannel" role="group" aria-label="Canal du profil"></div>
+          </div>
+          <div id="edgeLegend" role="group" aria-label="Courbes visibles"></div>
+          <canvas id="edgeGraph" role="img" aria-label="Couleurs de part et d’autre de la frontière"></canvas>
+          <small id="edgeGraphNote"></small>
+        </section>
+        <section class="edgeCard" id="edgeDetails">
+          <div class="edgeHead"><h2>Resolve du pixel</h2><small id="edgeMode"></small></div>
+          <table id="edgeTable">
+            <thead><tr><th>Chemin</th><th>Avant · linéaire</th><th>Après · SDR</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div id="edgeDiff"></div>
+          <small id="edgeReason"></small>
+        </section>
+      </div>
+      <div id="edgeFoot"><span id="edgeProvenance"></span><span>0 EV · Uncharted 2 · Gain ×4,5 · Gamma 2,2</span></div>
     </div>
   </section>
   <div id="evBar">
@@ -511,6 +572,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
   <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Le fond est ajouté après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
   <p id="comparisonGuide" hidden>La vue d’ensemble synchronise les 16 plages. Vulkan affiche les pixels mesurés au centre des plages à 0 EV. Avant le tone mapping, l’aperçu utilise la même échelle pour les trois sources, (valeur / 8)<sup>1/2,2</sup>. Les chiffres restent linéaires. Après le tone mapping, les couleurs reprennent directement les codes SDR. Le HDR idéal est une référence CPU en double précision.</p>
+  <p id="edgeGuide" hidden>Frontières MSAA compare les captures 962 × 540 à 0 EV. La loupe affiche directement les codes RVB des pixels résolus. Les deux colonnes fractionnaires traversent les pixels à mi-largeur. La frontière centrale tombe entre deux pixels. Les quatre positions sont théoriques. Auto suit le pixel, les pourcentages simulent une autre couverture dans le tableau CPU. La courbe conserve les conditions de la capture. Cliquez sur sa légende pour isoler des séries.</p>
   <p id="metricsGuide" hidden>Analyse compare les centres des 16 plages à 0 EV. Le maximum RVB est pris séparément à chaque étape. Avant le tone mapping, les histogrammes comptent les plages par intervalle de 0,125 (8 inclus dans le dernier). Après, chaque barre couvre quatre codes SDR. Survolez une barre ou un diagnostic pour repérer les plages, puis cliquez pour parcourir les correspondances.</p>
   <p id="lossGuide" hidden>La quantification compte les entrées de 0 à 1 modifiées par l’arrondi UNORM8. L’écrêtage compte les entrées supérieures à 1. La sortie HDR idéale à 255 est comptée après conversion SDR. Le dernier diagnostic compte tout écart de code entre Vulkan et Legacy au stockage ou en sortie. Les catégories peuvent se recouper. Les courbes CPU couvrent les intensités de 0 à 8. Les points représentent les onze gris mesurés, dont deux se superposent près de zéro.</p>
   <p id="comparisonKeys" hidden>Un clic fige la plage, un second clic la libère. Les flèches déplacent la sélection. Les touches 1, 2, 4 et 8 sélectionnent l’intensité correspondante. En comparaison A/B, glissez sur une plage ou utilisez le curseur pour déplacer les 16 séparations ensemble.</p>
