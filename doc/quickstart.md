@@ -8,7 +8,7 @@ menu:
 
 # Introduction
 
-Start with [Triangle](#how-triangle-draws-its-first-frame) to build your first mesh. The later chapters also include historical examples from the original engine.
+Start with [Triangle](#how-triangle-draws-its-first-frame) to build your first mesh, then [explore Materials](#exploring-materials) to see how light interacts with its surface. The later chapters also include historical examples from the original engine.
 
 As a reminder, please note that classes mentioned here are linked (in blue) to our [external documentation](https://lugdunum3d.github.io/doc/doxygen/annotated.html).
 
@@ -29,7 +29,7 @@ You can download these models online on the [LugBench-Models repository](https:/
 
 ## Requirements
 
-Follow steps 1–4 of the [Windows x64 build guide](../README.md#build-on-windows-x64) from the repository root. Enable `BUILD_SAMPLES` and follow the [Triangle launch instructions](../README.md#triangle).
+Follow steps 1–4 of the [Windows x64 build guide](../README.md#build-on-windows-x64) from the repository root. Enable `BUILD_SAMPLES` and follow the launch instructions for [Triangle](../README.md#triangle) or [Materials](../README.md#materials).
 
 ## Samples
 
@@ -50,17 +50,34 @@ Start in [main.cpp](../samples/triangle/src/main.cpp). It sets up logging, initi
 
 **Try it.** Swap the first two entries in `colors`, then rebuild and run Triangle. The two bottom corners should exchange colors while the shape stays the same. Compare your result with the [reference image](./triangle.png).
 
+### Exploring Materials
+
+Follow the [Materials launch instructions](../README.md#materials). Both views use the same [procedural sphere](../samples/materials/src/SphereMesh.cpp) and four point lights. In [Application.cpp](../samples/materials/src/Application.cpp), `createGrid()` shares the mesh across 49 scene nodes. Selecting **Textured sphere** keeps the center sphere and detaches the other 48 mesh instances. Switching back restores the grid.
+
+#### Read the grid
+
+Press **Home** to face the [grid](./materials-grid.png) head-on. Each axis has seven values from 0 to 1. The center sphere has a metallic value of 0.5 and roughness of 0.5.
+
+- Follow the bottom row from left to right. Roughness increases, spreading the reflections of the four lights over a wider area. The [fragment shader](../resources/shaders/forward/shader.frag) clamps roughness to at least 0.05, including the leftmost column.
+- Follow one column from bottom to top. As the metallic value increases, the red base color tints the reflections and the diffuse contribution fades.
+
+#### Isolate the texture maps
+
+Select **Textured sphere** and turn off **Auto orbit** so the camera stays still. Uncheck all three maps, then enable them one at a time. [RustedIron.cpp](../samples/materials/src/RustedIron.cpp) prepares all eight combinations at startup.
+
+| ImGui control | What to look for |
+| --- | --- |
+| **Base color** | The RGB channels add the orange rust and gray iron pattern. |
+| **Metallic / roughness** | Green controls roughness and blue controls the metallic value. With this map off, the whole sphere uses roughness 0.5 and metallic 0. |
+| **Normal map** | The RGB channels encode a tangent-space normal. Look for small changes in the highlights along the rust patches. The silhouette stays round. |
+
+Enable all three maps and compare the result with the [reference image](./materials-textured.png). Turn on **Auto orbit** to see how the highlights move. Moving the camera manually stops the orbit at its current position.
+
 ### More samples
 
 [Hello](../README.md#hello) loads a glTF model and adds camera controls. [Stress](../README.md#stress) draws many copies of that model. [Sponza](../README.md#sponza) loads a separate atrium scene.
 
-The following examples from the original tutorial are outside the current desktop build.
-
-Sample name         | Description
---------------------|--------------------------------------------------------
-[Sample "window"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/window)| This sample demonstrates how to create a window with our API.
-[Sample "sphere_pbr"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/sphere_pbr) | More advanced samples with texture loading. This example draws a procedurally generated rotating sphere using PBR, which is lit by 4 directional lights.
-[Sample "spheres_pbr"](https://github.com/Lugdunum3D/Lugdunum/tree/dev/samples/spheres_pbr) | This basic example draws an array of procedurally generated spheres using PBR, the whole array shows a gradient of the PBR parameters. The spheres are also lit by 4 directional lights, and a free moving camera allows to explore the different materials and reflections.
+The historical [Window example](../samples/window) demonstrates the window API and remains outside the current desktop build.
 
 \pagebreak
 
