@@ -810,6 +810,9 @@ bool Forward::render(
 }
 
 bool Forward::init(const std::vector<API::ImageView>& imageViews) {
+    if (imageViews.empty()) {
+        return false;
+    }
     VkResult result{VK_SUCCESS};
 
     // Init graphics queue
@@ -842,8 +845,16 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
         }
     }
 
+    if (_renderer.getInfo().gpuProfiling) {
+        _gpuProfiler.init(_renderer.getDevice(), _graphicsQueue->getQueueFamily()->getIdx(), static_cast<uint32_t>(imageViews.size()));
+    }
+    _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
+    return _bloomPass->init() && rebuildFrameResources(imageViews, true) && _bloomPass->onSwapchainRecreated(true);
+}
+
+bool Forward::initFrameData(size_t count) {
     API::Builder::Fence fenceBuilder(_renderer.getDevice());
-    fenceBuilder.setFlags(VK_FENCE_CREATE_SIGNALED_BIT); // Signaled state
+    fenceBuilder.setFlags(VK_FENCE_CREATE_SIGNALED_BIT);
 
     API::Builder::CommandBuffer graphicsCommandBufferBuilder(_renderer.getDevice(), _graphicsCommandPool);
     graphicsCommandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
@@ -853,44 +864,28 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
 
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
 
-    if (_renderer.getInfo().gpuProfiling) {
-        _gpuProfiler.init(_renderer.getDevice(), _graphicsQueue->getQueueFamily()->getIdx(), static_cast<uint32_t>(imageViews.size()));
-    }
-    _framesData.resize(imageViews.size());
-    for (uint32_t i = 0; i < _framesData.size(); ++i) {
-        // Create the render fence
-        if (!fenceBuilder.build(_framesData[i].renderFence, &result)) {
-            LUG_LOG.error("Forward::init: Can't create render fence: {}", result);
+    // Image views point into their own frame. Never relocate live FrameData elements.
+    std::vector<FrameData> next(count);
+    VkResult result{VK_SUCCESS};
+    for (auto& frame : next) {
+        if (!fenceBuilder.build(frame.renderFence, &result) ||
+            !fenceBuilder.build(frame.transferFence, &result) ||
+            !semaphoreBuilder.build(frame.transferSemaphore, &result) ||
+            !semaphoreBuilder.build(frame.drawPassCompleteSemaphore, &result)) {
+            LUG_LOG.error("Forward::initFrameData: Can't create synchronization objects: {}", result);
             return false;
         }
-
-        // Create the transfer fence
-        if (!fenceBuilder.build(_framesData[i].transferFence, &result)) {
-            LUG_LOG.error("Forward::init: Can't create transfer fence: {}", result);
-            return false;
-        }
-
-        // Create the render command buffer
-        if (!graphicsCommandBufferBuilder.build(_framesData[i].renderCmdBuffer, &result)) {
-            LUG_LOG.error("Forward::init: Can't create the render command buffer: {}", result);
-            return false;
-        }
-
-        // Create the transfer command buffer
-        if (!transferCommandBufferBuilder.build(_framesData[i].transferCmdBuffer, &result)) {
-            LUG_LOG.error("Forward::init: Can't create the transfer command buffer: {}", result);
-            return false;
-        }
-
-        if (!semaphoreBuilder.build(_framesData[i].transferSemaphore, &result) ||
-            !semaphoreBuilder.build(_framesData[i].drawPassCompleteSemaphore, &result)) {
-            LUG_LOG.error("Forward::init: Can't create the transfer semaphore: {}", result);
+        if (!graphicsCommandBufferBuilder.build(frame.renderCmdBuffer, &result) ||
+            !transferCommandBufferBuilder.build(frame.transferCmdBuffer, &result)) {
+            LUG_LOG.error("Forward::initFrameData: Can't create command buffers: {}", result);
             return false;
         }
     }
 
-    _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
-    return _bloomPass->init() && onSwapchainRecreated(imageViews);
+    // Retire the old attachments before allocating any of the new images.
+    destroyFrameData();
+    _framesData.swap(next);
+    return true;
 }
 
 void Forward::destroy() {
@@ -904,6 +899,20 @@ void Forward::destroy() {
     }
 
     _bloomPass.reset();
+    destroyFrameData();
+    _gpuProfiler.destroy();
+    _shadowMapPass.reset();
+    _requestedShadowMap = {};
+    _fallbackSampler.destroy();
+    _shadowFallback.imageView.destroy();
+    _shadowFallback.image.destroy();
+    _fallbackMemory.destroy();
+    _graphicsCommandPool.destroy();
+    _transferCommandPool.destroy();
+}
+
+void Forward::destroyFrameData() {
+    // Return borrowed references to the renderer before releasing their targets.
     for (const auto& frame : _framesData) {
         _pools.cameraSets.free(frame.cameraDescriptorSet);
         _pools.skyBoxSets.free(frame.skyBoxDescriptorSet);
@@ -932,18 +941,10 @@ void Forward::destroy() {
 
     // FrameData owns the framebuffers, attachments and command buffers.
     _framesData.clear();
-    _gpuProfiler.destroy();
-    _shadowMapPass.reset();
-    _requestedShadowMap = {};
-    _fallbackSampler.destroy();
-    _shadowFallback.imageView.destroy();
-    _shadowFallback.image.destroy();
-    _fallbackMemory.destroy();
-    _graphicsCommandPool.destroy();
-    _transferCommandPool.destroy();
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
+    // Bloom, shadows and profiling still assume their original image count.
     if (imageViews.empty() || imageViews.size() != _framesData.size()) {
         return false;
     }
@@ -957,16 +958,29 @@ bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews
         first.depthBuffer.image.getExtent().height != static_cast<uint32_t>(extent.height);
 
     _gpuProfiler.discardPendingSamples();
-    if (static_cast<VkImage>(first.depthBuffer.image) && !_bloomPass->releaseSwapchainResources(rebuildOffscreen)) {
+    return _bloomPass->releaseSwapchainResources(rebuildOffscreen) &&
+           rebuildFrameResources(imageViews, rebuildOffscreen) &&
+           _bloomPass->onSwapchainRecreated(rebuildOffscreen);
+}
+
+// The GPU must be idle and dependent passes must have released their image bindings.
+bool Forward::rebuildFrameResources(const std::vector<API::ImageView>& imageViews, bool rebuildOffscreen) {
+    if (imageViews.empty()) {
         return false;
     }
-    for (uint32_t i = 0; i < imageViews.size(); ++i) {
+    if (imageViews.size() != _framesData.size()) {
+        if (!initFrameData(imageViews.size())) {
+            return false;
+        }
+        rebuildOffscreen = true;
+    }
+    for (size_t i = 0; i < imageViews.size(); ++i) {
         auto& frame = _framesData[i];
         if (static_cast<VkFramebuffer>(frame.framebuffer.framebuffer) && !frame.renderCmdBuffer.reset()) {
             return false;
         }
         frame.framebuffer.swapchainImageView = &imageViews[i];
-        if (rebuildOffscreen && !initAttachments(i)) {
+        if (rebuildOffscreen && !initAttachments(frame)) {
             return false;
         }
         // A VkFramebuffer captures attachment handles at creation, even at the same resolution.
@@ -975,11 +989,10 @@ bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews
         }
     }
 
-    return _bloomPass->onSwapchainRecreated(rebuildOffscreen);
+    return true;
 }
 
-bool Forward::initAttachments(uint32_t nb) {
-    auto& frameData = _framesData[nb];
+bool Forward::initAttachments(FrameData& frameData) {
     const auto& viewport = _renderView.getViewport();
     auto& fb = frameData.framebuffer;
     fb.framebuffer.destroy();
@@ -1241,15 +1254,15 @@ bool Forward::initAttachments(uint32_t nb) {
         pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
         // Skybox image
-        pipelineBarrier.imageMemoryBarriers[0].image = &_framesData[nb].framebuffer.sampledSkyboxImage.image;
+        pipelineBarrier.imageMemoryBarriers[0].image = &fb.sampledSkyboxImage.image;
         imagesLayoutCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
 
         // Scene image
-        pipelineBarrier.imageMemoryBarriers[0].image = &_framesData[nb].framebuffer.sampledSceneImage.image;
+        pipelineBarrier.imageMemoryBarriers[0].image = &fb.sampledSceneImage.image;
         imagesLayoutCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
 
         // Glow image
-        pipelineBarrier.imageMemoryBarriers[0].image = &_framesData[nb].framebuffer.sampledGlowImage.image;
+        pipelineBarrier.imageMemoryBarriers[0].image = &fb.sampledGlowImage.image;
         imagesLayoutCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
 
         if (!imagesLayoutCmdBuffer.end()) {

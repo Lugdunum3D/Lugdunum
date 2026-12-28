@@ -13,7 +13,7 @@ namespace Render {
 namespace BufferPool {
 
 template <size_t subBufferPerChunk, size_t subBufferSize>
-class LUG_GRAPHICS_API Chunk {
+class Chunk {
 public:
     Chunk() = default;
 

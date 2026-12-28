@@ -1,6 +1,7 @@
 #include "Application.hpp"
 #include "MaterialsCaptureReport.hpp"
 #include "CaptureWindow.hpp"
+#include "SwapchainFrameTest.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,7 +27,6 @@
 void testFrameStatus(Application& app);
 #if defined(LUG_SYSTEM_WINDOWS)
 void testSwapchainResources(Application& app, const char* title);
-bool testSwapchainFrameCount(Application& app);
 void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
 #endif
 
@@ -310,6 +310,37 @@ int run(int argc, char* argv[]) {
             }
         }
     };
+
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--forward-image-count")) {
+        const auto* context = ImGui::GetCurrentContext();
+        const auto original = static_cast<VkSwapchainKHR>(window.getSwapchain());
+        const auto count = window.getSwapchain().getImages().size();
+        renderer.isBloomEnabled(true);
+        for (size_t i = 0; i < count + 1; ++i) draw();
+        CHECK(capture.request(full));
+        const auto last = draw();
+        CHECK(capture.getState() == State::Submitted);
+        const bool changed = testForwardFrameCount(app);
+        CHECK(ImGui::GetCurrentContext() == context);
+        CHECK(static_cast<VkSwapchainKHR>(window.getSwapchain()) == original);
+        CHECK(capture.getState() == State::Ready);
+        const auto before = take(last, true);
+        CHECK(capture.request(full));
+        const auto resumed = draw();
+        CHECK(resumed == last + 1);
+        const auto after = take(resumed, true);
+        CHECK(before.before.bytes == after.before.bytes);
+        CHECK(before.background.bytes == after.background.bytes);
+        CHECK(before.after.bytes == after.after.bytes);
+        renderer.isBloomEnabled(false);
+        for (size_t i = 0; i < count + 1; ++i) draw(true);
+        std::cout << "PASS Forward resumed with " << renderer.getRenderStats().frame.sceneDrawCalls
+                  << " scene draws and ImGui, bloom on/off, "
+                  << before.after.width * before.after.height << " identical pixels per plane\n";
+        return changed ? 0 : 77;
+    }
+#endif
 
     for (bool bloom : {false, true}) {
         renderer.isBloomEnabled(bloom);

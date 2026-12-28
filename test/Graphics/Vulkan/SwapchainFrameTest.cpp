@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "SwapchainFrameTest.hpp"
 
 #include <iostream>
 #include <set>
@@ -82,9 +83,14 @@ struct SwapchainFrameTest {
         CHECK(window._renderer.getDevice().waitIdle());
     }
 
-    static bool run(Renderer& renderer) {
+    static bool run(Renderer& renderer, const RebindFrames& rebind) {
         Window::InitInfo init{};
         init.windowInitInfo = {480, 270, "Lugdunum swapchain test", ::lug::Window::Style::None};
+        const auto& original = renderer.getRenderWindow()->getSwapchain();
+        if (rebind) {
+            init.windowInitInfo.width = static_cast<uint16_t>(original.getExtent().width);
+            init.windowInitInfo.height = static_cast<uint16_t>(original.getExtent().height);
+        }
         auto window = Window::create(renderer, init);
         CHECK(window && window->initSurface());
         SwapchainConfig config;
@@ -126,6 +132,9 @@ struct SwapchainFrameTest {
                 window->_swapchain = std::move(next);
                 CHECK(window->rebuildFrameResources(changes));
                 window->_swapchainStatus.recreated();
+                if (rebind) {
+                    rebind(window->getSwapchain());
+                }
             }
             const auto updated = inspect(*window);
             CHECK((signals != updated) == changes.imageCountChanged);
@@ -138,6 +147,9 @@ struct SwapchainFrameTest {
             std::cout << "Swapchain minimum=" << minimum << " actual=" << before << "->" << actual
                       << " semaphores=" << signals.size() << " frames=" << ImGui::GetFrameCount() << '\n';
         }
+        if (rebind) {
+            rebind(original);
+        }
         std::cout << "Image count changes=" << transitions << " with 2 inactive views and stable ImGui atlas\n";
         return transitions != 0;
     }
@@ -148,12 +160,12 @@ struct SwapchainFrameTest {
 } // Graphics
 } // lug
 
-bool testSwapchainFrameCount(Application& app) {
+bool testSwapchainFrameCount(Application& app, const RebindFrames& rebind) {
     namespace vk = lug::Graphics::Vulkan;
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto* context = ImGui::GetCurrentContext();
     const auto support = renderer.getPhysicalDeviceInfo()->swapchain;
-    const bool exercised = vk::Render::SwapchainFrameTest::run(renderer);
+    const bool exercised = vk::Render::SwapchainFrameTest::run(renderer, rebind);
     renderer.getPhysicalDeviceInfo()->swapchain = support;
     ImGui::SetCurrentContext(context);
     return exercised;
