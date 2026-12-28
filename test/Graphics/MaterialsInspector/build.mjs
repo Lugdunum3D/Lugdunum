@@ -77,11 +77,12 @@ for (const scene of ['grid', 'iron']) {
 const html = template('inspector.html')
     .replace('/* PIXELS */', () => template('pixels.mjs'))
     .replace('/* HISTOGRAMS */', () => template('histograms.mjs'))
-    .replace('/* EXPOSURE STYLES */', () => template('exposure.css') + '\n' + template('chart-view.css'))
-    .replace('/* EXPOSURE MODEL */', () => template('exposure.mjs'))
+    .replace('/* EXPOSURE STYLES */', () => ['exposure.css','chart-view.css','chart-analysis.css'].map(template).join('\n'))
+    .replace('/* EXPOSURE MODEL */', () => template('exposure.mjs') + '\n' + template('chart-analysis.mjs'))
     .replace('/* UI */', () => template('inspector.js'))
     .replace('/* PLOTS */', () => template('plots.js'))
-    .replace('/* EXPOSURE UI */', () => template('lab.js') + '\n' + template('chart-view.js') + '\nstartInspector();')
+    .replace('/* EXPOSURE UI */', () => ['lab.js','chart-view.js','chart-analysis.js'].map(template).join('\n') +
+        '\nstartInspector();')
     .replace('<!-- CAPTURES -->', () => jsonBlock('manifest', manifest) +
         (charts ? jsonBlock('chart-manifest', chartManifest) : '') + payloads.join('\n'));
 writeFileSync(resolve(output), html);

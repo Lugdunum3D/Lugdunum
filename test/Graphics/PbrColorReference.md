@@ -131,6 +131,16 @@ With `--charts`, the report opens on **Mire HDR → Vue d’ensemble**. Compare 
 
 Hover to preview a patch. Click to pin or release it, use the arrows to move, press 1, 2, 4 or 8 for those linear intensities and Escape to resume tracking. **Comparaison A/B** offers all three pairs. Drag across a patch or move the slider to adjust every split together. **Simulation CPU** retains the adjustable exposure, per-channel calculations and histograms. Without chart exports the report opens on Materials and only the CPU lab is available in Mire HDR.
 
+### Quantitative chart analysis
+
+**Analyse** opens with the overview. Collapse it for larger swatches. It uses the same 16 center samples at fixed 0 EV, with one vote per patch. Select red, green, blue or the maximum of the three components at each stage. The input is defined by the chart. Vulkan supplies only the stored and final RGB values. Dashes in the other rows indicate unobserved shader operations.
+
+All three histograms use the same vertical scale and 64 bins. Before tone mapping each bin is 0.125 linear units wide, with 8 in the last bin. After tone mapping each bin holds four consecutive codes. The readout and loss counters use individual values. For example, 254 and 255 share the last bin, but only 255 counts as display white. Hover a bar or diagnostic to highlight its patches across all three charts. Click repeatedly to cycle through them.
+
+The response plot samples both CPU models from 0 to 8 in steps of 1/256. Only the eleven gray patches contribute measured points. The vertical marker follows the input of the selected patch and channel. The curves always describe the final SDR response, even while inspecting storage.
+
+The four counts apply to the selected channel and can overlap. Quantization counts changes caused by rounding inputs in [0, 1] to UNORM8. Clipping counts inputs above 1. Display white counts ideal HDR outputs that reach code 255 after conversion to SDR. The GPU counter includes any stored or final code differing from Legacy, even by one. This diagnostic is independent of the one-code tolerance in the export verifier.
+
 ## Histograms, regions and bloom analysis
 
 Open **Histogrammes** in the offline inspector. The input histogram uses the stored scene without bloom or the composite with bloom. The output samples the final GPU image before ImGui. Error is the largest absolute RGB difference against the CPU result at each pixel. Pick a channel or max RGB, drag over a graph or enter inclusive bounds. Yellow marks matching pixels on both views. The probe and loupe always show the original values. Heights use the selected pixel count as the upper bound with linear or log(1 + count) scaling.

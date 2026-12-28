@@ -5,7 +5,81 @@ import {join} from 'node:path';
 import {crc32, gunzipSync} from 'node:zlib';
 import {loadCharts} from './chart-import.mjs';
 import {decodePayload} from './pixels.mjs';
-import {chartComparison, chartPreview} from './exposure.mjs';
+import {chartComparison, chartPreview, chartResponse, channelAt, exposureModel} from './exposure.mjs';
+import {chartAnalysis} from './chart-analysis.mjs';
+
+function checkAnalysis(patches) {
+    for (const plane of ['before','after']) {
+        for (const channel of ['max',0,1,2]) {
+            const a = chartAnalysis(patches,channel,plane);
+            const read = v => channel === 'max' ? Math.max(...v) : v[channel];
+            const mismatch = [];
+            let peak = 0;
+            for (const name of ['legacy','vulkan','ideal']) {
+                const bins = a.bins[name];
+                // Every center occurs once, in the right interval on a common scale.
+                assert.deepEqual([...bins.values()].flat().sort((x,y) => x-y), patches.map((_,i) => i));
+                for (const [bin,ids] of bins) {
+                    peak = Math.max(peak,ids.length);
+                    assert.ok(bin >= 0 && bin < 64);
+                    for (const id of ids) {
+                        const value = read(patches[id][name][plane]);
+                        const unit = plane === 'before' ? 0.125 : 4;
+                        assert.ok(value >= bin*unit && (value < (bin+1)*unit || (value === 8 && bin === 63)));
+                        assert.equal(a.rows[id][name].bucket,bin);
+                    }
+                }
+            }
+            assert.equal(a.peak,peak);
+            for (const [i,p] of patches.entries()) {
+                const row = a.rows[i], input = read(p.input);
+                for (const name of ['legacy','ideal']) {
+                    const expected = channelAt(input,exposureModel(0),name === 'legacy');
+                    for (const step of Object.keys(expected)) assert.equal(row[name][step],expected[step]);
+                }
+                const stored = read(p.vulkan.before), code = read(p.vulkan.after);
+                assert.equal(row.vulkan.input,input);
+                assert.equal(row.vulkan.stored,stored);
+                assert.equal(row.vulkan.sdr,code);
+                for (const step of ['exposed','mapped','encoded']) assert.equal(row.vulkan[step],null);
+                if (stored !== read(p.legacy.before) || code !== read(p.legacy.after)) mismatch.push(i);
+            }
+            assert.deepEqual(a.losses.mismatch,mismatch);
+            if (channel === 'max') {
+                assert.deepEqual(a.losses.quantized,[1,2,3]);
+                assert.deepEqual(a.losses.clipped,[5,6,7,8,9,10,14,15]);
+                assert.deepEqual(a.losses.white,[9,10,14,15]);
+                assert.equal(a.bins.legacy.get(plane === 'before' ? 8 : 56).length,12);
+            }
+        }
+    }
+    const copy = structuredClone(patches);
+    copy[0].vulkan.before[1] = 1/255;
+    copy[1].vulkan.after[2] = 2;
+    const check = (ch,i,field,difference) => {
+        const a = chartAnalysis(copy,ch,'after');
+        assert.ok(a.losses.mismatch.includes(i));
+        assert.equal(a.rows[i][field],difference);
+    };
+    check(1,0,'storageError',1);
+    check(2,1,'outputError',2);
+    assert.ok(!chartAnalysis(copy,0,'before').losses.mismatch.includes(0));
+}
+
+const response = chartResponse();
+assert.equal(response.length,2049);
+for (const [i,point] of response.entries()) {
+    assert.equal(point.input,i/256);
+    for (const key of ['legacy','ideal']) {
+        assert.ok(Number.isInteger(point[key]) && point[key] >= 0 && point[key] <= 255);
+        if (i) assert.ok(point[key] >= response[i-1][key]);
+    }
+    if (point.input >= 1) assert.equal(point.legacy,224);
+}
+for (const [level,legacy,ideal] of [[0,0,0],[0.5,191,191],[1,224,224],[2,224,249],[4,224,255],[8,224,255]]) {
+    assert.deepEqual(response[level*256],{input:level,legacy,ideal});
+}
+console.log('Verified 2049 response samples, UNORM8 plateau and HDR checkpoints.');
 
 const [, , directory, report] = process.argv;
 if (!directory || !report) throw Error('Usage: node verify-charts.mjs <charts> <report.html>');
@@ -50,6 +124,8 @@ for (const [index, m] of entries.entries()) {
     if (m.width === 1280) {
         const patches = chartComparison({m, planes});
         assert.equal(patches.length, 16);
+        checkAnalysis(patches);
+        console.log(key, 'verified three histograms over both stages, four channels, loss diagnostics and GPU gaps.');
         for (const [i, p] of patches.entries()) {
             const x = 160 + 320 * (i % 4), y = 90 + 180 * Math.floor(i / 4);
             assert.deepEqual([p.x, p.y, p.input], [x, y, m.inputs[i]]);

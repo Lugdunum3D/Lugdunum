@@ -288,6 +288,16 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
         </div>
       </div>
       <small id="chartScale"></small>
+      <div class="setting" id="metricControls">
+        Canal
+        <div class="group" role="group" aria-label="Canal de l’analyse">
+          <button data-channel="max">Max RVB</button>
+          <button data-channel="0" aria-label="Rouge">R</button>
+          <button data-channel="1" aria-label="Vert">V</button>
+          <button data-channel="2" aria-label="Bleu">B</button>
+        </div>
+      </div>
+      <button id="toggleMetrics" aria-controls="metrics"><svg viewBox="0 0 16 16"><path d="M2 13V9m4 4V4m4 9V7m4 6V2" stroke-width="2.5"/></svg>Analyse</button>
     </div>
     <div id="chartStatus" role="status"></div>
     <div id="chartContent" hidden>
@@ -322,7 +332,36 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
         <span id="probePixel"></span>
         <div id="quickLevels" role="group" aria-label="Intensité linéaire">Intensité</div>
       </div>
+      <section id="metrics" aria-label="Analyse quantitative à 0 EV" hidden>
+        <div class="metricCard" id="responseCard">
+          <div class="metricTitle"><h2>Réponse tonale</h2><small>0 EV · Gain ×4,5 · Gamma 2,2</small></div>
+          <div id="curveKey"><span data-source="legacy">CPU Legacy</span><span data-source="vulkan">Vulkan mesuré</span><span data-source="ideal">HDR idéal</span></div>
+          <div id="transfer">
+            <svg id="responsePlot" viewBox="0 0 2048 255" preserveAspectRatio="none" aria-hidden="true">
+              <path id="idealLine"/><path id="legacyLine"/>
+            </svg>
+            <div id="responsePoints" role="group" aria-label="Mesures Vulkan sur les onze gris"></div>
+            <div id="responseCursor"></div>
+          </div>
+          <div class="metricTitle"><small>Entrée linéaire → Code SDR</small><b id="responseValue"></b></div>
+        </div>
+        <div class="metricCard" id="traceCard">
+          <div class="metricTitle"><h2 id="traceHeading"></h2><small id="traceSummary"></small></div>
+          <table id="traceTable">
+            <thead><tr><th>Étape</th><th data-source="legacy">Legacy</th><th data-source="vulkan">Vulkan</th><th data-source="ideal">HDR idéal</th></tr></thead>
+            <tbody id="traceBody"></tbody>
+          </table>
+          <small>Entrée imposée par la mire. Les tirets signalent les étapes GPU non capturées.</small>
+        </div>
+        <div id="losses" role="group" aria-label="Plages concernées sur 16 pour le canal sélectionné">
+          <button data-loss="quantized">Quantification UNORM8<b></b></button>
+          <button data-loss="clipped">Écrêtage du stockage<b></b></button>
+          <button data-loss="white">HDR idéal à 255<b></b></button>
+          <button data-loss="mismatch">Écart GPU / Legacy<b></b></button>
+        </div>
+      </section>
       <div class="chartCaption" id="chartNotes">
+        <span id="metricHint" role="status"></span>
         <span id="probeHelp">Survol pour suivre · Clic pour figer · Flèches pour naviguer · Échap pour libérer</span>
         <span id="chartOrigin"></span>
       </div>
@@ -472,6 +511,8 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
   <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Le fond est ajouté après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
   <p id="comparisonGuide" hidden>La vue d’ensemble synchronise les 16 plages. Vulkan affiche les pixels mesurés au centre des plages à 0 EV. Avant le tone mapping, l’aperçu utilise la même échelle pour les trois sources, (valeur / 8)<sup>1/2,2</sup>. Les chiffres restent linéaires. Après le tone mapping, les couleurs reprennent directement les codes SDR. Le HDR idéal est une référence CPU en double précision.</p>
+  <p id="metricsGuide" hidden>Analyse compare les centres des 16 plages à 0 EV. Le maximum RVB est pris séparément à chaque étape. Avant le tone mapping, les histogrammes comptent les plages par intervalle de 0,125 (8 inclus dans le dernier). Après, chaque barre couvre quatre codes SDR. Survolez une barre ou un diagnostic pour repérer les plages, puis cliquez pour parcourir les correspondances.</p>
+  <p id="lossGuide" hidden>La quantification compte les entrées de 0 à 1 modifiées par l’arrondi UNORM8. L’écrêtage compte les entrées supérieures à 1. La sortie HDR idéale à 255 est comptée après conversion SDR. Le dernier diagnostic compte tout écart de code entre Vulkan et Legacy au stockage ou en sortie. Les catégories peuvent se recouper. Les courbes CPU couvrent les intensités de 0 à 8. Les points représentent les onze gris mesurés, dont deux se superposent près de zéro.</p>
   <p id="comparisonKeys" hidden>Un clic fige la plage, un second clic la libère. Les flèches déplacent la sélection. Les touches 1, 2, 4 et 8 sélectionnent l’intensité correspondante. En comparaison A/B, glissez sur une plage ou utilisez le curseur pour déplacer les 16 séparations ensemble.</p>
   <p>Dans la simulation CPU, le séparateur agit dans chaque plage. La gauche simule le stockage UNORM8 et la droite conserve l’intensité originale sans quantification intermédiaire. Cliquez sur une plage pour en suivre les étapes sur le canal choisi.</p>
   <p id="details"></p>

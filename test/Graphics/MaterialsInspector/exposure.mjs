@@ -61,6 +61,7 @@ export function chartAt(model) {
 // imported RGB planes directly, including the GPU's own rounding after gamma.
 export function chartComparison({m, planes}) {
     const cpu = channels => ({
+        steps: channels,
         before: channels.map(c => c.stored),
         after: channels.map(c => c.sdr)
     });
@@ -75,6 +76,16 @@ export function chartComparison({m, planes}) {
             vulkan: {before: rgb(planes.before).map(v => v / 255), after: rgb(planes.after)},
             ideal: cpu(ideal)
         };
+    });
+}
+
+// Sample the two CPU reference curves at 0 EV. Vulkan observations are
+// separate points at the known patch inputs, never an interpolated GPU curve.
+export function chartResponse() {
+    const model = exposureModel(0);
+    return Array.from({length:2049}, (_, i) => {
+        const input = i / 256;
+        return {input, legacy:channelAt(input,model,true).sdr, ideal:channelAt(input,model).sdr};
     });
 }
 

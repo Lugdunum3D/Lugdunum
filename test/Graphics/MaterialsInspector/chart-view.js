@@ -3,6 +3,8 @@
 function setupChartView() {
     const names = {legacy:'CPU Legacy', vulkan:'Vulkan mesuré', ideal:'HDR idéal'};
     $('comparisonGuide').hidden = $('comparisonKeys').hidden = !chartManifest.length;
+    $('metricsGuide').hidden = $('lossGuide').hidden = !chartManifest.length;
+    let metrics;
     const cache = new Map();
     let view = chartManifest.length ? 'overview' : 'cpu', plane = 'after', aa = 1;
     let data, pinned = false, hover = null, request = 0;
@@ -25,6 +27,7 @@ function setupChartView() {
         for (const tile of $('chartContent').querySelectorAll('[data-patch]')) {
             tile.setAttribute('aria-pressed', String(Number(tile.dataset.patch) === index));
         }
+        metrics.probe(index);
         if (view === 'pair') {
             const [a,b] = pair();
             for (const [id,key] of [['a',a],['b',b]]) {
@@ -52,19 +55,21 @@ function setupChartView() {
         probeChart();
     }
 
+    function preview(index) {
+        if (pinned || hover === index) return;
+        hover = index;
+        probeChart();
+    }
+
     function makeGrid(grid, wipe) {
-        grid.onpointerleave = () => {
-            if (hover !== null) { hover = null; probeChart(); }
-        };
+        grid.onpointerleave = () => preview(null);
         for (let i=0; i<chartInputs.length; i++) {
             const tile = document.createElement('button');
             tile.dataset.patch = i;
             grid.append(tile);
             let start, moved = false;
             tile.onpointerenter = e => {
-                if (pinned || e.pointerType === 'touch') return;
-                hover = i;
-                probeChart();
+                if (e.pointerType !== 'touch') preview(i);
             };
             tile.onclick = e => {
                 if (moved && e.detail) return;
@@ -112,6 +117,7 @@ function setupChartView() {
     }
 
     function paint() {
+        metrics.update(data,plane,view === 'overview');
         $('boards').hidden = view !== 'overview';
         $('pairView').hidden = view !== 'pair';
         const cpuPair = view === 'pair' && !pair().includes('vulkan');
@@ -194,6 +200,7 @@ function setupChartView() {
         $('boards').append(board);
         makeGrid(grid,false);
     }
+    metrics = setupChartMetrics(names,select,preview);
     makeGrid($('splitGrid'),true);
     for (const i of keyPatches) {
         choice('quickLevels','level'+i,String(chartInputs[i][0]),() => select(i,true));

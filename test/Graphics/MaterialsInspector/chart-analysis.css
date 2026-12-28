@@ -1,0 +1,107 @@
+/* Expanded chart overview. Keep the plots next to the patches they describe. */
+.miniHist{display:none}
+#toggleMetrics{color:var(--text)}
+#chartCompare.expanded{--gap:clamp(8px,1.25vh,16px)}
+#chartCompare.expanded #chartScale{display:none}
+#chartCompare.expanded .chartTools{justify-content:space-between}
+#chartCompare.expanded #boards .chartCard{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.3fr);grid-template-rows:auto 1fr auto;gap:10px 18px}
+.expanded .boardTitle,.expanded .reading{grid-column:1/-1}
+.expanded #boards .swatches{grid-area:2/1;height:clamp(118px,16vh,184px);gap:6px}
+.expanded .swatches button[aria-pressed=true]{outline-offset:1px}
+.expanded .swatches button.matched{outline:2px dashed var(--ink);outline-offset:1px}
+.expanded .swatches button.matched[aria-pressed=true]{outline-style:solid}
+.expanded .miniHist{display:flex;flex-direction:column;min-width:0;gap:9px;padding-left:7px}
+.miniHist small,.barTicks,.bars:before,#responseValue,#traceTable td,#losses b,#traceSummary,.xTick,.yTick{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.miniHist small{font-size:12px;align-self:center;color:var(--text);white-space:nowrap}
+.bars{position:relative;flex:1;margin:0 3px 0 10px;border-block:1px solid var(--line);background:linear-gradient(transparent 49%,var(--line) 50%,transparent 51%)}
+.bars:before{content:attr(data-peak);position:absolute;right:calc(100% + 4px);top:-7px;color:var(--muted);font-size:11px}
+.bars button{position:absolute;top:0;bottom:0;background:transparent!important;padding:0;border:0;border-radius:0}
+.bars button:after{content:"";position:absolute;bottom:0;left:var(--center);transform:translateX(-50%);height:var(--height);width:max(2px,0.22vw);background:var(--ink);opacity:.68}
+.bars button.inBucket:after,.bars button.matched:after,.bars button:hover:after{opacity:1;box-shadow:0 0 0 1px var(--ink)}
+.bars button.inBucket:before{content:"";position:absolute;left:var(--center);transform:translateX(-50%);bottom:calc(100% + 3px);border:4px solid transparent;border-top-color:var(--ink)}
+.bars button.matched:after{background:var(--text)}
+.barTicks{display:flex;justify-content:space-between;margin:-6px 0 -2px 7px;color:var(--muted);font-size:11px}
+#metrics{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:var(--gap);margin-top:var(--gap)}
+.metricCard{display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0}
+.metricTitle,#curveKey,#curveKey span,#losses button{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.metricTitle,#losses button{justify-content:space-between}
+.metricTitle h2{font-size:15px}
+#curveKey{gap:5px 18px;font-size:12px}
+#curveKey span{color:var(--ink)}
+#curveKey span:before{content:"";width:16px;border-top:2px solid}
+#curveKey [data-source=vulkan]:before{width:7px;height:7px;background:currentColor;border:none;border-radius:50%}
+#transfer{position:relative;margin:7px 9px 17px 32px;flex:1;min-height:clamp(112px,15vh,174px)}
+#responsePlot,#responsePoints{position:absolute;inset:0;width:100%;height:100%;overflow:visible;stroke:none}
+#responsePlot path{fill:none;stroke-width:2px;vector-effect:non-scaling-stroke}
+#idealLine{stroke:var(--amber)}
+#legacyLine{stroke:var(--teal)}
+.yTick,.xTick{position:absolute;font-size:11px;color:var(--muted)}
+.yTick{width:100%;border-bottom:1px solid var(--line)}
+.yTick:after{content:attr(data-label);position:absolute;right:calc(100% + 7px);transform:translateY(-50%)}
+.xTick{top:calc(100% + 3px);transform:translateX(-50%);pointer-events:none}
+#responsePoints button{position:absolute;transform:translate(-50%,50%);padding:0;border:none;background:transparent;min-height:0;width:13px;height:14px}
+#responsePoints button:after{content:"";width:6px;height:6px;border:1px solid var(--panel);background:var(--blue);border-radius:50%}
+#responsePoints button.observed,#responsePoints button:focus-visible{z-index:2}
+#responsePoints button.observed:after,#responsePoints button:hover:after{box-shadow:0 0 0 2px var(--blue)}
+#responseCursor{position:absolute;inset-block:0;border-left:1px dashed var(--muted);pointer-events:none}
+#responseValue{font-size:13px;font-weight:500}
+#traceTable th,#traceTable td{padding-block:4px}
+#traceTable th:first-child{width:31%}
+#traceTable thead th[data-source]{color:var(--ink)}
+#traceTable tbody tr{color:var(--text)}
+#traceTable tbody tr.inspected{background:var(--button);color:var(--teal)}
+#traceTable tbody td{font-size:13px}
+#losses{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+#losses button{background:var(--panel);white-space:normal;text-align:left;padding:10px 12px}
+#losses button.affected{border-color:#906246;color:var(--amber)}
+#losses button:hover{background:var(--button)}
+#losses b{font-size:14px;font-weight:500;white-space:nowrap}
+#metricHint{display:none}
+.expanded #metricHint{display:block}
+.expanded #boards .boardTitle,.expanded #boards .reading{display:flex}
+.expanded #boards .reading b{white-space:nowrap}
+.expanded #probeHelp{display:none}
+.expanded #chartNotes{margin-top:7px;justify-content:space-between;gap:5px}
+@media(min-width:1011px){
+ body.lab:has(#chartCompare.expanded:not([hidden])) main{max-width:clamp(1190px,158vh,1520px)}
+}
+@media(min-width:961px) and (max-height:820px){
+ body.lab:has(#chartCompare.expanded:not([hidden])) header{height:42px}
+ body.lab:has(#chartCompare.expanded:not([hidden])) .toolbar{padding-block:5px 8px}
+ .expanded .chartTools,.expanded #chartProbe{padding-block:4px}
+ .expanded #boards .swatches{height:114px}
+ #chartCompare.expanded #boards .chartCard{row-gap:7px}
+ .metricCard{padding:9px 12px;gap:5px}
+ #traceTable th,#traceTable td{padding-block:3px}
+ #losses button{padding-block:7px}
+}
+@media(max-width:1010px){
+ #chartCompare.expanded #boards .chartCard{grid-template-columns:1fr;grid-template-rows:auto;gap:9px}
+ .expanded #boards .swatches{grid-area:auto;height:138px}
+ .expanded .miniHist{height:108px}
+ .expanded .boardTitle,.expanded .reading{flex-direction:row;align-items:center;flex-wrap:wrap}
+ #losses{grid-template-columns:1fr 1fr}
+ .expanded .chartTools{gap:8px}
+ .metricCard{padding:10px}
+}
+@media(max-width:850px){
+ #metrics{grid-template-columns:1fr}
+ #transfer{min-height:155px}
+}
+@media(max-width:760px){
+ #chartCompare.expanded #boards .chartCard{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:12px}
+ .expanded #boards .swatches{grid-area:2/1;height:clamp(124px,38vw,180px)}
+ .expanded .miniHist{height:auto}
+ .miniHist small{font-size:11px;white-space:normal;text-align:center}
+ .expanded .reading b{font-size:14px}
+ #losses button{font-size:12px;padding:7px}
+ #traceTable th,#traceTable tbody td{font-size:12px}
+ #traceSummary{font-size:11px}
+}
+@media(max-width:420px){
+ #curveKey{gap:5px 9px;font-size:11px}
+ #losses button{align-content:space-between}
+ #traceTable th,#traceTable tbody td{font-size:11px}
+ #traceTable th:first-child{width:28%}
+ .metricTitle small{font-size:11px}
+}
