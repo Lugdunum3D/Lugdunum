@@ -57,28 +57,6 @@ export function chartAt(model) {
     }));
 }
 
-// Each source exposes linear scene storage and final SDR codes. Sample the
-// imported RGB planes directly, including the GPU's own rounding after gamma.
-export function chartComparison({m, planes}) {
-    const cpu = channels => ({
-        steps: channels,
-        before: channels.map(c => c.stored),
-        after: channels.map(c => c.sdr)
-    });
-    return chartAt(exposureModel(0, m.toneMapping)).map(({input, legacy, ideal}, i) => {
-        const x = Math.floor((i % 4 + 0.5) * m.width / 4);
-        const y = Math.floor((Math.floor(i / 4) + 0.5) * m.height / 4);
-        const offset = 3 * (y * m.width + x);
-        const rgb = plane => Array.from(plane.subarray(offset, offset + 3));
-        return {
-            input, x, y,
-            legacy: cpu(legacy),
-            vulkan: {before: rgb(planes.before).map(v => v / 255), after: rgb(planes.after)},
-            ideal: cpu(ideal)
-        };
-    });
-}
-
 // Sample the two CPU reference curves at 0 EV. Vulkan observations are
 // separate points at the known patch inputs, never an interpolated GPU curve.
 export function chartResponse() {

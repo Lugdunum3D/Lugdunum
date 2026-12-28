@@ -2,9 +2,21 @@
 import {isDeepStrictEqual} from 'node:util';
 import {crc32} from 'node:zlib';
 import {nativePlaneNames, unpack} from './pixels.mjs';
+import {centerExtent, chartRow, chartSide, edgeExtent} from './chart-layout.mjs';
 import {chartInputs, exposureModel, simulate, standardCurve} from './exposure.mjs';
 
 const codes = chartInputs.map(rgb => rgb.map(c => 255 * Math.min(c, 1)));
+
+// All exports in one report must describe the same GPU, driver and curve.
+export function checkCaptureSource(m, key, first) {
+    const ids = ['vendorId','deviceId','driverVersion'];
+    if (!ids.every(k => Number.isInteger(m.gpu?.[k]) && m.gpu[k] >= 0 && m.gpu[k] <= 0xffffffff) ||
+        !isDeepStrictEqual(m.toneMapping, standardCurve)) {
+        throw Error('Invalid GPU or tone mapping metadata for ' + key);
+    }
+    if (first && !isDeepStrictEqual(m.gpu, first.gpu)) throw Error('Inconsistent GPU or driver for ' + key);
+}
+
 function matches(data, i, rgb) {
     return Math.abs(data[i] - rgb[0]) <= 0.5 && Math.abs(data[i+1] - rgb[1]) <= 0.5 &&
            Math.abs(data[i+2] - rgb[2]) <= 0.5;
@@ -33,10 +45,10 @@ function validatePixels(m, bytes) {
     const {width, height} = m;
     let maxError = 0, exact = 0;
     for (let y = 0; y < height; y++) {
-        const row = 4 * Math.floor(4 * y / height);
+        const row = chartSide * chartRow(y, height);
         for (let x = 0; x < width; x++) {
             const p = y * width + x, i = 3 * p;
-            const u = (x + 0.5) * 4;
+            const u = (x + 0.5) * chartSide;
             const patch = row + Math.floor(u / width);
             const valid = u % width === 0 ? checkBoundary(m, before, i, codes[patch-1], codes[patch])
                                           : matches(before, i, codes[patch]);
@@ -51,17 +63,17 @@ function validatePixels(m, bytes) {
     return {exact, maxError};
 }
 
-function readChart(read, samples, width, height) {
+function readChart(read, samples, {width,height}, first) {
     const key = 'chart-' + samples + 'x-' + width + 'x' + height;
     const m = JSON.parse(read(key + '.json').toString('utf8'));
     if (m.version !== 1 || m.scene !== 'emissive-chart' || m.width !== width || m.height !== height ||
         m.samples !== samples || m.bloom !== false || m.origin !== 'top-left' || m.packed !== true ||
         typeof m.standardSampleLocations !== 'boolean' || !Number.isSafeInteger(m.frame) || m.frame < 1 ||
-        !['vendorId','deviceId','driverVersion'].every(k => Number.isInteger(m.gpu?.[k]) && m.gpu[k] >= 0 && m.gpu[k] <= 0xffffffff) ||
-        !isDeepStrictEqual(m.toneMapping, standardCurve) || !isDeepStrictEqual(m.inputs, chartInputs) ||
+        !isDeepStrictEqual(m.inputs, chartInputs) ||
         !m.planes || Object.keys(m.planes).length !== 3) {
         throw Error('Incompatible chart metadata for ' + key);
     }
+    checkCaptureSource(m,key,first);
     const bytes = Buffer.concat(nativePlaneNames.map(name => {
         const file = key + '.' + name + '.raw', info = m.planes[name];
         if (info?.file !== file || ![37,44].includes(info.vkFormat) || info.bytes !== width * height * 4) {
@@ -83,14 +95,14 @@ function readChart(read, samples, width, height) {
 export function loadCharts(read) {
     const charts = [];
     for (const samples of [1, 4]) {
-        const full = readChart(read, samples, 1280, 720);
-        const edge = readChart(read, samples, 962, 540);
+        const full = readChart(read, samples, centerExtent, charts[0]?.entry);
+        const edge = readChart(read, samples, edgeExtent, full.entry);
         if (edge.entry.frame <= full.entry.frame) throw Error('Unexpected chart frame order');
         charts.push(full, edge);
     }
     const first = charts[0].entry;
     for (const {entry} of charts) {
-        if (!isDeepStrictEqual(entry.gpu, first.gpu) || entry.standardSampleLocations !== first.standardSampleLocations ||
+        if (entry.standardSampleLocations !== first.standardSampleLocations ||
             nativePlaneNames.some(k => entry.planes[k].vkFormat !== first.planes[k].vkFormat)) {
             throw Error('Inconsistent chart set at ' + entry.key);
         }

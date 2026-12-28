@@ -15,7 +15,7 @@ function setupResolveView() {
     let frames, boundaries, edge, loading, standard, graphBounds;
     let point, center, locked = false, zoom = 32, count = null, channelIndex = 1, phase = 'after';
     const sampleCount = x => leftSamples(edge.line,x,standard);
-    const read = (source,x,y) => edgePixel(frames[source],x,y);
+    const read = (source,x,y) => chartPixel(frames[source],x,y);
     const keys = Object.keys(names);
 
     function place(x,y,lock,recenter = false) {
@@ -23,7 +23,7 @@ function setupResolveView() {
         // Keep both source patches in view without crossing another boundary.
         x = clamp(x,origin-64,origin+64);
         y = clamp(y,0,frames.msaa.m.height-1);
-        const row = Math.floor(4*y/frames.msaa.m.height);
+        const row = chartRow(y,frames.msaa.m.height);
         if (edge.row !== row) edge = boundaries.find(b => b.row === row && b.col === edge.col);
         $('edgeChoice').value = boundaries.indexOf(edge);
         point = {x,y};
@@ -320,7 +320,7 @@ function setupResolveView() {
 
     async function fetchEdges() {
         const load = async samples => {
-            const index = chartManifest.findIndex(m => m.width === 962 && m.height === 540 && m.samples === samples);
+            const index = chartIndex(chartManifest,edgeExtent,samples);
             const {m,planes:{before,after}} = await decodeChart(index);
             return {m,planes:{before,after}};
         };
@@ -331,7 +331,8 @@ function setupResolveView() {
             const text = 'L'+(b.row+1)+' · '+caption(b.left)+' → '+caption(b.right)+' · x '+numeric(b.line);
             $('edgeChoice').add(new Option(text+(Number.isInteger(b.line) ? ' · témoin' : ''),i));
         }
-        $('edgeProvenance').textContent = 'Vulkan · 962 × 540 · Images '+single.m.frame+' (1×) et '+msaa.m.frame+' (4×)';
+        $('edgeProvenance').textContent = 'Vulkan · '+msaa.m.width+' × '+msaa.m.height+
+            ' · Images '+single.m.frame+' (1×) et '+msaa.m.frame+' (4×)';
         frames = {single,msaa};
         $('edgeStatus').hidden = true;
         $('edgeContent').hidden = false;

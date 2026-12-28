@@ -2,7 +2,73 @@
 
 [The CPU model](PbrColorReference.hpp) predicts one RGB channel of a fully covered pixel with bloom off. It starts at the output of lighting. It does not evaluate a BRDF or run a GPU shader.
 
-## Reproducing the checks
+The [emissive chart](Vulkan/EmissiveChart.cpp) feeds known linear colors through Forward. [Materials](../../samples/materials) exercises real lighting, textured geometry, bloom and background composition. Together they help locate a difference in storage, resolve or presentation.
+
+| Source in the inspector | Before tone mapping | After tone mapping |
+|---|---|---|
+| CPU Legacy | Predicted UNORM8 storage, including clipping and rounding | Predicted SDR codes at 0 EV |
+| Vulkan | Resolved scene read back from the GPU | Swapchain RGB codes after composition, before ImGui |
+| Ideal HDR | Original linear RGB in double precision | CPU prediction with the same curve and no intermediate UNORM8 conversion |
+
+For the chart, the path is emission → UNORM8 storage per sample → resolve when MSAA is active → tone mapping and gamma → SDR output. Values above one are lost at storage. For example, 1 and 4 both produce code 224 on the Legacy path, while the ideal model predicts 224 and 255. The FP16 readback test exercises a separate attachment. The chart still uses UNORM8.
+
+## Run the validation campaign
+
+Use [run-validation.mjs](MaterialsInspector/run-validation.mjs) from the repository root. The scripts use built-in Node.js modules only (tested with Node 24). Building or running the engine does not require Node. Opening the generated HTML needs only a browser with `DecompressionStream`.
+
+| Mode | Input | What runs |
+|---|---|---|
+| `--cpu-only` (default) | Configured Ninja build | Graphics unit tests, C++ exposure reference, JavaScript comparison and synthetic resolve checks |
+| `--full` | Configured Ninja build and desktop Vulkan session | CPU checks, System and Math tests, eight Vulkan checks, fresh exports and offline verification |
+| `--offline` | Directory containing a previous export set | Rebuild and verify the report directly from the saved bytes, with no compiler, window or GPU |
+
+### Prepare a Windows x64 build
+
+Follow the [Windows build guide](../../README.md#build-on-windows-x64) through step 4. Keep the same x64 developer command prompt, Release configuration and console encoding. The compiled checks also require Google Test and Google Mock headers and matching x64 libraries. If CMake cannot find them, supply `GTEST_ROOT` and `GMOCK_ROOT` or set the `GTEST_INCLUDE_DIR`, `GTEST_LIBRARY`, `GTEST_MAIN_LIBRARY` and corresponding `GMOCK_...` cache entries. The scripts do not install dependencies.
+
+```bat
+cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_SAMPLES=ON -DBUILD_GPU_TESTS=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+node test\Graphics\MaterialsInspector\run-validation.mjs build --cpu-only
+```
+
+For CPU work alone, `BUILD_GPU_TESTS` can stay off. Disabling `BUILD_SAMPLES` also omits the Materials-specific unit tests. The runner builds the required targets incrementally. The standalone `lug-pbr-reference` executable is excluded from the default build.
+
+### Capture a new set or replay an existing one
+
+For `--full`, make `VK_LAYER_KHRONOS_validation` discoverable. If it was unpacked manually, set `VK_LAYER_PATH` to the directory containing `VkLayer_khronos_validation.json` in this prompt. The runner enables synchronization validation for its child processes and checks the activation message in each GPU log. Test windows close automatically.
+
+```bat
+node test\Graphics\MaterialsInspector\run-validation.mjs build --full
+```
+
+Each invocation prints a fresh output directory. Compiled runs default to `<build>\pbr-validation`, offline runs to `build\pbr-validation` under the current directory. Use `--output "D:\Lug reports"` to choose a different parent. A full run contains `materials\`, `charts\`, `exposure.csv`, per-step logs, `validation.json` and `Materials.html`. Keep generated artifacts outside version control.
+
+To replay the same pixels, replace `full-XXXXXX` with the directory printed by the full run. The two input directories must be siblings. Manual exports may use `captures\` in place of `materials\`. Providing both names is ambiguous. For the 18 Materials views alone, use the [standalone generator](#offline-materials-inspector).
+
+```bat
+node test\Graphics\MaterialsInspector\run-validation.mjs build\pbr-validation\full-XXXXXX --offline
+```
+
+Open `Materials.html` from a successful run. Start with the [three synchronized charts](#optional-vulkan-chart-exports), inspect [losses and histograms](#quantitative-chart-analysis) or append `#msaa` for the [resolve comparison](#msaa-boundaries-and-resolve). Offline replay verifies the saved data. It cannot confirm the validation settings used during the original capture.
+
+### Interpret a run
+
+`validation.json` records the selected mode, input, output and step results. A full run executes the readback and disabled-capture checks through CTest. It runs the other six Vulkan tests directly with `--export` so the checked frames are the ones embedded in the report.
+
+| Exit code | Meaning | What to inspect |
+|---|---|---|
+| 0 | All required checks passed for the selected mode | Unit test counts, GPU synchronization flags and verification logs |
+| 1 | Configuration, process or verification failure | First failing log or the error in `validation.json`. For an unconfirmed layer check `VK_LAYER_PATH` and the activation banner |
+| 77 | Required GPU check skipped, campaign incomplete | Surface transfer-source support and the skipped check's log |
+
+- **CPU** — Compare 42,713 reference rows across 121 exposures. Require identical final byte codes and scaled intermediate error at most 1e−12.
+- **GPU** — Require confirmed synchronization validation in all eight runs. Validation errors, `VUID-` and `SYNC-HAZARD` fail the campaign. Warnings remain in the logs for review.
+- **Replay** — Verify 18 Materials captures and four charts from the same GPU and driver using the fixed 0 EV curve. A difference greater than one code in any RGB channel fails even if it agrees with the exported error count. Check `verify.log` and `verify-charts.log` for pixel counts and errors.
+- **MSAA** — Compare stored bytes with neighboring colors first. Check the tone curve separately from the measured resolve. Either nearest code is accepted at a half step. Tie counts are observations for the current device. Unknown sample positions disable the 50/50 prediction.
+
+The following sections describe the individual checks and manual commands for isolating failures.
+
+## Run the CPU checks separately
 
 With `BUILD_TESTS=ON` and `BUILD_SAMPLES=ON`, run the following from a configured build directory with the engine DLLs on the search path.
 
@@ -94,7 +160,7 @@ The four runs produce 18 JSON manifests covering eight home views and five orbit
 
 ## Offline Materials inspector
 
-After the four exports above, return to the repository root. Use Node.js 22 or newer to build and verify the report. The scripts use built-in modules only. The engine build and the generated report do not require Node.js.
+After the four exports above, return to the repository root. Use the same Node.js environment as the [validation campaign](#run-the-validation-campaign).
 
 ```bat
 node test\Graphics\MaterialsInspector\build.mjs build\samples\materials\captures build\Materials.html
@@ -125,7 +191,7 @@ node test\Graphics\MaterialsInspector\verify.mjs build\samples\materials\capture
 
 Each `chart-{1x,4x}-{1280x720,962x540}.json` records the frame number, source RGB values in row-major order, sample count, standard sample location flag, GPU and driver IDs, fixed 0 EV curve, extent and native plane descriptions. The three tightly packed files contain the scene, background and final color in that order. All retain alpha and start at the top left. Version 1 accepts UNORM8 RGBA or BGRA (Vulkan formats 37 and 44).
 
-The optional `--charts` argument requires all four captures from one device and driver. The importer checks lengths and CRC32, verifies the scene colors against the chart including fractional boundaries, checks coverage and recomputes the tone curve at every pixel with a one-code tolerance. The HTML embeds a separate `chart-manifest` and four gzip streams for lazy decoding. The original 18 Materials entries retain their indices. Run both verifiers to check all 102 planes.
+The optional `--charts` argument requires all four captures from the same device and driver as the Materials exports. The importer checks lengths and CRC32, verifies the scene colors against the chart including fractional boundaries, checks coverage and recomputes the tone curve at every pixel with a one-code tolerance. The HTML embeds a separate `chart-manifest` and four gzip streams for lazy decoding. The original 18 Materials entries retain their indices. Run both verifiers to check all 102 planes.
 
 With `--charts`, the report opens on **Mire HDR → Vue d’ensemble**. Compare CPU Legacy (UNORM8), measured Vulkan and ideal CPU HDR at 0 EV. Each GPU swatch reads the center of a 1280 × 720 patch, either single-sampled or MSAA 4×. The 962 × 540 captures are verified separately and excluded from the center comparison. **Avant** reports linear storage and previews all three sources with the same scale, (value / 8)^(1 / 2.2). **Après** displays SDR codes directly. The ideal column models double precision, not a measured FP16 attachment.
 

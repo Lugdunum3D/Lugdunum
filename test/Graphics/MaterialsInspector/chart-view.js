@@ -20,7 +20,7 @@ function setupChartView() {
         const index = hover ?? patchIndex, p = data[index];
         const unit = plane === 'after' ? 'RVB · SDR' : 'RVB · linéaire';
         $('holdPatch').setAttribute('aria-label', pinned ? 'Libérer la plage' : 'Figer la plage');
-        $('probeIndex').textContent = 'Plage ' + (index+1) + ' / 16';
+        $('probeIndex').textContent = 'Plage ' + (index+1) + ' / ' + data.length;
         $('probeInput').textContent = values(p.input);
         $('probePixel').textContent = 'Pixel (' + p.x + ', ' + p.y + ')';
         $('holdPatch').querySelector('span').textContent = pinned ? 'Figée' : 'Suivi';
@@ -141,7 +141,7 @@ function setupChartView() {
 
     async function loadChart() {
         const ticket = ++request;
-        const index = chartManifest.findIndex(m => m.width === 1280 && m.height === 720 && m.samples === aa);
+        const index = chartIndex(chartManifest,centerExtent,aa);
         data = null;
         $('chartContent').hidden = true;
         $('chartStatus').hidden = false;
@@ -150,7 +150,10 @@ function setupChartView() {
         press('msaa4',aa === 4);
         paint();
         try {
-            if (!cache.has(index)) cache.set(index, decodeChart(index).then(chartComparison));
+            if (!cache.has(index)) {
+                cache.set(index, decodeChart(index).then(frame =>
+                    chartComparison(frame, chartAt(exposureModel(0,frame.m.toneMapping)))));
+            }
             const result = await cache.get(index);
             if (ticket !== request) return;
             const m = chartManifest[index];
@@ -224,7 +227,8 @@ function setupChartView() {
         else if (e.target.matches('input,select')) return;
         else if (arrows[e.key]) {
             const [dx,dy] = arrows[e.key];
-            const next = clamp(Math.floor(i/4)+dy,0,3)*4 + clamp(i%4+dx,0,3);
+            const next = clamp(Math.floor(i/chartSide)+dy,0,chartSide-1)*chartSide +
+                clamp(i%chartSide+dx,0,chartSide-1);
             select(next,true);
             if (e.target.hasAttribute('data-patch')) e.target.parentElement.children[next].focus();
         } else {

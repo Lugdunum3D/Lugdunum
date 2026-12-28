@@ -1,5 +1,12 @@
 set(SRC_ROOT ${PROJECT_SOURCE_DIR}/Graphics)
 
+# Standalone numerical oracle for the optional Materials validation campaign.
+add_executable(lug-pbr-reference EXCLUDE_FROM_ALL MaterialsInspector/reference.cpp)
+lug_add_compile_options(lug-pbr-reference)
+if(MSVC)
+    target_compile_options(lug-pbr-reference PRIVATE /fp:precise)
+endif()
+
 set(SRC
     ${SRC_ROOT}/BoundsProjection.cpp
     ${SRC_ROOT}/FrustumCulling.cpp

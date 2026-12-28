@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import {channelAt, exposureModel} from './exposure.mjs';
-import {chartBoundaries, edgePixel, leftSamples, resolveModels, standard4x} from './resolve.mjs';
+import {chartBoundaries, chartPixel} from './chart-layout.mjs';
+import {leftSamples, resolveModels, standard4x} from './resolve.mjs';
 
 const model = exposureModel(0);
 const encode = v => channelAt(v,model).sdr;
 const greenBlue = {left:[0,1,0], right:[0,0,1]};
 const bright = {left:[8,8,8], right:[0,0,0]};
 
-function checkModels() {
+export function checkResolveModels() {
     assert.deepEqual(standard4x.map(p => p.map(v => v*8)),[[3,1],[7,3],[1,5],[5,7]]);
     for (let n=0; n<=4; n++) {
         assert.equal(leftSamples(10+n/4,10,true),n);
@@ -36,7 +37,6 @@ function checkModels() {
     assert.equal(resolveModels(greenBlue,null,encode),null);
     for (const n of [-1,0.5,5,NaN]) assert.throws(() => resolveModels(greenBlue,n,encode),RangeError);
 }
-checkModels();
 
 // Check each fractional pixel against its two measured neighbors. The
 // fixture's UNORM8 policy allows either tie direction. Independently test
@@ -50,7 +50,7 @@ export function verifyResolve(frame) {
     let alternateTies = 0, toneExact = 0;
     const delta = (a,b) => Math.max(...a.map((v,i) => Math.abs(v-b[i])));
     function uniform(x,y,input) {
-        const pixel = edgePixel(frame,x,y);
+        const pixel = chartPixel(frame,x,y);
         const expected = input.map(v => 255*Math.min(v,1));
         assert.ok(delta(pixel.before,expected) <= 0.5);
         assert.ok(delta(pixel.after,pixel.before.map(v => encode(v/255))) <= 1);
@@ -64,7 +64,7 @@ export function verifyResolve(frame) {
             const right = uniform(aligned ? x : x+1,y,edge.right);
             if (aligned) { controls+=2; continue; }
             adjacent+=2;
-            const p = edgePixel(frame,x,y);
+            const p = chartPixel(frame,x,y);
             const label = m.key+' at '+x+','+y;
             if (m.samples === 1) {
                 assert.ok(!delta(p.before,left) || !delta(p.before,right),label);
@@ -98,7 +98,7 @@ export function verifyResolve(frame) {
         }
     }
     assert.deepEqual([fractional,adjacent,controls],[1080,2160,1080]);
-    assert.throws(() => edgePixel(frame,-1,0),RangeError);
-    assert.throws(() => edgePixel(frame,0,m.height),RangeError);
+    assert.throws(() => chartPixel(frame,-1,0),RangeError);
+    assert.throws(() => chartPixel(frame,0,m.height),RangeError);
     return {fractional,adjacent,controls,toneExact,compared,exact,alternateTies,maxSDR};
 }

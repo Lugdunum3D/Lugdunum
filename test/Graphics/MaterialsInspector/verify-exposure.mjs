@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {channelAt, chartAt, chartInputs, exposureModel, simulate} from './exposure.mjs';
+import {checkResolveModels} from './verify-resolve.mjs';
+
+checkResolveModels();
 
 const rows = readFileSync(process.argv[2],'utf8').trim().split(/\r?\n/).slice(1);
 assert.equal(rows.length,121*(256+2*48+1));

@@ -145,6 +145,7 @@ for (const [index,m] of list.entries()) {
     assert.equal(h.mae,total/(3*n));
     assert.equal(identical,m.stats.exact);
     assert.equal(high,m.stats.overOne);
+    assert.equal(high,0,key + ' exceeds the one-code RGB tolerance');
     assert.equal(total,m.stats.sumAbsoluteError);
     pixels += n; exact += identical; over += high; partial += data.stats.partial; sum += total;
 }

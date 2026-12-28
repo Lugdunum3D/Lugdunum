@@ -3,6 +3,7 @@ import {readFileSync, writeFileSync, realpathSync} from 'node:fs';
 import {join, resolve, extname} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {inspect, planeNames, planeSizes, unpack} from './pixels.mjs';
+import {checkCaptureSource, loadCharts} from './chart-import.mjs';
 
 const [, , source, output, option, charts] = process.argv;
 if (!source || !output || extname(output).toLowerCase() !== '.html' ||
@@ -28,7 +29,6 @@ function jsonBlock(id, data) {
 // The chart has three native planes and its own manifest. Materials keeps its 18 indices.
 const chartManifest = [];
 if (charts) {
-    const {loadCharts} = await import('./chart-import.mjs');
     const root = realpathSync(charts);
     for (const {entry, bytes, stats} of loadCharts(file => readFileSync(join(root, file)))) {
         embed('chart-data-' + chartManifest.length, bytes);
@@ -42,10 +42,11 @@ function add(scene, samples, bloom, pose, angle) {
     const m = JSON.parse(readFileSync(join(directory, key + '.json'), 'utf8'));
     if (m.version !== 1 || m.origin !== 'top-left' || m.packed !== true ||
         m.scene !== scene || m.samples !== samples || m.bloom !== bloom ||
-        m.pose !== pose || m.azimuthDegrees !== angle || !Number.isSafeInteger(m.frame) ||
+        m.pose !== pose || m.azimuthDegrees !== angle || !Number.isSafeInteger(m.frame) || m.frame < 1 ||
         ![m.width, m.height].every(x => Number.isInteger(x) && x > 0 && x <= 16384)) {
         throw Error('Incompatible Materials capture ' + key);
     }
+    checkCaptureSource(m,key,chartManifest[0] ?? manifest[0]);
     const sizes = planeSizes(m);
     const bytes = Buffer.concat(planeNames.map((name, i) => {
         const file = key + '.' + suffixes[i];
@@ -78,7 +79,7 @@ const html = template('inspector.html')
     .replace('/* PIXELS */', () => template('pixels.mjs'))
     .replace('/* HISTOGRAMS */', () => template('histograms.mjs'))
     .replace('/* EXPOSURE STYLES */', () => ['exposure.css','chart-view.css','chart-analysis.css','resolve.css'].map(template).join('\n'))
-    .replace('/* EXPOSURE MODEL */', () => ['exposure.mjs','chart-analysis.mjs','resolve.mjs'].map(template).join('\n'))
+    .replace('/* EXPOSURE MODEL */', () => ['exposure.mjs','chart-layout.mjs','chart-analysis.mjs','resolve.mjs'].map(template).join('\n'))
     .replace('/* UI */', () => template('inspector.js'))
     .replace('/* PLOTS */', () => template('plots.js'))
     .replace('/* EXPOSURE UI */', () => ['lab.js','chart-view.js','chart-analysis.js','resolve-view.js'].map(template).join('\n') +

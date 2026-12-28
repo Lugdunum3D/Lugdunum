@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {crc32, gunzipSync} from 'node:zlib';
-import {loadCharts} from './chart-import.mjs';
+import {checkCaptureSource, loadCharts} from './chart-import.mjs';
 import {decodePayload} from './pixels.mjs';
-import {chartComparison, chartPreview, chartResponse, channelAt, exposureModel} from './exposure.mjs';
+import {chartAt, chartPreview, chartResponse, channelAt, exposureModel} from './exposure.mjs';
+import {centerExtent, chartComparison, chartIndex, edgeExtent} from './chart-layout.mjs';
 import {chartAnalysis} from './chart-analysis.mjs';
-import {verifyResolve} from './verify-resolve.mjs';
+import {checkResolveModels, verifyResolve} from './verify-resolve.mjs';
 
 function checkAnalysis(patches) {
     for (const plane of ['before','after']) {
@@ -67,6 +68,7 @@ function checkAnalysis(patches) {
     assert.ok(!chartAnalysis(copy,0,'before').losses.mismatch.includes(0));
 }
 
+checkResolveModels();
 const response = chartResponse();
 assert.equal(response.length,2049);
 for (const [i,point] of response.entries()) {
@@ -94,10 +96,22 @@ function block(id) {
     return html.slice(start, html.indexOf('</script>', start));
 }
 
-assert.equal(JSON.parse(block('manifest')).length, 18);
+const materials = JSON.parse(block('manifest'));
+assert.equal(materials.length, 18);
 const entries = JSON.parse(block('chart-manifest'));
+for (const m of materials) assert.deepEqual(m.gpu,entries[0].gpu);
+const first = materials[0];
+const other = {...first.gpu,driverVersion:(first.gpu.driverVersion ^ 1) >>> 0};
+assert.throws(() => checkCaptureSource({...first,gpu:other},first.key,entries[0]), /Inconsistent GPU/);
+assert.throws(() => checkCaptureSource({...first,gpu:null},first.key), /metadata/);
+assert.throws(() => checkCaptureSource({...first,toneMapping:null},first.key), /metadata/);
 const keys = ['chart-1x-1280x720','chart-1x-962x540','chart-4x-1280x720','chart-4x-962x540'];
 assert.deepEqual(entries.map(m => m.key), keys);
+assert.equal(chartIndex(entries,centerExtent,1),0);
+assert.equal(chartIndex(entries,edgeExtent,1),1);
+assert.equal(chartIndex(entries,centerExtent,4),2);
+assert.equal(chartIndex(entries,edgeExtent,4),3);
+assert.equal(chartIndex(entries,edgeExtent,2),-1);
 const charts = loadCharts(read);
 let pixels = 0;
 for (const [index, m] of entries.entries()) {
@@ -130,7 +144,8 @@ for (const [index, m] of entries.entries()) {
         }
     }
     if (m.width === 1280) {
-        const patches = chartComparison({m, planes});
+        const predictions = chartAt(exposureModel(0, m.toneMapping));
+        const patches = chartComparison({m, planes}, predictions);
         assert.equal(patches.length, 16);
         checkAnalysis(patches);
         console.log(key, 'verified three histograms over both stages, four channels, loss diagnostics and GPU gaps.');
@@ -159,7 +174,7 @@ for (const [index, m] of entries.entries()) {
         const center = 3 * (90 * m.width + 160);
         const after = planes.after.slice();
         after[center] = 17;
-        const changed = chartComparison({m, planes:{...planes, after}});
+        const changed = chartComparison({m, planes:{...planes, after}}, predictions);
         assert.deepEqual(changed[0].vulkan.after, [17,0,0]);
         assert.deepEqual(changed[0].legacy.after, [0,0,0]);
         assert.deepEqual(changed.slice(1), patches.slice(1));
@@ -192,7 +207,7 @@ reject(m => m.planes.before.file = '../wrong.raw', /plane description/);
 reject(m => m.planes.after.vkFormat = 97, /plane description/);
 reject(m => m.planes.background.vkFormat = m.planes.after.vkFormat === 44 ? 37 : 44, /Destination format/);
 reject(m => m.planes.background.bytes--, /plane description/);
-reject(m => m.gpu.deviceId++, /Inconsistent chart set/);
+reject(m => m.gpu.deviceId = (m.gpu.deviceId ^ 1) >>> 0, /Inconsistent GPU/);
 reject(m => m.frame = 1, /frame order/, keys[1]);
 reject((m, files) => files.set(m.planes.after.file, Buffer.alloc(0)), /Damaged plane/);
 function corrupt(name, byte, expected, update = true, key = keys[0]) {
