@@ -264,11 +264,9 @@ void Application::changeOrientation(const materials::Rig& previous) {
     if (!_camera) return; // Startup, before the first subject is framed.
 
     auto& camera = *_camera->getCamera();
-    const bool home = camera.getViewMatrix() == _homeView;
-    if (home || _autoOrbit) {
-        // Rebuild canonical views to avoid drift over repeated switches.
+    if (camera.getViewMatrix() == _framedView || _autoOrbit) {
+        // Rebuild the current framing to avoid drift over repeated switches.
         frameSubject();
-        if (home) _homeView = camera.getViewMatrix();
     } else {
         // Free movement may no longer be looking at the center of the grid.
         using Space = lug::Graphics::Node::TransformSpace;
@@ -323,11 +321,15 @@ void Application::setIronMaps(unsigned maps) {
     }
 }
 
+float Application::viewportAspect() const {
+    const auto& viewport = getWindow()->getRenderViews().front()->getViewport();
+    return viewport.extent.width > 0 && viewport.extent.height > 0 ? viewport.getRatio() : _viewportAspect;
+}
+
 void Application::frameSubject() {
     using Space = lug::Graphics::Node::TransformSpace;
-    const auto& viewport = getWindow()->getRenderViews().front()->getViewport();
-    const float aspect = viewport.extent.width > 0 && viewport.extent.height > 0 ? viewport.getRatio() : 1.f;
-    const auto position = rig().world(scene::eye(_subject != Subject::Grid, _orbit, aspect));
+    _viewportAspect = viewportAspect();
+    const auto position = rig().world(scene::eye(_subject != Subject::Grid, _orbit, _viewportAspect));
     // In a narrow portrait window the camera can move beyond the usual far plane.
     const float farPlane = std::max(100.f, position.length() + 25.f);
     auto& camera = *_camera->getCamera();
@@ -336,13 +338,13 @@ void Application::frameSubject() {
     }
     _camera->setPosition(position, Space::Parent);
     camera.lookAt({0.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, Space::World);
+    _framedView = camera.getViewMatrix();
 }
 
-void Application::resetCamera() {
-    _autoOrbit = false;
-    _orbit = {};
+void Application::setOrbit(const materials::Orbit& orbit, bool automatic) {
+    _autoOrbit = automatic;
+    _orbit = orbit;
     frameSubject();
-    _homeView = _camera->getCamera()->getViewMatrix();
 }
 
 void Application::onEvent(const lug::Window::Event& event) {
@@ -352,6 +354,16 @@ void Application::onEvent(const lug::Window::Event& event) {
 }
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
+    // The viewport reflects the new extent only after beginFrame succeeds.
+    const float aspect = viewportAspect();
+    if (aspect != _viewportAspect) {
+        _viewportAspect = aspect;
+        // Free navigation owns its pose. A running orbit frames itself below.
+        if (!_autoOrbit && _camera->getCamera()->getViewMatrix() == _framedView) {
+            frameSubject();
+        }
+    }
+
     if (_benchmark) {
         if (!_benchmark->tick(getGraphics().getRenderer()->getRenderStats(), elapsedTime.getMilliseconds<double>())) {
             close();
@@ -501,7 +513,7 @@ void Application::drawOverlay() {
         _overlay.draw(*getWindow()->getRenderViews().front());
     }
     ImGui::End();
-    if (_subject == Subject::Grid && _camera->getCamera()->getViewMatrix() == _homeView) {
+    if (_subject == Subject::Grid && _camera->getCamera()->getViewMatrix() == _framedView) {
         drawScales();
     }
 }

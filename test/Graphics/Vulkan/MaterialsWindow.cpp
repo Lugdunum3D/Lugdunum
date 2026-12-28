@@ -25,6 +25,7 @@ using Clock = std::chrono::steady_clock;
 using AA = lug::Graphics::Renderer::Antialiasing;
 constexpr char title[] = "Materials - window lifecycle";
 constexpr unsigned cycles = 20;
+const lug::System::Time dt{16667};
 
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -60,7 +61,6 @@ struct Trial {
 
     void draw(unsigned selection = 0) {
         poll();
-        const lug::System::Time dt{16667};
         check(renderer.beginFrame(dt) == FrameStatus::Ready, "beginFrame");
         if (selection) {
             const auto subject = selection % 2 ? subjects[1 + (selection / 2) % 5] : Subject::Grid;
@@ -110,6 +110,43 @@ struct Trial {
         const auto aspect = window.getRenderViews().front()->getViewport().getRatio();
         const auto home = scene::eye(app.subject() != Subject::Grid, Orbit{}, aspect);
         check(std::abs(distance() - home.z()) < 1.e-4f, "home pose");
+    }
+
+    void verifyCameraResize() {
+        app.setSubject(Subject::Iron);
+        check(app.setLighting(LightingSettings{rigs[2]}), "rotated environment");
+        const auto camera = window.getRenderViews().front()->getCamera();
+        const auto resizeAndDraw = [&](bool portrait) {
+            const unsigned width = portrait ? 540 : scene::width;
+            const unsigned height = portrait ? 900 : scene::height;
+            captureTest::resizeWindow(title, width, height);
+            draw();
+            verifySize(width, height);
+        };
+
+        Orbit orbit{37.f, -18.f, 4.5f, 30.f};
+        for (bool automatic : {false, true}) {
+            app.setOrbit(orbit, automatic);
+            for (bool portrait : {true, false}) {
+                resizeAndDraw(portrait);
+                if (automatic) orbit.advance(dt.getSeconds<float>());
+                const auto eye = app.rig().local(camera->getParent()->getAbsolutePosition());
+                const auto expected = orbit.position(1.f) * (portrait ? 900.f / 540.f : 1.f);
+                check(lug::Math::Vec3f{eye - expected}.length() < 1.e-4f, "orbit after resize");
+                const auto center = camera->getViewMatrix() * lug::Math::Vec4f{0.f, 0.f, 0.f, 1.f};
+                check(std::abs(center.x()) < 1.e-4f && std::abs(center.y()) < 1.e-4f, "orbit target");
+            }
+        }
+
+        app.setOrbit(orbit, false);
+        camera->getParent()->translate({0.3f, -0.2f, 0.f});
+        camera->lookAt({0.1f, 0.2f, 0.f}, {0.f, 1.f, 0.f}, lug::Graphics::Node::TransformSpace::World);
+        const auto freeView = camera->getViewMatrix();
+        for (bool portrait : {true, false}) {
+            resizeAndDraw(portrait);
+            check(camera->getViewMatrix() == freeView, "free camera moved on resize");
+        }
+        std::cout << "PASS fixed orbit, automatic orbit and free camera across portrait and landscape\n";
     }
 
     void resize() {
@@ -177,6 +214,7 @@ struct Trial {
         check(n == 100, "resize count");
         // Report all sizes before failing so the CSV includes the reverse transition.
         check(!clipped && !offHome && !lateOffHome && !missingDraws, "framing after resize");
+        verifyCameraResize();
     }
 
     // GPU queries arrive several frames late. Reject samples from the previous

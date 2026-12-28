@@ -24,6 +24,7 @@ public:
     const materials::LightingSettings& lightingSettings() const { return _lighting; }
     bool setLighting(const materials::LightingSettings& settings);
     void setIronMaps(unsigned maps);
+    void setOrbit(const materials::Orbit& orbit, bool automatic);
 
     void onEvent(const lug::Window::Event& event) override;
     void onFrame(const lug::System::Time& elapsedTime) override;
@@ -45,7 +46,8 @@ private:
     void changeOrientation(const materials::Rig& previous);
     bool createCamera();
     bool createCalibration();
-    void resetCamera();
+    void resetCamera() { setOrbit({}, false); }
+    float viewportAspect() const;
     void frameSubject();
     void drawSphereControls();
     void drawLightingControls();
@@ -74,7 +76,8 @@ private:
     materials::Orbit _orbit;
 
     lug::Graphics::Scene::Node* _camera{nullptr};
-    lug::Math::Mat4x4f _homeView;
+    lug::Math::Mat4x4f _framedView;
+    float _viewportAspect{1.f};
     lug::Core::FreeMovement _cameraMover;
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleGui;
