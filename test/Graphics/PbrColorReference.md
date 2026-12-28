@@ -71,6 +71,22 @@ The four runs produce 18 JSON manifests covering eight home views and five orbit
 - `reference.rgb8` is the CPU prediction in RGB channel order. `error.r8` stores the largest absolute channel difference per pixel without amplification.
 - `stats.exact` counts pixels with identical RGB. `overOne` and `partialOverOne` count pixels above tolerance in the entire frame and on silhouettes respectively. `sumAbsoluteError` sums absolute errors over all three channels.
 
+## Offline Materials inspector
+
+After the four exports above, return to the repository root. Use Node.js 22 or newer to build and verify the report. The scripts use built-in modules only. The engine build and the generated report do not require Node.js.
+
+```bat
+node test\Graphics\MaterialsInspector\build.mjs build\samples\materials\captures build\Materials.html
+node test\Graphics\MaterialsInspector\verify.mjs build\samples\materials\captures build\Materials.html
+```
+
+Open `build/Materials.html` in a browser supporting gzip decompression through `DecompressionStream`. The offline page embeds the 18 captures losslessly. It decodes one selected frame at a time. Regenerate the report when the exports change. The generator requires the complete set of eight fixed and ten orbital views. The verifier checks native bytes, channel order, the CPU and GPU previews, the error map and the statistics against the original files.
+
+- Choose a scene, sample count and bloom setting. Playback steps through five recorded camera angles in each direction on the textured sphere with bloom off. Enabling bloom returns to the fixed view.
+- Select either side independently. Drag the divider, use the wheel to zoom and drag the image to pan. A and B isolate each side, C centers the split, D toggles the error classes and R restores the framing.
+- Click to pin a pixel, use the arrow keys to step and press Escape to resume tracking. The 11 × 11 loupe always samples the stored GPU result. The three jump buttons target a partial MSAA pixel, a maximum error and an input at code 255 when available.
+- Error views always compare the final GPU result to the CPU reference. Gain only affects the absolute error preview. The mean absolute error uses all three channels in UNORM8 units. The saturation overlay marks any input RGB channel at code 255. It cannot measure intensity above that limit.
+
 ## Reading the chart
 
 The [4 × 4 chart](PbrColorReference.hpp) is ordered left to right, starting at the top. Inputs are linear RGB. Read the center of each patch. The first 11 patches span black through 8, followed by red, green, blue and two mixed HDR colors. Keep the overlay, MSAA, sky and bloom off for a single-pixel comparison.
