@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {crc32, gunzipSync} from 'node:zlib';
 import {loadCharts} from './chart-import.mjs';
 import {decodePayload} from './pixels.mjs';
+import {chartComparison, chartPreview} from './exposure.mjs';
 
 const [, , directory, report] = process.argv;
 if (!directory || !report) throw Error('Usage: node verify-charts.mjs <charts> <report.html>');
@@ -45,6 +46,40 @@ for (const [index, m] of entries.entries()) {
                 throw Error('RGB mismatch in ' + key + ' ' + name + ' at pixel ' + p);
             }
         }
+    }
+    if (m.width === 1280) {
+        const patches = chartComparison({m, planes});
+        assert.equal(patches.length, 16);
+        for (const [i, p] of patches.entries()) {
+            const x = 160 + 320 * (i % 4), y = 90 + 180 * Math.floor(i / 4);
+            assert.deepEqual([p.x, p.y, p.input], [x, y, m.inputs[i]]);
+            for (const name of ['before', 'after']) {
+                const start = 4 * (y * m.width + x) + (name === 'before' ? 0 : 8 * count);
+                const raw = Array.from(native.subarray(start, start + 3));
+                if (m.planes[name].vkFormat === 44) raw.reverse();
+                assert.deepEqual(p.vulkan[name], name === 'after' ? raw : raw.map(v => v / 255));
+                for (const source of [p.legacy, p.vulkan, p.ideal]) {
+                    const expected = name === 'after' ? source.after :
+                        source.before.map(v => Math.round(255 * Math.pow(v / 8, 1 / 2.2)));
+                    assert.deepEqual(chartPreview(source, name), expected);
+                }
+            }
+            assert.deepEqual(p.ideal.before, m.inputs[i]);
+            assert.deepEqual(p.legacy.before, m.inputs[i].map(v => Math.round(255 * Math.min(v,1)) / 255));
+        }
+        for (const [i, legacy, ideal] of [[1,0,14],[4,224,224],[7,224,249],[9,224,255],[10,224,255]]) {
+            assert.equal(patches[i].legacy.after[0], legacy);
+            assert.equal(patches[i].ideal.after[0], ideal);
+        }
+        // Distinguish a real readback from a CPU substitution even on a perfect match.
+        const center = 3 * (90 * m.width + 160);
+        const after = planes.after.slice();
+        after[center] = 17;
+        const changed = chartComparison({m, planes:{...planes, after}});
+        assert.deepEqual(changed[0].vulkan.after, [17,0,0]);
+        assert.deepEqual(changed[0].legacy.after, [0,0,0]);
+        assert.deepEqual(changed.slice(1), patches.slice(1));
+        console.log(key, 'verified 16 centers on three sources, both stages and independent GPU readback.');
     }
     console.log(key, 'frame', m.frame, charts[index].stats);
     pixels += count;

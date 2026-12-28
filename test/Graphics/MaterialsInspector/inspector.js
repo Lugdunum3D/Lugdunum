@@ -194,8 +194,8 @@ function setStats() {
 
 function controls() {
     const allowed = scene === 'iron' && !bloom;
-    press('grid', scene === 'grid');
-    press('iron', scene === 'iron');
+    press('grid', !lab && scene === 'grid');
+    press('iron', !lab && scene === 'iron');
     press('one', samples === 1);
     press('four', samples === 4);
     $('bloom').checked = bloom;
@@ -299,7 +299,7 @@ function togglePlay() {
 for (const name of ['grid','iron']) $(name).onclick = () => {
     const returning = lab && scene === name;
     showLab(false);
-    if (returning) return;
+    if (returning && current) return;
     scene = name;
     selectPose(-1);
 };
@@ -424,5 +424,6 @@ function startInspector() {
     setupEV();
     sources(...previousModes);
     setZoom(1);
-    selectFrame();
+    if (chartManifest.length) showLab(true);
+    else selectFrame();
 }

@@ -77,11 +77,11 @@ for (const scene of ['grid', 'iron']) {
 const html = template('inspector.html')
     .replace('/* PIXELS */', () => template('pixels.mjs'))
     .replace('/* HISTOGRAMS */', () => template('histograms.mjs'))
-    .replace('/* EXPOSURE STYLES */', () => template('exposure.css'))
+    .replace('/* EXPOSURE STYLES */', () => template('exposure.css') + '\n' + template('chart-view.css'))
     .replace('/* EXPOSURE MODEL */', () => template('exposure.mjs'))
     .replace('/* UI */', () => template('inspector.js'))
     .replace('/* PLOTS */', () => template('plots.js'))
-    .replace('/* EXPOSURE UI */', () => template('lab.js') + '\nstartInspector();')
+    .replace('/* EXPOSURE UI */', () => template('lab.js') + '\n' + template('chart-view.js') + '\nstartInspector();')
     .replace('<!-- CAPTURES -->', () => jsonBlock('manifest', manifest) +
         (charts ? jsonBlock('chart-manifest', chartManifest) : '') + payloads.join('\n'));
 writeFileSync(resolve(output), html);

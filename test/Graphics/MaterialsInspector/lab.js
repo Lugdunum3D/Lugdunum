@@ -1,5 +1,5 @@
 let lab = false, ev = 0, frameRequest = 0;
-let patchIndex = 9, channel = 0, patches, wipeDrag;
+let patchIndex = 9, channel = 0, patches, wipeDrag, syncChartView;
 const keyPatches = [4,7,9,10];
 const variants = ['legacy','ideal'];
 const evText = () => (ev>0 ? '+' : '') + fmt(ev,1) + ' EV';
@@ -69,14 +69,11 @@ function refreshEV(autoPair) {
 
 function showLab(active) {
     if (active === lab) return;
-    stop();
     lab = active;
+    stop();
     document.body.classList.toggle('lab',lab);
-    $('chartScene').hidden = $('labHint').hidden = !lab;
+    syncChartView();
     press('chart',lab);
-    press('iron',!lab && scene === 'iron');
-    press('grid',!lab && scene === 'grid');
-    refreshEV(!lab && Number($('ev').value)!==0);
 }
 
 function selectPatch(index) {
@@ -179,6 +176,7 @@ function setupEV() {
         $(id).title = value+' EV';
     }
     $('pixelSteps').ontoggle = pixelSteps;
+    syncChartView = setupChartView();
     $('chart').onclick = () => showLab(true);
     $('pairEV').onclick = selectEVPair;
     $('patchSplit').oninput = () => setPatchSplit($('patchSplit').value);

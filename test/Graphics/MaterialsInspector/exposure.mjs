@@ -56,3 +56,30 @@ export function chartAt(model) {
         ideal:input.map(c => channelAt(c,model))
     }));
 }
+
+// Each source exposes linear scene storage and final SDR codes. Sample the
+// imported RGB planes directly, including the GPU's own rounding after gamma.
+export function chartComparison({m, planes}) {
+    const cpu = channels => ({
+        before: channels.map(c => c.stored),
+        after: channels.map(c => c.sdr)
+    });
+    return chartAt(exposureModel(0, m.toneMapping)).map(({input, legacy, ideal}, i) => {
+        const x = Math.floor((i % 4 + 0.5) * m.width / 4);
+        const y = Math.floor((Math.floor(i / 4) + 0.5) * m.height / 4);
+        const offset = 3 * (y * m.width + x);
+        const rgb = plane => Array.from(plane.subarray(offset, offset + 3));
+        return {
+            input, x, y,
+            legacy: cpu(legacy),
+            vulkan: {before: rgb(planes.before).map(v => v / 255), after: rgb(planes.after)},
+            ideal: cpu(ideal)
+        };
+    });
+}
+
+// One fixed preview scale covers every linear input from 0 to 8. Never
+// normalize the individual boards or re-encode measured display bytes.
+export function chartPreview(source, plane) {
+    return plane === 'before' ? source.before.map(v => toByte((v / 8) ** (1 / 2.2))) : source.after;
+}

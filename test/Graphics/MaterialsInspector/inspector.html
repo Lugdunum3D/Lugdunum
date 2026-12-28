@@ -254,6 +254,11 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
       <button id="grid"><svg><use href="#gridIcon"/></svg>Grille 7 × 7</button>
       <button id="iron"><svg><use href="#ironIcon"/></svg>Fer rouillé</button>
     </div>
+    <div id="chartViews" class="group" role="group" aria-label="Vue de la mire" hidden>
+      <button id="overview">Vue d’ensemble</button>
+      <button id="pair">Comparaison A/B</button>
+      <button id="cpu">Simulation CPU</button>
+    </div>
     <span id="labHint" hidden>Deux simulations CPU · Uncharted 2 · blanc 11,2 · gamma 2,2</span>
     <div class="setting">MSAA<div class="group" role="group" aria-label="Échantillonnage">
       <button id="one">1×</button><button id="four">4×</button>
@@ -270,6 +275,59 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
       <small id="availability"></small>
     </div>
   </div>
+  <section id="chartCompare" hidden aria-label="Comparaison des mires émissives">
+    <div class="chartTools">
+      <div class="setting">Tone mapping
+        <div class="group" role="group" aria-label="Étape du tone mapping">
+          <button id="showStored">Avant</button><button id="showSDR">Après</button>
+        </div>
+      </div>
+      <div class="setting" id="chartAA">Vulkan
+        <div class="group" role="group" aria-label="Échantillonnage de la mire">
+          <button id="noAA">Sans MSAA</button><button id="msaa4">MSAA 4×</button>
+        </div>
+      </div>
+      <small id="chartScale"></small>
+    </div>
+    <div id="chartStatus" role="status"></div>
+    <div id="chartContent" hidden>
+      <div id="boards"></div>
+      <div id="pairView" hidden>
+        <div class="chartCard">
+          <div class="pairControl">
+            <strong id="aName"></strong>
+            <input type="range" id="chartSplit" min="0" max="100" value="50" aria-label="Part de la source gauche">
+            <strong id="bName"></strong>
+          </div>
+          <div id="splitGrid" class="swatches"></div>
+        </div>
+        <div class="chartCard" id="pairData">
+          <h2>Comparaison A/B</h2>
+          <label for="chartPair">Sources de gauche et de droite</label>
+          <select id="chartPair">
+            <option value="legacy-vulkan">CPU Legacy / Vulkan</option>
+            <option value="vulkan-ideal" selected>Vulkan / HDR idéal</option>
+            <option value="legacy-ideal">CPU Legacy / HDR idéal</option>
+          </select>
+          <div id="aReading"><small></small><b></b></div>
+          <div id="bReading"><small></small><b></b></div>
+          <div id="diffReading"><small></small><b></b></div>
+          <small>Faites glisser la séparation sur une plage pour comparer les deux sources sur toute la mire.</small>
+        </div>
+      </div>
+      <div id="chartProbe">
+        <button id="holdPatch"><svg><use href="#lockIcon"/></svg><span></span></button>
+        <strong id="probeIndex"></strong>
+        <span>Entrée linéaire <b id="probeInput"></b></span>
+        <span id="probePixel"></span>
+        <div id="quickLevels" role="group" aria-label="Intensité linéaire">Intensité</div>
+      </div>
+      <div class="chartCaption" id="chartNotes">
+        <span id="probeHelp">Survol pour suivre · Clic pour figer · Flèches pour naviguer · Échap pour libérer</span>
+        <span id="chartOrigin"></span>
+      </div>
+    </div>
+  </section>
   <div id="evBar">
     <div class="evReadout">
       <label for="ev">Exposition CPU</label><output id="evValue" for="ev">0,0 EV</output>
@@ -413,7 +471,9 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   <p>Dans Histogrammes, Maj + glisser sélectionne une zone dans l’image. Décochez Fond pour isoler le premier plan. Les contours sont les pixels partiellement couverts par le MSAA. Choisissez les canaux indépendamment ou tracez une plage sur un graphe. Les pixels jaunes correspondent à la plage inclusive. La loupe conserve les valeurs originales.</p>
   <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
   <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Le fond est ajouté après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
-  <p>Sur la mire, le séparateur agit dans chaque plage. La gauche simule le stockage UNORM8 et la droite conserve l’intensité originale sans quantification intermédiaire. Cliquez sur une plage pour en suivre les étapes sur le canal choisi.</p>
+  <p id="comparisonGuide" hidden>La vue d’ensemble synchronise les 16 plages. Vulkan affiche les pixels mesurés au centre des plages à 0 EV. Avant le tone mapping, l’aperçu utilise la même échelle pour les trois sources, (valeur / 8)<sup>1/2,2</sup>. Les chiffres restent linéaires. Après le tone mapping, les couleurs reprennent directement les codes SDR. Le HDR idéal est une référence CPU en double précision.</p>
+  <p id="comparisonKeys" hidden>Un clic fige la plage, un second clic la libère. Les flèches déplacent la sélection. Les touches 1, 2, 4 et 8 sélectionnent l’intensité correspondante. En comparaison A/B, glissez sur une plage ou utilisez le curseur pour déplacer les 16 séparations ensemble.</p>
+  <p>Dans la simulation CPU, le séparateur agit dans chaque plage. La gauche simule le stockage UNORM8 et la droite conserve l’intensité originale sans quantification intermédiaire. Cliquez sur une plage pour en suivre les étapes sur le canal choisi.</p>
   <p id="details"></p>
 </dialog>
 <!-- CAPTURES -->

@@ -1,0 +1,76 @@
+/* The chart tint identifies each source, never a measured swatch. */
+#chartCompare{--blue:#90c2ff;--gap:clamp(10px,1.25vw,20px)}
+[data-source=legacy]{--ink:var(--teal)}
+[data-source=vulkan]{--ink:var(--blue)}
+[data-source=ideal]{--ink:var(--amber)}
+#chartViews{margin-left:auto}
+.chartTools,.boardTitle,.reading,#chartProbe,#quickLevels,.pairControl{display:flex;align-items:center;gap:10px}
+.chartTools,#chartProbe{padding:9px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;gap:10px 24px;flex-wrap:wrap}
+.chartTools{margin-bottom:var(--gap)}
+#chartScale,#quickLevels{margin-left:auto}
+#chartStatus{padding:25px;color:var(--muted)}
+#boards,#pairView{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+#pairView{grid-template-columns:minmax(0,2.15fr) minmax(270px,1fr)}
+#chartCompare .chartCard{display:flex;flex-direction:column;gap:14px;padding:var(--gap)}
+.boardTitle,.reading,.pairControl{justify-content:space-between}
+.boardTitle h2,.pairControl strong,.reading b{color:var(--ink,var(--text));font-weight:600}
+.boardTitle h2:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.reading{flex-wrap:wrap;gap:4px}
+.reading b,#probeInput,#probePixel,#probeIndex,#chartOrigin{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.reading b{font-size:clamp(15px,1.25vw,19px);font-weight:500}
+.swatches{display:grid;grid-template:repeat(4,1fr)/repeat(4,minmax(0,1fr));gap:8px;height:clamp(260px,calc(100vh - 408px),520px)}
+.swatches button{padding:0;border:0;min-height:0;border-radius:3px;position:relative;touch-action:manipulation}
+.swatches button[aria-pressed=true]{outline:2px solid var(--ink,var(--text));outline-offset:2px}
+.swatches button:focus-visible{box-shadow:inset 0 0 0 2px var(--bg),inset 0 0 0 4px var(--text)}
+#chartProbe{margin-top:var(--gap);font-size:13px;color:var(--muted)}
+#holdPatch{min-width:87px}
+#holdPatch[aria-pressed=false] svg{display:none}
+#probeIndex,#probeInput{font-weight:500;font-size:15px;color:var(--text)}
+#probeInput{margin-left:6px}
+#quickLevels{gap:5px}
+#quickLevels button{min-width:35px}
+#chartNotes{margin:12px 2px 0;flex-wrap:wrap}
+#chartOrigin{font-size:12px}
+#chartSplit{flex:1;accent-color:var(--teal);cursor:ew-resize;margin:0}
+.pairControl strong{font-size:13px;min-width:146px}
+#bName{text-align:right}
+#splitGrid{flex:auto}
+#splitGrid button{cursor:ew-resize;touch-action:pan-y;overflow:hidden}
+#splitGrid button::after{content:"";position:absolute;inset:0 0 0 var(--part);background:var(--right)}
+#splitGrid:not(.solo) button::before{content:"";position:absolute;left:var(--part);width:1px;top:0;bottom:0;z-index:1;background:#fff;box-shadow:0 0 3px 1px #0006}
+#pairData label{color:var(--muted);font-size:13px;margin-bottom:-8px}
+#chartPair{padding:6px}
+#pairData .reading{border-top:1px solid var(--line);padding-top:10px;align-items:start;flex-direction:column}
+#pairData .reading b{font-size:18px}
+#pairData>small{margin-top:auto}
+@media(max-width:1010px){
+ #chartScale{margin:0}.chartTools,#chartProbe{column-gap:14px}
+ .boardTitle,.reading{flex-direction:column;gap:2px;align-items:start}
+ #chartViews{margin:0}
+ .swatches{height:clamp(210px,29vw,300px)}
+ #quickLevels{margin:0}
+}
+@media(max-width:760px){
+ #boards,#pairView{grid-template-columns:1fr}
+ #chartCompare .chartCard{gap:10px}
+ .boardTitle,.reading{flex-direction:row;align-items:center;flex-wrap:wrap}
+ .swatches{height:clamp(172px,38vw,248px)}
+ .chartTools,#chartProbe{padding:9px;gap:8px 12px}
+ .pairControl{display:grid;grid-template-columns:1fr 1fr}
+ .pairControl strong{min-width:0}
+ #chartSplit{width:100%;grid-row:2;grid-column:1/-1}
+ #chartViews{width:100%}
+ #chartViews button{flex:1;padding-inline:4px;font-size:12px}
+ #probeInput{margin-left:2px}
+}
+@media(min-width:370px) and (max-width:760px){
+ #chartCompare #boards .chartCard{display:grid;grid-template-columns:clamp(170px,45vw,235px) 1fr;grid-template-rows:1fr 1fr}
+ #boards .swatches{grid-area:1/1/3/2;height:clamp(152px,40vw,216px);gap:7px}
+ #boards .boardTitle,#boards .reading{display:block;align-self:center}
+ #boards h2{font-size:14px}
+ #boards .reading b{display:block;font-size:14px}
+}
+@media(max-width:380px){
+ .lab .toolbar>.group button{white-space:normal;line-height:1.2;font-size:12px;gap:3px;padding:4px}
+ .lab .toolbar>.group button svg{display:none}
+}
