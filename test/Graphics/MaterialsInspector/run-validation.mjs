@@ -101,7 +101,8 @@ function run({mode,input,parent}) {
         summary.steps.push(record);
         console.log('Running',name);
         const result = spawnSync(binary,args,{
-            cwd, timeout, windowsHide:true, encoding:'utf8', maxBuffer:16*1024*1024
+            // Keep the developer console's code page for MSVC /showIncludes.
+            cwd, timeout, windowsHide:name !== 'compile', encoding:'utf8', maxBuffer:16*1024*1024
         });
         const text = [result.stdout,result.stderr,result.error?.message].filter(Boolean).join('\n');
         writeFileSync(join(output,log),text);

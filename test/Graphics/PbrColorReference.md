@@ -14,6 +14,8 @@ For the chart, the path is emission → UNORM8 storage per sample → resolve wh
 
 ## Run the validation campaign
 
+See the [Radeon 740M baseline](PbrColorBaseline.md) for measured values and examples of how to compare a new renderer against the historical pipeline.
+
 Use [run-validation.mjs](MaterialsInspector/run-validation.mjs) from the repository root. The scripts use built-in Node.js modules only (tested with Node 24). Building or running the engine does not require Node. Opening the generated HTML needs only a browser with `DecompressionStream`.
 
 | Mode | Input | What runs |
@@ -33,6 +35,8 @@ node test\Graphics\MaterialsInspector\run-validation.mjs build --cpu-only
 
 For CPU work alone, `BUILD_GPU_TESTS` can stay off. Disabling `BUILD_SAMPLES` also omits the Materials-specific unit tests. The runner builds the required targets incrementally. The standalone `lug-pbr-reference` executable is excluded from the default build.
 
+When using a developer PowerShell prompt, quote the complete `"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"` argument. Run `chcp.com 65001` before configuring and building, including when reopening a terminal. The runner inherits the console for compilation so Ninja sees the same MSVC include prefix. If an older build used a different encoding, start with a fresh build directory.
+
 ### Capture a new set or replay an existing one
 
 For `--full`, make `VK_LAYER_KHRONOS_validation` discoverable. If it was unpacked manually, set `VK_LAYER_PATH` to the directory containing `VkLayer_khronos_validation.json` in this prompt. The runner enables synchronization validation for its child processes and checks the activation message in each GPU log. Test windows close automatically.
@@ -50,6 +54,20 @@ node test\Graphics\MaterialsInspector\run-validation.mjs build\pbr-validation\fu
 ```
 
 Open `Materials.html` from a successful run. Start with the [three synchronized charts](#optional-vulkan-chart-exports), inspect [losses and histograms](#quantitative-chart-analysis) or append `#msaa` for the [resolve comparison](#msaa-boundaries-and-resolve). Offline replay verifies the saved data. It cannot confirm the validation settings used during the original capture.
+
+### Optional browser checks
+
+Use [verify-browser.mjs](MaterialsInspector/verify-browser.mjs) with Node 24 and Microsoft Edge on Windows. Set `LUG_BROWSER` to the full path of a Chromium executable to override the default. Run only on your own trusted reports. The test starts a temporary headless profile, connects over loopback and closes that instance on completion. It needs no package install, local web server or existing browser session.
+
+Replace the run directory below with the one printed by `--full`. Create the Materials-only variant from the same set of exports.
+
+```bat
+set "RUN=build\pbr-validation\full-XXXXXX"
+node test\Graphics\MaterialsInspector\build.mjs "%RUN%\materials" "%RUN%\Materials-only.html"
+node test\Graphics\MaterialsInspector\verify-browser.mjs "%RUN%\Materials.html" "%RUN%\Materials-only.html"
+```
+
+This independent step opens both reports. It checks chart histograms, A/B controls, exposure, measured MSAA crops under simulated coverage, five viewport widths from 320 to 1920, all 18 Materials selections, the probe and loupe, and the CPU fallback without chart data. The offline numeric verifiers cover the underlying bytes. Run both kinds of checks when changing the inspector.
 
 ### Interpret a run
 
