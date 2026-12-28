@@ -43,8 +43,12 @@ target_compile_definitions(runGraphicsUnitTests PRIVATE LUG_TEST_SHADER_DIR="${C
 
 if(BUILD_SAMPLES)
     target_sources(runGraphicsUnitTests PRIVATE
+        ${SRC_ROOT}/HelloReference.cpp
+        ${CMAKE_SOURCE_DIR}/samples/common/LightingPreset.cpp
         ${SRC_ROOT}/MaterialSphere.cpp
         ${CMAKE_SOURCE_DIR}/samples/materials/src/SphereMesh.cpp
     )
-    target_include_directories(runGraphicsUnitTests PRIVATE "${CMAKE_SOURCE_DIR}/samples/materials/include")
+    target_include_directories(runGraphicsUnitTests PRIVATE
+        "${CMAKE_SOURCE_DIR}/samples/materials/include"
+        "${CMAKE_SOURCE_DIR}/samples/hello/include")
 endif()

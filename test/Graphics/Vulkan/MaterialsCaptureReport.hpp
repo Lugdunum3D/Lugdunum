@@ -114,10 +114,11 @@ inline Report analyze(const Frame& frame) {
 // The directory is supplied explicitly by the test runner. Only fixed labels
 // and numbers enter JSON. A manifest is written after its five planes.
 inline void exportFrame(const std::string& directory, const Frame& frame, const Report& result,
-                        bool textured, bool msaa, int azimuth, const VkPhysicalDeviceProperties& gpu) {
-    const std::string subject = textured ? "iron" : "grid";
+                        const std::string& subject, bool msaa, int azimuth, const VkPhysicalDeviceProperties& gpu,
+                        const char* lighting = nullptr) {
+    const std::string rig = lighting ? std::string{lighting} + "-" : "";
     const std::string pose = azimuth < 0 ? "home" : "orbit-" + std::to_string(azimuth);
-    const auto name = subject + (msaa ? "-4x-" : "-1x-") + (frame.bloomEnabled ? "bloom-" : "plain-") + pose;
+    const auto name = rig + subject + (msaa ? "-4x-" : "-1x-") + (frame.bloomEnabled ? "bloom-" : "plain-") + pose;
     const auto prefix = directory + "/" + name;
     captureTest::writeBytes(prefix + ".before.raw", frame.before.bytes);
     captureTest::writeBytes(prefix + ".background.raw", frame.background.bytes);
@@ -139,6 +140,9 @@ inline void exportFrame(const std::string& directory, const Frame& frame, const 
          << ", \"origin\": \"top-left\", \"packed\": true,\n"
          << "  \"azimuthDegrees\": " << std::max(azimuth, 0) << ", \"fovYDegrees\": " << scene::fovY
          << ", \"samples\": " << (msaa ? 4 : 1) << ", \"bloom\": " << frame.bloomEnabled << ",\n";
+    if (lighting) {
+        json << "  \"lighting\": \"" << lighting << "\",\n";
+    }
     captureTest::writeDeviceAndCurve(json, gpu);
     json << "  \"planes\": {\n";
     native("before", frame.before);

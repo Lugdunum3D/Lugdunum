@@ -119,16 +119,46 @@ if(BUILD_GPU_TESTS)
         FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
 
     if(BUILD_SAMPLES)
+        add_executable(lug-hello-lighting-tests test/Graphics/Vulkan/HelloLighting.cpp
+            samples/hello/src/Application.cpp samples/common/LightingPreset.cpp)
+        target_include_directories(lug-hello-lighting-tests PRIVATE samples/hello/include)
+        target_link_libraries(lug-hello-lighting-tests PRIVATE
+            lug-core lug-graphics lug-window lug-math lug-system lug-sample-benchmark Vulkan::Headers)
+        add_dependencies(lug-hello-lighting-tests hello)
+        set_target_properties(lug-hello-lighting-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:hello>")
+        function(lug_test_hello name)
+            add_test(NAME graphics.hello.${name} COMMAND lug-hello-lighting-tests ${ARGN}
+                     WORKING_DIRECTORY "$<TARGET_FILE_DIR:hello>")
+            set_tests_properties(graphics.hello.${name} PROPERTIES
+                LABELS "gpu;vulkan;window" TIMEOUT 60 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+        endfunction()
+        lug_test_hello(default)
+        lug_test_hello(legacy --reference=legacy --no-msaa)
+        lug_test_hello(monument --reference=monument --no-msaa)
+        if(LUG_HELLO_REFERENCES)
+            lug_test_hello(workshop --reference=workshop --no-msaa)
+            lug_test_hello(khronos --reference=khronos --no-msaa)
+            lug_test_hello(pex --reference=pex --view=three-quarter)
+            lug_test_hello(visor --reference=pex --view=visor)
+        endif()
+
         # Exercise the real Materials scene and shaders with a deterministic frame loop.
         add_executable(lug-materials-capture-tests
             test/Graphics/Vulkan/MaterialsCapture.cpp
             test/Graphics/Vulkan/MaterialsCaptureReport.hpp
+            test/Graphics/Vulkan/MaterialsStress.cpp
+            test/Graphics/Vulkan/MaterialsStress.hpp
+            samples/common/LightingPreset.cpp
             samples/materials/src/Application.cpp
             samples/materials/src/RustedIron.cpp
             samples/materials/src/SphereMesh.cpp
         )
         target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include)
         target_link_libraries(lug-materials-capture-tests PRIVATE lug-sample-benchmark)
+        if(WIN32)
+            target_link_libraries(lug-materials-capture-tests PRIVATE dxgi psapi)
+        endif()
         add_executable(lug-emissive-chart-tests test/Graphics/Vulkan/EmissiveChart.cpp)
 
         # Both tests run against the same staged Forward shaders and runtime DLLs.
@@ -151,6 +181,18 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(grid-msaa lug-materials-capture-tests --msaa)
         lug_test_capture(textured lug-materials-capture-tests --textured)
         lug_test_capture(textured-msaa lug-materials-capture-tests --textured --msaa)
+        foreach(light IN LISTS LUG_MATERIALS_LIGHTS)
+            lug_test_capture(lighting-${light} lug-materials-capture-tests --lighting=${light})
+            lug_test_capture(lighting-${light}-msaa lug-materials-capture-tests --lighting=${light} --msaa)
+        endforeach()
+        if("workshop" IN_LIST LUG_MATERIALS_LIGHTS AND "garage" IN_LIST LUG_MATERIALS_LIGHTS)
+            lug_test_capture(lighting-switch lug-materials-capture-tests --switch-lighting)
+            lug_test_capture(lighting-switch-msaa lug-materials-capture-tests --switch-lighting --msaa)
+            lug_test_capture(lighting-stress lug-materials-capture-tests --stress-lighting --export "${CMAKE_CURRENT_BINARY_DIR}")
+            lug_test_capture(lighting-stress-msaa lug-materials-capture-tests --stress-lighting --msaa --export "${CMAKE_CURRENT_BINARY_DIR}")
+            set_tests_properties(graphics.capture.lighting-stress graphics.capture.lighting-stress-msaa
+                PROPERTIES TIMEOUT 240 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+        endif()
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
     endif()

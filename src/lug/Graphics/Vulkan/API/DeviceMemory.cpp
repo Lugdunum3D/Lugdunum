@@ -1,4 +1,5 @@
 #include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
+#include <atomic>
 
 #include <lug/Graphics/Vulkan/API/Buffer.hpp>
 #include <lug/Graphics/Vulkan/API/Device.hpp>
@@ -10,7 +11,24 @@ namespace Graphics {
 namespace Vulkan {
 namespace API {
 
-DeviceMemory::DeviceMemory(VkDeviceMemory deviceMemory, const Device* device, VkDeviceSize size) : _deviceMemory(deviceMemory), _device(device), _size(size) {}
+namespace {
+std::atomic<uint64_t> allocations{0};
+std::atomic<uint64_t> liveAllocations{0};
+std::atomic<VkDeviceSize> liveBytes{0};
+}
+
+DeviceMemory::Stats DeviceMemory::getStats() {
+    return {allocations.load(std::memory_order_relaxed), liveAllocations.load(std::memory_order_relaxed),
+            liveBytes.load(std::memory_order_relaxed)};
+}
+
+// Moves transfer the handle without changing the counters.
+DeviceMemory::DeviceMemory(VkDeviceMemory deviceMemory, const Device* device, VkDeviceSize size)
+    : _deviceMemory(deviceMemory), _device(device), _size(size) {
+    allocations.fetch_add(1, std::memory_order_relaxed);
+    liveAllocations.fetch_add(1, std::memory_order_relaxed);
+    liveBytes.fetch_add(size, std::memory_order_relaxed);
+}
 
 DeviceMemory::DeviceMemory(DeviceMemory&& deviceMemory) {
     _deviceMemory = deviceMemory._deviceMemory;
@@ -41,6 +59,8 @@ DeviceMemory::~DeviceMemory() {
 void DeviceMemory::destroy() {
     if (_deviceMemory != VK_NULL_HANDLE) {
         vkFreeMemory(static_cast<VkDevice>(*_device), _deviceMemory, nullptr);
+        liveAllocations.fetch_sub(1, std::memory_order_relaxed);
+        liveBytes.fetch_sub(_size, std::memory_order_relaxed);
         _deviceMemory = VK_NULL_HANDLE;
     }
 }

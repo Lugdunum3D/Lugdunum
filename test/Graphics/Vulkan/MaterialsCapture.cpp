@@ -1,8 +1,10 @@
 #include "Application.hpp"
 #include "MaterialsCaptureReport.hpp"
+#include "MaterialsStress.hpp"
 #include "CaptureWindow.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -69,19 +71,27 @@ Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
     return pixels;
 }
 
-void checkCenters(const Capture::Frame& frame, vk::Render::View& view, bool textured) {
+void checkCenters(const Capture::Frame& frame, vk::Render::View& view, const Application& app) {
     // Project the centers using the captured extent, including unread frames
     // retrieved after a same-aspect resize. Silhouettes include the background.
     const auto camera = view.getCamera();
     const auto transform = camera->getProjectionMatrix() * camera->getViewMatrix();
-    const auto right = transform * lug::Math::Vec4f{materials::scene::spacing, 0.f, 0.f, 1.f};
-    const float step = textured ? 0.f : 0.5f * frame.before.width * right.x() / right.w();
-    const int side = textured ? 1 : materials::scene::gridSide;
+    const auto neighbor = app.rig().world({materials::scene::spacing, 0.f, 0.f});
+    const auto right = transform * lug::Math::Vec4f{neighbor.x(), neighbor.y(), neighbor.z(), 1.f};
+    const bool grid = app.subject() == materials::Subject::Grid;
+    const float step = grid ? 0.5f * frame.before.width * right.x() / right.w() : 0.f;
+    CHECK(!grid || step > 16.f);
+    const int side = grid ? materials::scene::gridSide : 1;
     int maxError = 0;
     for (int sphere = 0; sphere < side * side; ++sphere) {
         const auto cx = static_cast<uint32_t>(0.5f * frame.before.width + (sphere % side - side / 2) * step);
         const auto cy = static_cast<uint32_t>(0.5f * frame.before.height + (sphere / side - side / 2) * step);
         CHECK(cx >= 8 && cy >= 8 && cx <= frame.before.width - 8 && cy <= frame.before.height - 8);
+        if (!frame.background.bytes.empty()) {
+            std::array<float, 4> covered{};
+            CHECK(frame.background.rgba(cx, cy, covered));
+            CHECK(covered[0] == 0.f && covered[1] == 0.f && covered[2] == 0.f);
+        }
         for (uint32_t y = cy - 8; y < cy + 8; ++y) {
             for (uint32_t x = cx - 8; x < cx + 8; ++x) {
                 std::array<float, 4> input{}, output{};
@@ -106,13 +116,28 @@ int run(int argc, char* argv[]) {
     const bool enabled = !option("--disabled");
     const bool msaa = option("--msaa");
     const bool textured = option("--textured");
+    const bool switching = option("--switch-lighting");
+    bool lighting = false;
+    std::vector<char*> sampleArgs{argv[0]};
     std::string exportDirectory;
     for (int i = 1; i < argc; ++i) {
-        if (std::string{argv[i]} == "--export") {
+        const std::string arg{argv[i]};
+        if (arg.find("--lighting=") == 0) {
+            sampleArgs.push_back(argv[i]);
+            lighting = true;
+        } else if (arg == "--textured") {
+            sampleArgs.push_back(argv[i]);
+        } else if (arg == "--export") {
             CHECK(enabled && i + 1 < argc);
             exportDirectory = argv[++i];
             CHECK(!exportDirectory.empty());
         }
+    }
+    CHECK(!lighting || (enabled && !textured && !option("--timings")));
+    if (option("--stress-lighting")) {
+        CHECK(enabled && !lighting && !switching && !textured && !option("--timings"));
+        materials::runLightingStress(msaa, exportDirectory);
+        return 0;
     }
     Application app;
     app.getRenderWindowInfo().allowReadback = enabled;
@@ -120,7 +145,11 @@ int run(int argc, char* argv[]) {
     app.getRenderWindowInfo().windowInitInfo.title = title;
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
-    CHECK(app.init(argc, argv));
+    const int count = static_cast<int>(sampleArgs.size());
+    sampleArgs.push_back(nullptr);
+    CHECK(app.init(count, sampleArgs.data()));
+    // The interactive fallback must never silently replace a requested reference.
+    CHECK(!lighting || option(std::string{"--lighting="} + app.rig().key));
 
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
@@ -132,7 +161,8 @@ int run(int argc, char* argv[]) {
     std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
               << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
 
-    const auto draw = [&](bool overlay = false) {
+    double switchMs = 0.;
+    const auto draw = [&](bool overlay = false, const materials::LightingSettings* next = nullptr) {
         app.getInput().beginFrame();
         lug::Window::Event event;
         while (window.pollEvent(event)) {
@@ -140,13 +170,20 @@ int run(int argc, char* argv[]) {
         }
         const lug::System::Time elapsed{16667};
         CHECK(renderer.beginFrame(elapsed));
+        if (next) {
+            // Same point in the frame as the interactive controls, with previous submissions in flight.
+            const auto start = std::chrono::steady_clock::now();
+            CHECK(app.setLighting(*next));
+            switchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
         if (overlay) {
             app.onFrame(elapsed);
             ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
         }
         CHECK(renderer.endFrame());
         const auto& stats = renderer.getRenderStats().frame;
-        CHECK(stats.sceneDrawCalls == (textured ? 1u : 49u));
+        CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u));
+        CHECK(stats.skyBoxDrawCalls == 0);
         if (overlay) {
             CHECK(stats.guiDrawCalls > 0);
         }
@@ -239,7 +276,7 @@ int run(int argc, char* argv[]) {
         CHECK(result.before.height == height && result.after.height == height);
         CHECK(result.before.format == window.getSwapchain().getFormat().format);
         CHECK(result.after.format == window.getSwapchain().getFormat().format);
-        checkCenters(result, view, textured);
+        checkCenters(result, view, app);
         return result;
     };
 
@@ -250,13 +287,14 @@ int run(int argc, char* argv[]) {
                   << " noBackground=" << report.withoutBackgroundOverTolerance
                   << " partial=" << report.partial << " partialOver=" << report.partialOverTolerance << '\n';
         if (save && !exportDirectory.empty()) {
-            materials::capture::exportFrame(exportDirectory, frame, report, textured, msaa, azimuth,
-                                             renderer.getPhysicalDeviceInfo()->properties);
+            materials::capture::exportFrame(exportDirectory, frame, report, materials::key(app.subject()), msaa,
+                                             azimuth, renderer.getPhysicalDeviceInfo()->properties,
+                                             (lighting || switching) ? app.rig().key : nullptr);
         }
         CHECK(report.overTolerance == 0);
         CHECK(report.withoutBackgroundOverTolerance > 0);
         CHECK((report.partial > 0) == msaa);
-        if (!textured && !frame.bloomEnabled) {
+        if (app.subject() == materials::Subject::Grid && !frame.bloomEnabled) {
             std::array<float, 4> background{}, output{};
             CHECK(frame.background.rgba(0, 0, background) && frame.after.rgba(0, 0, output));
             const int clear[] = {3, 4, 6};
@@ -267,6 +305,180 @@ int run(int argc, char* argv[]) {
             }
         }
     };
+
+    if (switching) {
+        using namespace materials;
+        CHECK(!lighting && !textured && !renderer.isBloomEnabled());
+        const auto snapshot = [&](const LightingSettings& next) {
+            CHECK(capture.request(full));
+            return take(draw(true, &next), false);
+        };
+        const auto& root = view.getCamera()->getParent()->getScene().getRoot();
+        const auto children = root.getChildren().size();
+        using Sky = lug::Graphics::Render::SkyBox;
+        using Maps = std::pair<const Sky*, const Sky*>;
+        const auto maps = [&]() -> Maps {
+            for (const auto* node : root.getChildren()) {
+                const auto* instance = static_cast<const lug::Graphics::Scene::Node*>(node)->getMeshInstance();
+                if (instance) {
+                    const auto& m = *instance->materials.front();
+                    return {m.getIrradianceMap().get(), m.getPrefilteredMap().get()};
+                }
+            }
+            throw std::runtime_error("no visible material");
+        };
+
+        // Exercise the first presented frame after a switch, including the cold loads.
+        std::array<Maps, 4> pairs{};
+        std::array<std::vector<uint8_t>, 4> grids;
+        for (auto subject : subjects) {
+            app.setSubject(subject);
+            for (size_t i = 0; i < pairs.size(); ++i) {
+                const auto frame = snapshot(LightingSettings{rigs[i]});
+                checkFull(frame, true);
+                if (subject == Subject::Grid) {
+                    pairs[i] = maps();
+                    grids[i] = frame.after.bytes;
+                    std::cout << "First selection " << rigs[i].key << " CPU ms=" << switchMs << '\n';
+                }
+                CHECK(maps() == pairs[i]);
+            }
+        }
+        CHECK(pairs[0] == Maps{} && pairs[1].first && pairs[1].second && pairs[2].first && pairs[2].second);
+        CHECK(pairs[1].first != pairs[2].first && pairs[1].second != pairs[2].second && pairs[2] == pairs[3]);
+
+        // All eight combinations on a dielectric. All-off must still draw a black sphere.
+        app.setSubject(Subject::Blue);
+        std::vector<std::vector<uint8_t>> results;
+        for (int mask = 0; mask < 8; ++mask) {
+            LightingSettings next{rigs[3]};
+            next.diffuse = (mask & 1) != 0;
+            next.specular = (mask & 2) != 0;
+            next.directional = (mask & 4) != 0;
+            auto frame = snapshot(next);
+            const auto bound = maps();
+            CHECK(bound.first == (next.diffuse ? pairs[3].first : nullptr));
+            CHECK(bound.second == (next.specular ? pairs[3].second : nullptr));
+            std::array<float, 4> center{};
+            CHECK(frame.before.rgba(640, 360, center));
+            CHECK((center[0] + center[1] + center[2] > 0.f) == (mask != 0));
+            CHECK(std::find(results.begin(), results.end(), frame.before.bytes) == results.end());
+            results.push_back(std::move(frame.before.bytes));
+        }
+        CHECK(snapshot(LightingSettings{rigs[2]}).before.bytes == results[3]);
+        CHECK(snapshot(LightingSettings{rigs[3]}).before.bytes == results[7]);
+        auto missing = lighting::workshop;
+        missing.environment = "lighting/nonexistent-test-panorama.hdr";
+        auto unavailable = rigs[1];
+        unavailable.preset = &missing;
+        CHECK(!app.setLighting(LightingSettings{unavailable}));
+        CHECK(app.rig().preset == rigs[3].preset && maps() == pairs[3]);
+        CHECK(capture.request(full));
+        CHECK(take(draw(true), false).before.bytes == results[7]);
+
+        // Change the panorama while moving and looking slightly off-center.
+        auto camera = view.getCamera();
+        auto* node = camera->getParent();
+        Orbit orbit;
+        for (int i = 0; i < 12; ++i) {
+            orbit.advance(0.25f);
+            const auto eye = orbit.position(view.getViewport().getRatio());
+            const lug::Math::Vec3f target{0.08f, 0.1f, 0.f};
+            using Space = lug::Graphics::Node::TransformSpace;
+            node->setPosition(app.rig().world(eye), Space::Parent);
+            camera->lookAt(app.rig().world(target), {0.f, 1.f, 0.f}, Space::World);
+            const auto forward = node->getAbsoluteRotation().transform() * lug::Math::Vec3f{0.f, 0.f, -1.f};
+            const auto local = app.rig().local(forward);
+            const LightingSettings next{rigs[i % 4]};
+            draw(true, &next);
+            CHECK(lug::Math::Vec3f(node->getAbsolutePosition() - next.rig.world(eye)).length() < 1.e-5f);
+            const auto after = node->getAbsoluteRotation().transform() * lug::Math::Vec3f{0.f, 0.f, -1.f};
+            CHECK(lug::Math::Vec3f(after - next.rig.world(local)).length() < 1.e-5f);
+        }
+
+        // No readback or per-switch GPU wait during the hot loop.
+        app.setSubject(Subject::Grid);
+        std::vector<double> times;
+        uint32_t pools = 0, peakSets = 0;
+        for (int i = 0; i < 120; ++i) {
+            const size_t index = i % 4;
+            const LightingSettings next{rigs[index]};
+            draw(true, &next);
+            CHECK(root.getChildren().size() == children && maps() == pairs[index]);
+            const auto& resources = renderer.getRenderStats().resources;
+            if (i < 20) {
+                pools = std::max(pools, resources.descriptorPools);
+            } else {
+                CHECK(resources.descriptorPools <= pools);
+                peakSets = std::max(peakSets, resources.descriptorSets);
+                times.push_back(switchMs);
+            }
+        }
+        std::sort(times.begin(), times.end());
+        std::cout << "100 cached switches CPU ms: median=" << times[49] << " p95=" << times[94]
+                  << " max=" << times.back() << " pools=" << pools << " peak sets=" << peakSets << '\n';
+        for (size_t i = 0; i < grids.size(); ++i) {
+            CHECK(snapshot(LightingSettings{rigs[i]}).after.bytes == grids[i]);
+        }
+        std::cout << "PASS hot lighting, 24 views, 8 contribution masks, camera, missing HDR and grid restoration\n";
+        return 0;
+    }
+
+    // The lighting campaign reuses one pair of environment maps across all six subjects.
+    if (lighting) {
+        using materials::Subject;
+        CHECK(!renderer.isBloomEnabled());
+        CHECK(renderer.getAntialiasing() == (msaa ? AA::MSAA4X : AA::NoAA));
+        const auto& root = view.getCamera()->getParent()->getScene().getRoot();
+        const lug::Graphics::Render::SkyBox* irradiance = nullptr;
+        const lug::Graphics::Render::SkyBox* prefiltered = nullptr;
+        const auto sample = [&]() {
+            // All 49 grid cells, calibration spheres and iron masks must share one pair.
+            size_t instances = 0;
+            for (const auto* child : root.getChildren()) {
+                const auto* instance = static_cast<const lug::Graphics::Scene::Node*>(child)->getMeshInstance();
+                if (!instance) continue;
+                ++instances;
+                CHECK(instance->materials.size() == 1);
+                const auto& material = instance->materials.front();
+                auto* diffuse = material->getIrradianceMap().get();
+                auto* specular = material->getPrefilteredMap().get();
+                CHECK((diffuse != nullptr) == (app.rig().preset != nullptr));
+                CHECK((specular != nullptr) == (app.rig().preset != nullptr));
+                if (!irradiance) {
+                    irradiance = diffuse;
+                    prefiltered = specular;
+                }
+                CHECK(irradiance == diffuse && prefiltered == specular);
+            }
+            CHECK(instances == (app.subject() == Subject::Grid ? 49u : 1u));
+            CHECK(capture.request(full));
+            return take(draw(), false);
+        };
+        std::vector<uint8_t> grid, iron;
+        for (auto subject : materials::subjects) {
+            app.setSubject(subject);
+            draw(true);
+            const auto plain = reference(renderer, window);
+            const auto frame = sample();
+            CHECK(frame.after.bytes == plain.bytes);
+            checkFull(frame, true);
+            if (subject == Subject::Grid) grid = frame.after.bytes;
+            if (subject == Subject::Iron) iron = frame.after.bytes;
+            std::cout << "PASS " << app.rig().key << " / " << materials::key(subject) << '\n';
+        }
+        // Changing the texture mask must not lose the environment maps.
+        app.setSubject(Subject::Iron);
+        for (unsigned mask = 0; mask <= materials::RustedIron::All; ++mask) {
+            app.setIronMaps(mask);
+            const auto frame = sample();
+            CHECK((frame.after.bytes == iron) == (mask == materials::RustedIron::All));
+        }
+        app.setSubject(Subject::Grid);
+        CHECK(sample().after.bytes == grid);
+        std::cout << "PASS all iron variants and grid restoration\n";
+        return 0;
+    }
 
     for (bool bloom : {false, true}) {
         renderer.isBloomEnabled(bloom);
