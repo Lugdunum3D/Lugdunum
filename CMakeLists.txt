@@ -121,6 +121,7 @@ if(BUILD_GPU_TESTS)
         # Exercise the real Materials scene and shaders with a deterministic frame loop.
         add_executable(lug-materials-capture-tests
             test/Graphics/Vulkan/MaterialsCapture.cpp
+            test/Graphics/Vulkan/MaterialsCaptureReport.hpp
             samples/materials/src/Application.cpp
             samples/materials/src/RustedIron.cpp
             samples/materials/src/SphereMesh.cpp

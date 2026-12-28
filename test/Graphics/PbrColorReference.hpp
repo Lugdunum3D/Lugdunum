@@ -38,8 +38,12 @@ inline double uncharted2(double x) {
     return x * (42. * x + 5.) / (x * (45. * x + 150.) + 18.);
 }
 
+constexpr double toneMappingGain = 4.5;
+constexpr double whitePoint = 11.2;
+constexpr double outputGamma = 2.2;
+
 inline double gammaEncode(double linear) {
-    return std::pow(linear, 1. / 2.2);
+    return std::pow(linear, 1. / outputGamma);
 }
 
 // Standard sRGB transfer on [0, 1]. The current shader uses gammaEncode.
@@ -62,10 +66,16 @@ struct Channel {
 };
 
 inline Channel evaluateOutput(double stored, double compensationEv) {
-    const double exposed = 4.5 * applyExposure(stored, compensationEv);
-    const double mapped = uncharted2(exposed) / uncharted2(11.2);
+    const double exposed = toneMappingGain * applyExposure(stored, compensationEv);
+    const double mapped = uncharted2(exposed) / uncharted2(whitePoint);
     const double encoded = gammaEncode(mapped);
     return {stored, exposed, mapped, encoded, quantizeUnorm8(encoded)};
+}
+
+// The final pass loads an UNORM destination and adds the gamma-encoded
+// shader output. Quantize after blending, using the resolved destination.
+inline std::uint8_t compositeUnorm8(const Channel& source, double background) {
+    return quantizeUnorm8(source.encoded + background);
 }
 
 inline Channel evaluateLegacyPipeline(double linear, double compensationEv = 0.) {

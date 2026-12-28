@@ -26,7 +26,7 @@ ctest --test-dir build -V -R graphics.image-readback
 
 The test checks native bytes, RGBA channel order, image layout restoration and reuse across sizes. A separate render pass clears a 1280 × 720 FP16 attachment to (8, 4, 0.125, 1). Every texel must match exactly. This checks the capture path before testing lighting or tone mapping.
 
-## Paired captures in Materials
+## Captures in Materials
 
 With `BUILD_SAMPLES=ON` and `BUILD_GPU_TESTS=ON`, the [Materials integration tests](Vulkan/MaterialsCapture.cpp) run the sample scene in short-lived windows. Use the same validation environment as above and a desktop session.
 
@@ -38,13 +38,38 @@ ctest --test-dir build -V -L window
 
 Set `Window::InitInfo::allowReadback` before creating the window. The default is off. On the render thread, obtain [ToneMappingCapture](../../include/lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp) from the Vulkan view's render technique. Check for a non-null pointer and `isSupported()`. Direct capture needs a readable swapchain, supported color formats and a full-size view.
 
-Call `request()` once before rendering the desired frame. Poll `tryTake(frame)` on subsequent frames. A second request is rejected until the pair is consumed or the capture fails. Check `getState()` for `Failed` before retrying. Read the frame number, bloom flag and image dimensions from the result, since the camera or window may already have changed.
+Call `request()` once before rendering the desired frame. Poll `tryTake(frame)` on subsequent frames. A second request is rejected until the result is consumed or the capture fails. Check `getState()` for `Failed` before retrying. Read the frame number, bloom flag and image dimensions from the result, since the camera or window may already have changed.
 
 - `before` holds the resolved scene with bloom off, or the bloom composite with bloom on. Both are sampled by [hdr.frag](../../resources/shaders/hdr.frag).
 - `after` holds the stored swapchain values after additive composition and before ImGui. The historical background contributes to uncovered pixels.
 - The CPU check evaluates the measured input at 0 EV over a 16 × 16 patch at each sphere center, allowing one UNORM8 code per channel. A separate full-image check compares the output to a frame with no capture request. The count of pixels at code 255 measures how often the input reaches the storage limit. It cannot recover the original lighting intensity.
 
-The tests cover the grid and textured sphere with bloom on and off, single sampling and MSAA 4×, camera motion, ImGui exclusion and shutdown with a pending pair. Windows also exercises resizing with an unread result.
+The tests cover the grid and textured sphere with bloom on and off, single sampling and MSAA 4×, camera motion, ImGui exclusion and shutdown with a pending capture. Windows also exercises resizing with an unread result.
+
+## Full-frame composition and export
+
+Use `request(ToneMappingCapture::Mode::WithBackground)` to also read `frame.background`. It contains the resolved destination immediately before the tone mapping pass loads it. All three copies belong to the same frame and share a fence. Plain `request()` leaves this plane empty.
+
+The [full-frame check](Vulkan/MaterialsCaptureReport.hpp) applies the CPU curve to each RGB channel of `before` at 0 EV, adds the measured destination in stored units after gamma encoding, then clamps and rounds to UNORM8. This reproduces the current additive blend. With bloom enabled, the measured input already includes bloom. The test checks composition independently of lighting, bloom generation and ImGui.
+
+The test fails if any pixel differs by more than one code in any RGB channel. It also counts failures when omitting the background. A destination between black and the clear color identifies partially covered pixels in this scene. The reference uses the measured value even at these edges.
+
+CTest keeps the results in memory. To save the data for offline inspection, use the same DLL paths and validation environment, then run these commands from the repository root. Use a fresh output directory for each run because the names are deterministic.
+
+```bat
+cd build\samples\materials
+mkdir captures
+lug-materials-capture-tests.exe --export captures
+lug-materials-capture-tests.exe --msaa --export captures
+lug-materials-capture-tests.exe --textured --export captures
+lug-materials-capture-tests.exe --textured --msaa --export captures
+```
+
+The four runs produce 18 JSON manifests covering eight home views and five orbit positions per sample count. The first orbit position repeats the initial angle. Each manifest names five tightly packed files with a top-left origin.
+
+- `before.raw`, `background.raw` and `after.raw` retain the native bytes, including alpha. Read each numeric `vkFormat` separately. Format 44 is BGRA8 UNORM, 37 is RGBA8 UNORM and 97 is RGBA16 float.
+- `reference.rgb8` is the CPU prediction in RGB channel order. `error.r8` stores the largest absolute channel difference per pixel without amplification.
+- `stats.exact` counts pixels with identical RGB. `overOne` and `partialOverOne` count pixels above tolerance in the entire frame and on silhouettes respectively. `sumAbsoluteError` sums absolute errors over all three channels.
 
 ## Reading the chart
 

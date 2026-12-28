@@ -57,6 +57,29 @@ TEST(PbrColor, SrgbRoundTripsAllByteCodes) {
     }
 }
 
+TEST(PbrColor, AdditiveCompositionPreservesTheDestinationAndClipsAtWhite) {
+    const auto black = evaluateOutput(0., 0.);
+    for (int code = 0; code <= 255; ++code) {
+        const double stored = code / 255.;
+        EXPECT_EQ(compositeUnorm8(black, stored), code);
+        const auto source = evaluateOutput(stored, 0.);
+        EXPECT_EQ(compositeUnorm8(source, 0.), source.sdr);
+    }
+    const auto bright = evaluateOutput(1., 0.);
+    EXPECT_EQ(compositeUnorm8(bright, 10. / 255.), 234);
+    EXPECT_EQ(compositeUnorm8(bright, 64. / 255.), 255);
+    EXPECT_EQ(compositeUnorm8(evaluateOutput(8., 0.), 0.), 255);
+}
+
+TEST(PbrColor, CompositeUsesStoredBackgroundCodesWithoutAnotherGammaConversion) {
+    // Uncovered Materials pixel. The scene and the destination have the same clear.
+    EXPECT_EQ(compositeUnorm8(evaluateOutput(3. / 255., 0.), 3. / 255.), 46);
+    EXPECT_EQ(compositeUnorm8(evaluateOutput(4. / 255., 0.), 4. / 255.), 53);
+    EXPECT_EQ(compositeUnorm8(evaluateOutput(6. / 255., 0.), 6. / 255.), 65);
+    // A partially covered pixel contributes its actual resolved background.
+    EXPECT_EQ(compositeUnorm8(evaluateOutput(46. / 255., 0.), 2. / 255.), 140);
+}
+
 TEST(PbrColor, BothPipelinesStayFiniteAndMonotonic) {
     // Include black, subnormal half-float inputs and the upper FP16 bound.
     for (double ev : {-16., -2., 0., 1., 16.}) {

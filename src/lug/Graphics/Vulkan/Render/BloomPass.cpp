@@ -207,7 +207,7 @@ bool BloomPass::renderHdr(
     if (!frameData.hdrPass.fence.wait()) {
         return false;
     }
-    // A pending pair may still refer to this fence. Collect before resetting it.
+    // A pending capture may still refer to this fence. Collect before resetting it.
     _capture.collect();
     if (!frameData.hdrCmdBuffer.reset() || !frameData.hdrCmdBuffer.begin()) {
         return false;
@@ -231,7 +231,7 @@ bool BloomPass::renderHdr(
         frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, sceneStages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image);
+    const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image, _window.getCurrentImage());
     std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
     // Set viewport/scissor

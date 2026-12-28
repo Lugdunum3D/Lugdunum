@@ -1,5 +1,5 @@
 #include "Application.hpp"
-#include "../PbrColorReference.hpp"
+#include "MaterialsCaptureReport.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -124,6 +124,14 @@ int run(int argc, char* argv[]) {
     const bool enabled = !option("--disabled");
     const bool msaa = option("--msaa");
     const bool textured = option("--textured");
+    std::string exportDirectory;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string{argv[i]} == "--export") {
+            CHECK(enabled && i + 1 < argc);
+            exportDirectory = argv[++i];
+            CHECK(!exportDirectory.empty());
+        }
+    }
     Application app;
     app.getRenderWindowInfo().allowReadback = enabled;
     app.getRenderWindowInfo().windowInitInfo.title = "Lugdunum Materials capture test";
@@ -137,6 +145,7 @@ int run(int argc, char* argv[]) {
     auto* probe = view.getRenderTechnique()->getToneMappingCapture();
     CHECK(probe);
     auto& capture = *probe;
+    constexpr auto full = Capture::Mode::WithBackground;
     std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
               << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
 
@@ -166,13 +175,13 @@ int run(int argc, char* argv[]) {
     CHECK(output.isSwapchainImage() && !output.getDeviceMemory());
     if (!enabled) {
         CHECK(!(output.getUsage() & VK_IMAGE_USAGE_TRANSFER_SRC_BIT));
-        CHECK(!capture.isSupported() && !capture.request());
+        CHECK(!capture.isSupported() && !capture.request() && !capture.request(full));
         draw(true);
         std::cout << "PASS normal presentation without readback\n";
         return 0;
     }
     if (!(renderer.getPhysicalDeviceInfo()->swapchain.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
-        CHECK(!capture.isSupported() && !capture.request());
+        CHECK(!capture.isSupported() && !capture.request() && !capture.request(full));
         std::cout << "SKIP surface cannot transfer presentation images\n";
         return 77;
     }
@@ -194,11 +203,36 @@ int run(int argc, char* argv[]) {
         return result;
     };
 
+    const auto checkFull = [&](const Capture::Frame& frame, bool save = false, int azimuth = -1) {
+        const auto report = materials::capture::analyze(frame);
+        std::cout << "Full-image frame=" << frame.frameNumber << " pixels=" << report.difference.size()
+                  << " exact=" << report.exact << " max=" << report.maxError << " overOne=" << report.overTolerance
+                  << " noBackground=" << report.withoutBackgroundOverTolerance
+                  << " partial=" << report.partial << " partialOver=" << report.partialOverTolerance << '\n';
+        if (save && !exportDirectory.empty()) {
+            materials::capture::exportFrame(exportDirectory, frame, report, textured, msaa, azimuth,
+                                             renderer.getPhysicalDeviceInfo()->properties);
+        }
+        CHECK(report.overTolerance == 0);
+        CHECK(report.withoutBackgroundOverTolerance > 0);
+        CHECK((report.partial > 0) == msaa);
+        if (!textured && !frame.bloomEnabled) {
+            std::array<float, 4> background{}, output{};
+            CHECK(frame.background.rgba(0, 0, background) && frame.after.rgba(0, 0, output));
+            const int clear[] = {3, 4, 6};
+            const int composed[] = {46, 53, 65};
+            for (size_t i = 0; i < 3; ++i) {
+                CHECK(pbr::quantizeUnorm8(background[i]) == clear[i]);
+                CHECK(std::abs(pbr::quantizeUnorm8(output[i]) - composed[i]) <= 1);
+            }
+        }
+    };
+
     for (bool bloom : {false, true}) {
         renderer.isBloomEnabled(bloom);
         draw();
         const auto plain = reference(renderer, window);
-        CHECK(capture.getState() == State::Idle && capture.request());
+        CHECK(capture.getState() == State::Idle && capture.request(full));
         CHECK(capture.getState() == State::Requested && !capture.request());
         Capture::Frame empty;
         CHECK(!capture.tryTake(empty));
@@ -211,6 +245,7 @@ int run(int argc, char* argv[]) {
         CHECK(capture.getState() == State::Ready && !capture.request());
         const auto clean = take(number, bloom);
         CHECK(clean.after.bytes == plain.bytes);
+        checkFull(clean, true);
         CHECK(clean.before.bytes != clean.after.bytes);
         if (clean.before.format == VK_FORMAT_R8G8B8A8_UNORM || clean.before.format == VK_FORMAT_B8G8R8A8_UNORM) {
             size_t atLimit = 0;
@@ -220,9 +255,16 @@ int run(int argc, char* argv[]) {
             }
             std::cout << "Input pixels with at least one RGB channel at 255: " << atLimit << '\n';
         }
-        CHECK(capture.request());
+        CHECK(capture.request(full));
         const auto marked = take(draw(true), bloom);
+        checkFull(marked);
         CHECK(clean.before.bytes == marked.before.bytes && clean.after.bytes == marked.after.bytes);
+        CHECK(clean.background.bytes == marked.background.bytes);
+        // A subsequent pair must not inherit the third plane or its metadata.
+        CHECK(capture.request());
+        const auto pair = take(draw(), bloom);
+        CHECK(pair.background.bytes.empty() && pair.background.format == VK_FORMAT_UNDEFINED);
+        CHECK(pair.before.bytes == clean.before.bytes && pair.after.bytes == clean.after.bytes);
         std::cout << "PASS idle reference and ImGui exclusion, " << plain.width * plain.height << " pixels\n";
     }
 
@@ -239,37 +281,39 @@ int run(int argc, char* argv[]) {
         pose();
         for (int i = 0; i < 5; ++i) {
             const auto plain = reference(renderer, window);
-            CHECK(capture.request());
+            CHECK(capture.request(full));
             const auto captured = draw();
-            // Render the next pose before polling the pair from the previous one.
+            const auto azimuth = static_cast<int>(orbit.azimuth);
+            // Render the next pose before polling the previous capture.
             orbit.advance(0.5f);
             pose();
             draw();
             auto current = take(captured, false);
             CHECK(current.after.bytes == plain.bytes);
+            checkFull(current, true, azimuth);
             CHECK(current.before.bytes != previous.before.bytes && current.after.bytes != previous.after.bytes);
             previous = std::move(current);
         }
         std::cout << "PASS five orbit poses\n";
     }
 #if defined(LUG_SYSTEM_WINDOWS)
-    CHECK(capture.request());
+    CHECK(capture.request(full));
     const auto old = draw();
     resizeWindow(960, 540);
     draw();
     CHECK(capture.getState() == State::Ready);
-    take(old, false);
-    CHECK(capture.request());
-    take(draw(), false, 960, 540);
+    checkFull(take(old, false));
+    CHECK(capture.request(full));
+    checkFull(take(draw(), false, 960, 540));
     resizeWindow(1280, 720);
-    CHECK(capture.request());
-    take(draw(), false);
+    CHECK(capture.request(full));
+    checkFull(take(draw(), false));
     std::cout << "PASS unread result across resize and return to 1280x720\n";
 #endif
-    CHECK(capture.request());
+    CHECK(capture.request(full));
     draw();
     CHECK(capture.getState() == State::Submitted);
-    return 0; // Exercise teardown before the last pair is consumed.
+    return 0; // Exercise teardown before the last capture is consumed.
 }
 
 } // namespace

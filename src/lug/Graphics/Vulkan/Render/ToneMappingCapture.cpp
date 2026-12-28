@@ -8,10 +8,10 @@ namespace Graphics {
 namespace Vulkan {
 namespace Render {
 
-ToneMappingCapture::ToneMappingCapture(const API::Device& device) : _before{device}, _after{device} {}
+ToneMappingCapture::ToneMappingCapture(const API::Device& device) : _before{device}, _background{device}, _after{device} {}
 
 void ToneMappingCapture::configure(const API::Image& input, const API::Image& output) {
-    // Recreation runs with the device idle. Keep an unread pair at its original size.
+    // Recreation runs with the device idle. Keep an unread frame at its original size.
     collect();
     _supported = ImageReadback::supports(input) && ImageReadback::supports(output) &&
                  input.getExtent().width == output.getExtent().width &&
@@ -21,15 +21,17 @@ void ToneMappingCapture::configure(const API::Image& input, const API::Image& ou
     }
 }
 
-bool ToneMappingCapture::request() {
+bool ToneMappingCapture::request(Mode mode) {
     if (!_supported || (_state != State::Idle && _state != State::Failed)) {
         return false;
     }
+    _mode = mode;
     _state = State::Requested;
     return true;
 }
 
-bool ToneMappingCapture::recordBefore(const API::CommandBuffer& commands, const API::Image& image) {
+bool ToneMappingCapture::recordBefore(const API::CommandBuffer& commands, const API::Image& image,
+                                      const API::Image& target) {
     if (_state != State::Requested) {
         return false;
     }
@@ -39,6 +41,19 @@ bool ToneMappingCapture::recordBefore(const API::CommandBuffer& commands, const 
         _state = State::Failed;
         return false;
     }
+
+    _complete = true;
+    if (_mode == Mode::WithBackground) {
+        // The destination was written by Forward or its MSAA resolve. Restore
+        // it for the HDR pass's attachment load and additive blend.
+        const ImageReadback::Access producer{
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
+        };
+        const ImageReadback::Access blend{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                          VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+        _complete = _background.record(commands, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, producer, blend);
+    }
     return true;
 }
 
@@ -46,16 +61,17 @@ void ToneMappingCapture::recordAfter(const API::CommandBuffer& commands, const A
     const ImageReadback::Access write{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
     const ImageReadback::Access next{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                                      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
-    // Even on allocation failure the first copy is already in this submission.
-    // Retire it behind the same fence before allowing a new request.
-    _paired = _after.record(commands, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, write, next);
+    if (_complete) {
+        _complete = _after.record(commands, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, write, next);
+    }
 }
 
 void ToneMappingCapture::submitted(const API::Fence& fence, uint64_t frameNumber, bool bloomEnabled) {
+    // A later allocation may have failed. Retire every recorded copy on
+    // the same fence. ImageReadback ignores submissions with no pending copy.
     _before.submitted(fence);
-    if (_paired) {
-        _after.submitted(fence);
-    }
+    _background.submitted(fence);
+    _after.submitted(fence);
     _frame.frameNumber = frameNumber;
     _frame.bloomEnabled = bloomEnabled;
     _state = State::Submitted;
@@ -69,7 +85,9 @@ void ToneMappingCapture::collect() {
     if (status == VK_NOT_READY) {
         return;
     }
-    if (status != VK_SUCCESS || !_paired || _after.tryRead(_frame.after) != VK_SUCCESS) {
+    if (status != VK_SUCCESS || !_complete ||
+        (_mode == Mode::WithBackground && _background.tryRead(_frame.background) != VK_SUCCESS) ||
+        _after.tryRead(_frame.after) != VK_SUCCESS) {
         discard();
         _state = State::Failed;
         return;
@@ -83,12 +101,14 @@ bool ToneMappingCapture::tryTake(Frame& frame) {
         return false;
     }
     frame = std::move(_frame);
+    _frame = {};
     _state = State::Idle;
     return true;
 }
 
 void ToneMappingCapture::discard() {
     _before.discard();
+    _background.discard();
     _after.discard();
     _frame = {};
     _state = State::Idle;
