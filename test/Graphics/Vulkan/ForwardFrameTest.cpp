@@ -91,8 +91,8 @@ struct ForwardFrameTest {
                   << " sampled=" << fb.sampledSceneImage.image.getRequirements().size
                   << " allocation=" << fb.memory.getSize() << '\n';
 
-        // Suspend the unchanged dependent passes. No scene submission can use an
-        // intermediate image index until all of these passes support variable counts.
+        // Isolate Forward's allocations while borrowing images from a second window.
+        CHECK(!forward.onSwapchainRecreated({}));
         CHECK(forward._bloomPass->releaseSwapchainResources(true));
         const auto& allocator = renderer.getDescriptorSetAllocator();
         const bool changed = testSwapchainFrameCount(app, [&](const API::Swapchain& chain) {
@@ -100,7 +100,6 @@ struct ForwardFrameTest {
             const auto count = chain.getImages().size();
             const bool resize = before != count;
             CHECK(chain.getFormat().format == original.getFormat().format);
-            if (resize) CHECK(!forward.onSwapchainRecreated(chain.getImagesViews()));
             const auto borrowed = descriptors(forward);
             const auto live = allocator.getStats().descriptorSets;
             AllocationProbe calls;

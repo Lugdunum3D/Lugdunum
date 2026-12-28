@@ -33,9 +33,9 @@ struct SwapchainChanges {
                        Properties{after.getExtent(), after.getImages().size(), after.getFormat()});
     }
 
-    // Forward still owns fixed-size per-image resources.
+    // Per-image resources can be resized. Render passes still depend on the surface format.
     bool requiresRendererReinitialization() const {
-        return imageCountChanged || formatChanged;
+        return formatChanged;
     }
 };
 

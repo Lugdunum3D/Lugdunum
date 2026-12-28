@@ -368,11 +368,12 @@ FrameStatus Window::recreateSwapchain() {
     }
     const auto changes = SwapchainChanges::between(_swapchain, next);
     if (changes.requiresRendererReinitialization()) {
-        LUG_LOG.error("Window::recreateSwapchain: changing image count or format requires renderer reinitialization");
+        LUG_LOG.error("Window::recreateSwapchain: changing format or color space requires renderer reinitialization");
         return FrameStatus::Error;
     }
 
-    // Hold the old views until their last dependent framebuffer has been replaced.
+    // Keep the old image views alive through the last Forward rebuild. No image
+    // may be acquired until all views, including inactive ones, are ready.
     API::Swapchain previous = std::move(_swapchain);
     _swapchain = std::move(next);
     return rebuildSwapchainResources(changes) ? FrameStatus::Ready : FrameStatus::Error;

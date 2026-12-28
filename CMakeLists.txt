@@ -161,6 +161,7 @@ if(BUILD_GPU_TESTS)
         if(WIN32)
             target_sources(lug-materials-capture-tests PRIVATE
                 test/Graphics/Vulkan/WindowMinimization.cpp
+                test/Graphics/Vulkan/MaterialsViews.cpp
                 test/Graphics/Vulkan/AllocationProbe.hpp
                 test/Graphics/Vulkan/BloomFrameTest.cpp
                 test/Graphics/Vulkan/ForwardFrameTest.cpp
@@ -180,6 +181,13 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(profiler-image-count-msaa lug-materials-capture-tests --bloom-image-count --profile --msaa)
             lug_test_capture(profiler-image-count-textured lug-materials-capture-tests --bloom-image-count --profile --textured)
             lug_test_capture(profiler-image-count-textured-msaa lug-materials-capture-tests --bloom-image-count --profile --textured --msaa)
+            lug_test_capture(dynamic-image-count lug-materials-capture-tests --dynamic-image-count --profile)
+            lug_test_capture(dynamic-image-count-msaa lug-materials-capture-tests --dynamic-image-count --profile --msaa)
+            lug_test_capture(dynamic-image-count-textured lug-materials-capture-tests --dynamic-image-count --profile --textured)
+            lug_test_capture(dynamic-image-count-textured-msaa lug-materials-capture-tests --dynamic-image-count --profile --textured --msaa)
+            lug_test_capture(dynamic-image-count-views lug-materials-capture-tests --two-views)
+            lug_test_capture(dynamic-image-count-views-msaa lug-materials-capture-tests --two-views --msaa)
+            lug_test_capture(dynamic-image-count-failure lug-materials-capture-tests --rebuild-failure)
             lug_test_capture(swapchain-resources lug-materials-capture-tests --swapchain-resources)
             lug_test_capture(swapchain-resources-msaa lug-materials-capture-tests --swapchain-resources --msaa)
             lug_test_capture(minimize lug-materials-capture-tests --minimize)
@@ -200,7 +208,10 @@ if(BUILD_GPU_TESTS)
                         WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
                     add_test(NAME graphics.shadow.profiler-image-count-${resolution}
                         COMMAND lug-shadow-frame-tests ${resolution} --profile WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
-                    set_tests_properties(graphics.shadow.image-count-${resolution} graphics.shadow.profiler-image-count-${resolution} PROPERTIES
+                    add_test(NAME graphics.shadow.dynamic-image-count-${resolution}
+                        COMMAND lug-shadow-frame-tests ${resolution} --dynamic-image-count WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                    set_tests_properties(graphics.shadow.image-count-${resolution} graphics.shadow.profiler-image-count-${resolution}
+                        graphics.shadow.dynamic-image-count-${resolution} PROPERTIES
                         LABELS "gpu;vulkan;window" TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                         FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
                 endforeach()
@@ -213,6 +224,10 @@ if(BUILD_GPU_TESTS)
                 graphics.capture.bloom-image-count-textured graphics.capture.bloom-image-count-textured-msaa
                 graphics.capture.profiler-image-count graphics.capture.profiler-image-count-msaa
                 graphics.capture.profiler-image-count-textured graphics.capture.profiler-image-count-textured-msaa
+                graphics.capture.dynamic-image-count graphics.capture.dynamic-image-count-msaa
+                graphics.capture.dynamic-image-count-textured graphics.capture.dynamic-image-count-textured-msaa
+                graphics.capture.dynamic-image-count-views graphics.capture.dynamic-image-count-views-msaa
+                graphics.capture.dynamic-image-count-failure
                 graphics.capture.swapchain-resources graphics.capture.swapchain-resources-msaa PROPERTIES
                 TIMEOUT 90 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
         endif()

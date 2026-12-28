@@ -80,6 +80,27 @@ InspectorReadback* InspectorReadback::_active = nullptr;
 
 constexpr unsigned tile = 128;
 
+void checkIdentical(const ImageReadback::Pixels& before, const ImageReadback::Pixels& after) {
+    CHECK(before.width == after.width && before.height == after.height && before.format == after.format);
+    CHECK(!before.bytes.empty() && before.bytes.size() == after.bytes.size());
+    if (before.bytes == after.bytes) return;
+
+    const auto count = size_t(before.width) * before.height;
+    CHECK(count && before.bytes.size() % count == 0);
+    const auto stride = before.bytes.size() / count;
+    size_t different = 0;
+    for (size_t i = 0; i < before.bytes.size(); i += stride) {
+        if (std::equal(before.bytes.data() + i, before.bytes.data() + i + stride, after.bytes.data() + i)) continue;
+        if (++different > 5) continue;
+        std::cerr << "Pixel (" << (i / stride) % before.width << "," << (i / stride) / before.width << ")";
+        for (size_t j = i; j < i + stride; ++j) {
+            std::cerr << " " << unsigned(before.bytes[j]) << "->" << unsigned(after.bytes[j]);
+        }
+        std::cerr << '\n';
+    }
+    throw std::runtime_error(std::to_string(different) + " different pixels after swapchain recreation");
+}
+
 // Compare actual raw-depth previews, not just distinct Vulkan handles.
 void checkPreviews(const ImageReadback::Pixels& pixels, unsigned layers) {
     std::set<std::vector<float>> previews;
@@ -185,7 +206,8 @@ struct ShadowFrameTest {
     }
 
     static int run(int argc, char* argv[]) {
-        const bool profile = argc == 3 && std::string(argv[2]) == "--profile";
+        const bool dynamic = argc == 3 && std::string(argv[2]) == "--dynamic-image-count";
+        const bool profile = dynamic || (argc == 3 && std::string(argv[2]) == "--profile");
         CHECK(argc == 2 || profile);
         const auto resolution = static_cast<uint32_t>(std::stoul(argv[1]));
         Application app;
@@ -222,12 +244,16 @@ struct ShadowFrameTest {
         std::cout << "Sponza " << renderer.getPhysicalDeviceInfo()->properties.deviceName
                   << " comparison=" << renderer.usesShadowComparison() << '\n';
 
-        const auto draw = [&](bool show, bool capture) {
+        const auto draw = [&](bool show, bool capture, SwapchainStep step = {}) {
             app.getInput().beginFrame();
             ::lug::Window::Event event;
             while (window.pollEvent(event)) CHECK(event.type != ::lug::Window::Event::Type::Close);
-            const bool recreating = window._swapchainStatus.needsRecreation();
-            CHECK(renderer.beginFrame(::lug::System::Time{16667}) == FrameStatus::Ready);
+            const bool recreating = step.minimum || window._swapchainStatus.needsRecreation();
+            if (step.minimum) {
+                beginSwapchainFrame(app, title, step);
+            } else {
+                CHECK(renderer.beginFrame(::lug::System::Time{16667}) == FrameStatus::Ready);
+            }
             if (recreating) timings.recreated();
             const auto layers = settings.enabled ? settings.cascadeCount : 0u;
             if (show) {
@@ -283,12 +309,20 @@ struct ShadowFrameTest {
             const auto before = draw(show, true);
             draw(show, false); // Leave a normal frame in flight, including any inspector reads.
             const auto last = renderer.getRenderStats().frame.frameNumber;
-            if (!replace(window, view, forward, settings, minimum)) return;
-            timings.recreated();
-            const auto after = draw(show, true);
+            SwapchainStep step;
+            if (dynamic) {
+                step.minimum = minimum;
+                step.restore = show && minimum == 2 && count == 4;
+            } else {
+                if (!replace(window, view, forward, settings, minimum)) return;
+                timings.recreated();
+            }
+            const auto after = draw(show, true, step);
+            if (dynamic && settings.enabled) {
+                inspect(*forward._shadowMapPass, window.getSwapchain().getImages().size(), settings);
+            }
             CHECK(renderer.getRenderStats().frame.frameNumber == last + 1);
-            CHECK(before.width == after.width && before.height == after.height && before.format == after.format);
-            CHECK(!before.bytes.empty() && before.bytes == after.bytes);
+            checkIdentical(before, after);
             if (profile) {
                 for (int i = 0; !renderer.getRenderStats().frame.gpu.frameNumber; ++i) {
                     CHECK(i < 12);
@@ -324,6 +358,21 @@ struct ShadowFrameTest {
                 }
             }
             CHECK(inspectorFrames > inspectorBefore);
+        }
+
+        if (dynamic) {
+            // Simultaneous extent/count changes with live inspector reads.
+            const auto before = draw(true, true);
+            draw(true, false);
+            const auto count = window.getSwapchain().getImages().size();
+            const auto small = draw(true, true, {2, 960, 540});
+            const auto reduced = window.getSwapchain().getImages().size();
+            changes += reduced != count;
+            CHECK(small.width == 960 && small.height == 540);
+            const auto after = draw(true, true, {3, 1280, 720});
+            changes += window.getSwapchain().getImages().size() != reduced;
+            checkIdentical(before, after);
+            std::cout << "Exact resize round trip inspector=1 pixels=" << after.width * after.height << '\n';
         }
 
         // Ordinary resize and MSAA changes must keep every depth array intact.

@@ -9,7 +9,7 @@ namespace {
 using Vulkan::Render::SwapchainConfig;
 using Vulkan::Render::SwapchainChanges;
 
-TEST(SwapchainChanges, ClassifiesAllCombinationsAndKeepsForwardGuarded) {
+TEST(SwapchainChanges, OnlySurfaceFormatChangesRequireRendererReinitialization) {
     const SwapchainChanges::Properties before{{1280, 720}, 3, {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
     for (unsigned mask = 0; mask < 8; ++mask) {
         SCOPED_TRACE(mask);
@@ -21,14 +21,16 @@ TEST(SwapchainChanges, ClassifiesAllCombinationsAndKeepsForwardGuarded) {
         EXPECT_EQ(bool(mask & 1), changes.extentChanged);
         EXPECT_EQ(bool(mask & 2), changes.imageCountChanged);
         EXPECT_EQ(bool(mask & 4), changes.formatChanged);
-        EXPECT_EQ(bool(mask & 6), changes.requiresRendererReinitialization());
+        EXPECT_EQ(bool(mask & 4), changes.requiresRendererReinitialization());
     }
 
     auto after = before;
     ++after.extent.height;
     EXPECT_TRUE(SwapchainChanges::between(before, after).extentChanged);
+    after = before;
     after.format.colorSpace = VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT;
     EXPECT_TRUE(SwapchainChanges::between(before, after).formatChanged);
+    EXPECT_TRUE(SwapchainChanges::between(before, after).requiresRendererReinitialization());
 }
 
 TEST(SwapchainChanges, TracksSuccessiveImageCountsIndependentlyOfExtent) {
@@ -38,6 +40,7 @@ TEST(SwapchainChanges, TracksSuccessiveImageCountsIndependentlyOfExtent) {
         next.imageCount = count;
         const auto changes = SwapchainChanges::between(current, next);
         EXPECT_EQ(current.imageCount != count, changes.imageCountChanged);
+        EXPECT_FALSE(changes.requiresRendererReinitialization());
         EXPECT_FALSE(changes.formatChanged);
         EXPECT_FALSE(changes.extentChanged);
         current = next;

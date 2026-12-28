@@ -953,15 +953,15 @@ void Forward::destroyFrameData() {
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
-    // Keep the public guard until the window can coordinate a change across all views.
-    if (imageViews.empty() || imageViews.size() != _framesData.size()) {
+    if (imageViews.empty() || _framesData.empty()) {
         return false;
     }
 
     // All images in this view share one extent and sample count.
     const auto& first = _framesData.front().framebuffer;
     const auto& extent = _renderView.getViewport().extent;
-    const bool rebuildOffscreen = !static_cast<VkImage>(first.depthBuffer.image) ||
+    const bool rebuildOffscreen = imageViews.size() != _framesData.size() ||
+        !static_cast<VkImage>(first.depthBuffer.image) ||
         first.antialiasing != _renderer.getAntialiasing() ||
         first.depthBuffer.image.getExtent().width != static_cast<uint32_t>(extent.width) ||
         first.depthBuffer.image.getExtent().height != static_cast<uint32_t>(extent.height);

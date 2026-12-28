@@ -28,6 +28,7 @@
 
 void testFrameStatus(Application& app);
 #if defined(LUG_SYSTEM_WINDOWS)
+int testMaterialsViews(Application& app, const char* title, bool msaa);
 void testSwapchainResources(Application& app, const char* title);
 void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
 #endif
@@ -116,6 +117,7 @@ int run(int argc, char* argv[]) {
     const bool enabled = !option("--disabled");
     const bool msaa = option("--msaa");
     const bool textured = option("--textured");
+    const bool dynamic = option("--dynamic-image-count");
     std::string exportDirectory;
     for (int i = 1; i < argc; ++i) {
         if (std::string{argv[i]} == "--export") {
@@ -134,7 +136,7 @@ int run(int argc, char* argv[]) {
     }
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
-    if (option("--bloom-image-count")) {
+    if (option("--bloom-image-count") || dynamic) {
         app.getGraphicsInfo().rendererInitInfo.gpuProfiling = option("--profile");
     }
     CHECK(app.init(argc, argv));
@@ -145,6 +147,9 @@ int run(int argc, char* argv[]) {
     }
 
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--two-views")) {
+        return testMaterialsViews(app, title, msaa);
+    }
     if (option("--minimize")) {
         testWindowMinimization(app, captureTest::findWindow(title), msaa);
         return 0;
@@ -158,7 +163,7 @@ int run(int argc, char* argv[]) {
     CHECK(probe);
     auto& capture = *probe;
     std::unique_ptr<GpuProfilerProbe> timings;
-    if (option("--bloom-image-count")) {
+    if (option("--bloom-image-count") || dynamic) {
         CHECK(renderer.getInfo().gpuProfiling == option("--profile"));
         if (option("--profile") && !GpuProfilerProbe::supported(renderer)) {
             std::cout << "SKIP graphics timestamps unavailable\n";
@@ -170,14 +175,8 @@ int run(int argc, char* argv[]) {
     std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
               << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
 
-    const auto draw = [&](bool overlay = false) {
-        app.getInput().beginFrame();
-        lug::Window::Event event;
-        while (window.pollEvent(event)) {
-            CHECK(event.type != lug::Window::Event::Type::Close);
-        }
-        const lug::System::Time elapsed{16667};
-        CHECK(renderer.beginFrame(elapsed) == FrameStatus::Ready);
+    const lug::System::Time elapsed{16667};
+    const auto present = [&](bool overlay) {
         if (overlay) {
             app.onFrame(elapsed);
             ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
@@ -193,8 +192,22 @@ int run(int argc, char* argv[]) {
         return stats.frameNumber;
     };
 
+    const auto draw = [&](bool overlay = false) {
+        app.getInput().beginFrame();
+        lug::Window::Event event;
+        while (window.pollEvent(event)) {
+            CHECK(event.type != lug::Window::Event::Type::Close);
+        }
+        CHECK(renderer.beginFrame(elapsed) == FrameStatus::Ready);
+        return present(overlay);
+    };
+
     const auto firstFrame = draw();
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--rebuild-failure")) {
+        testSwapchainRebuildFailure(app);
+        return 0;
+    }
     if (option("--image-count")) {
         const auto* context = ImGui::GetCurrentContext();
         const auto original = static_cast<VkSwapchainKHR>(window.getSwapchain());
@@ -339,7 +352,7 @@ int run(int argc, char* argv[]) {
         checkPlane(before.after, after.after);
     };
 
-    if (option("--bloom-image-count")) {
+    if (option("--bloom-image-count") || dynamic) {
         struct Step { uint32_t minimum; State pending; };
         const Step steps[] = {{3, State::Submitted}, {2, State::Submitted}, {3, State::Requested}, {4, State::Submitted},
                               {2, State::Ready}, {4, State::Requested}, {3, State::Submitted}};
@@ -364,7 +377,13 @@ int run(int argc, char* argv[]) {
                 }
                 CHECK(capture.getState() == step.pending);
                 const auto last = renderer.getRenderStats().frame.frameNumber;
-                const bool supported = replaceBloomSwapchain(app, step.minimum);
+                bool supported = true;
+                if (dynamic) {
+                    app.getInput().beginFrame();
+                    beginSwapchainFrame(app, title, {step.minimum, 0, 0, step.pending == State::Ready});
+                } else {
+                    supported = replaceBloomSwapchain(app, step.minimum);
+                }
                 if (supported) timings->recreated();
                 if (step.pending != State::Requested) {
                     if (supported) CHECK(capture.getState() == State::Ready);
@@ -372,7 +391,7 @@ int run(int argc, char* argv[]) {
                     CHECK(capture.request(full));
                 }
                 CHECK(capture.getState() == State::Requested);
-                const auto resumed = draw();
+                const auto resumed = dynamic ? present(false) : draw();
                 if (supported) CHECK(resumed == last + 1);
                 const auto& stats = renderer.getRenderStats().frame;
                 CHECK(stats.shadowLayers == 0);
@@ -396,8 +415,34 @@ int run(int argc, char* argv[]) {
                           << after.after.width * after.after.height << " planes=3\n";
             }
         }
+        if (dynamic) {
+            // Recreate while an HDR copy of the previous extent is in flight.
+            // Match against the original pixels once the round trip is complete.
+            CHECK(capture.request(full));
+            const auto originalId = draw();
+            CHECK(capture.getState() == State::Submitted);
+            const auto count = window.getSwapchain().getImages().size();
+            beginSwapchainFrame(app, title, {2, 960, 540});
+            const auto reduced = window.getSwapchain().getImages().size();
+            changes += reduced != count;
+            timings->recreated();
+            CHECK(capture.getState() == State::Ready);
+            const auto original = take(originalId, false);
+            CHECK(capture.request(full));
+            const auto small = present(true);
+            CHECK(capture.getState() == State::Submitted);
+            beginSwapchainFrame(app, title, {4, 1280, 720});
+            changes += window.getSwapchain().getImages().size() != reduced;
+            timings->recreated();
+            CHECK(capture.getState() == State::Ready);
+            take(small, false, 960, 540);
+            CHECK(capture.request(full));
+            checkIdenticalCaptures(original, take(present(true), false));
+            std::cout << "HDR exact resize round trip planes=3\n";
+        }
         timings->report();
-        std::cout << "PASS Bloom count changes=" << changes << " with live Materials and ImGui\n";
+        std::cout << "PASS " << (dynamic ? "Dynamic" : "Bloom") << " count changes=" << changes
+                  << " with live Materials and ImGui\n";
         return changes ? 0 : 77;
     }
 

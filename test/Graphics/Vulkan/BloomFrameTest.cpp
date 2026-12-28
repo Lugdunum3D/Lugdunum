@@ -77,8 +77,7 @@ struct BloomFrameTest {
         const auto* capture = forward.getToneMappingCapture();
         const auto& allocator = renderer.getDescriptorSetAllocator();
 
-        // The helper installs real WSI images after waiting for the device. Only
-        // this fixture binds the isolated passes while the renderer guard is active.
+        // Rebind each pass separately to measure Bloom's allocations in isolation.
         return replaceTestSwapchain(window, minimum, [&](const API::Swapchain& chain) {
             const auto count = chain.getImages().size();
             const bool resized = before != count;
