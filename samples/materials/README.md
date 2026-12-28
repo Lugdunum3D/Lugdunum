@@ -47,3 +47,22 @@ foreach ($rig in 'classic', 'workshop', 'garage', 'garage-pex') {
 Each invocation exports six fixed views at 1280 × 720 without bloom or UI. Each manifest records the native input, background and final pixels, the CPU tone-mapping reference, and the error map. Add `--msaa` to the test command for 4×. Keep these exports separate from the historical 18-view Materials inspector dataset.
 
 With both panoramas installed, run `ctest --test-dir build -R lighting-switch -V` from the repository root for the 1× and 4× switching tests. They check the first frames after switching, all eight lighting combinations, camera motion, a missing panorama and 100 consecutive cached switches. Times measure the CPU call to change lighting, including synchronous map generation on first use. To export the same 24 views from a single process, run `lug-materials-capture-tests --switch-lighting --export <empty-directory>` from the runtime directory.
+
+### Stress lighting and track resources
+
+With the same assets and test target, run the two serial tests below from the repository root. Configure the Vulkan loader to find the Khronos validation layer first. Check for `Synchronization` in its startup diagnostics when running with informational messages enabled.
+
+```powershell
+$env:VK_INSTANCE_LAYERS = "VK_LAYER_KHRONOS_validation"
+$env:VK_LAYER_VALIDATE_SYNC = "true"
+ctest --test-dir build -R lighting-stress -V
+```
+
+Each test presents one initial grid, then runs 1,000 transitions with the same deterministic camera path and selection order. The 13 material variants (grid, four calibration spheres and eight iron masks) each visit Classic and all eight lighting combinations in the three HDR presets, with bloom off and on. This gives 650 distinct configurations before counting camera motion. The first 500 transitions warm up the caches. The tests check draw counts, texture bindings, resource and descriptor pool stability, and the release of explicit Vulkan allocations at shutdown.
+
+CTest writes `materials-stress-1x.csv` and `materials-stress-4x.csv` in the build directory. To choose another output directory, run `lug-materials-capture-tests --stress-lighting --export <directory>` from the Materials runtime directory, adding `--msaa` for 4×. Use a separate directory for each campaign to retain earlier runs.
+
+- `ibl_and_sun` uses bits 1, 2 and 4 for diffuse IBL, specular IBL and the directional light. Classic uses four point lights. `iron` uses bits 1, 2 and 4 for base color, metallic/roughness and normal textures.
+- `change_ms` measures CPU time to update the subject, camera, lighting and bloom before rendering. The first use of a panorama includes synchronous map generation.
+- `vk_allocations` counts successful explicit Vulkan allocations since process start. `vk_live` and `vk_bytes` count the allocations still held by Lugdunum across all memory types.
+- Windows reports process private bytes, working set and DXGI local and non-local usage for the process. Unavailable counters are left blank. These values can overlap with Vulkan allocations and include driver or validation overhead. Do not sum them.

@@ -1,5 +1,6 @@
 #include "Application.hpp"
 #include "MaterialsCaptureReport.hpp"
+#include "MaterialsStress.hpp"
 #include "CaptureWindow.hpp"
 
 #include <algorithm>
@@ -133,6 +134,11 @@ int run(int argc, char* argv[]) {
         }
     }
     CHECK(!lighting || (enabled && !textured && !option("--timings")));
+    if (option("--stress-lighting")) {
+        CHECK(enabled && !lighting && !switching && !textured && !option("--timings"));
+        materials::runLightingStress(msaa, exportDirectory);
+        return 0;
+    }
     Application app;
     app.getRenderWindowInfo().allowReadback = enabled;
     constexpr char title[] = "Lugdunum Materials capture test";

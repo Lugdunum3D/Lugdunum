@@ -66,6 +66,16 @@ public:
      */
     Resource::SharedPtr<Resource> loadFile(const std::string& filename);
 
+    // Count resources owned by this manager on demand, including inactive variants.
+    struct Stats {
+        std::size_t total{0};
+        std::size_t materials{0};
+        std::size_t textures{0};
+        std::size_t skyBoxes{0};
+        std::size_t pipelines{0};
+    };
+    Stats getStats() const;
+
 private:
     Renderer& _renderer;
     std::vector<std::unique_ptr<Resource>> _resources;
@@ -77,7 +87,7 @@ private:
      */
     std::unordered_map<std::string, std::unique_ptr<Loader>> _loaders;
 
-    std::mutex _mutex;
+    mutable std::mutex _mutex;
 };
 
 #include <lug/Graphics/ResourceManager.inl>

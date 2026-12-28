@@ -147,6 +147,8 @@ if(BUILD_GPU_TESTS)
         add_executable(lug-materials-capture-tests
             test/Graphics/Vulkan/MaterialsCapture.cpp
             test/Graphics/Vulkan/MaterialsCaptureReport.hpp
+            test/Graphics/Vulkan/MaterialsStress.cpp
+            test/Graphics/Vulkan/MaterialsStress.hpp
             samples/common/LightingPreset.cpp
             samples/materials/src/Application.cpp
             samples/materials/src/RustedIron.cpp
@@ -154,6 +156,9 @@ if(BUILD_GPU_TESTS)
         )
         target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include)
         target_link_libraries(lug-materials-capture-tests PRIVATE lug-sample-benchmark)
+        if(WIN32)
+            target_link_libraries(lug-materials-capture-tests PRIVATE dxgi psapi)
+        endif()
         add_executable(lug-emissive-chart-tests test/Graphics/Vulkan/EmissiveChart.cpp)
 
         # Both tests run against the same staged Forward shaders and runtime DLLs.
@@ -183,6 +188,10 @@ if(BUILD_GPU_TESTS)
         if("workshop" IN_LIST LUG_MATERIALS_LIGHTS AND "garage" IN_LIST LUG_MATERIALS_LIGHTS)
             lug_test_capture(lighting-switch lug-materials-capture-tests --switch-lighting)
             lug_test_capture(lighting-switch-msaa lug-materials-capture-tests --switch-lighting --msaa)
+            lug_test_capture(lighting-stress lug-materials-capture-tests --stress-lighting --export "${CMAKE_CURRENT_BINARY_DIR}")
+            lug_test_capture(lighting-stress-msaa lug-materials-capture-tests --stress-lighting --msaa --export "${CMAKE_CURRENT_BINARY_DIR}")
+            set_tests_properties(graphics.capture.lighting-stress graphics.capture.lighting-stress-msaa
+                PROPERTIES TIMEOUT 240 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
         endif()
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
