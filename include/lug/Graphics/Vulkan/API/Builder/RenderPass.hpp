@@ -13,7 +13,7 @@ class Device;
 
 namespace Builder {
 
-class RenderPass {
+class LUG_GRAPHICS_API RenderPass {
 public:
     using AttachmentIndex = const VkAttachmentDescription*;
     using SubpassIndex = const VkSubpassDescription*;

@@ -126,6 +126,7 @@
     macro(vkBindBufferMemory)                           \
     macro(vkMapMemory)                                  \
     macro(vkFlushMappedMemoryRanges)                    \
+    macro(vkInvalidateMappedMemoryRanges)               \
     macro(vkUnmapMemory)                                \
     macro(vkCmdSetViewport)                             \
     macro(vkCmdSetScissor)                              \
@@ -147,6 +148,7 @@
     macro(vkCmdCopyImage)                               \
     macro(vkCmdBlitImage)                               \
     macro(vkCmdCopyBufferToImage)                       \
+    macro(vkCmdCopyImageToBuffer)                       \
     macro(vkCreateDescriptorSetLayout)                  \
     macro(vkCreateDescriptorPool)                       \
     macro(vkAllocateDescriptorSets)                     \

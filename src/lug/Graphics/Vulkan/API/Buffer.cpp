@@ -57,11 +57,13 @@ void Buffer::destroy() {
     }
 }
 
-void Buffer::bindMemory(const DeviceMemory& deviceMemory, VkDeviceSize memoryOffset) {
-    _deviceMemory = &deviceMemory;
-    _deviceMemoryOffset = memoryOffset;
-
-    vkBindBufferMemory(static_cast<VkDevice>(*_device), static_cast<VkBuffer>(_buffer), static_cast<VkDeviceMemory>(deviceMemory), memoryOffset);
+VkResult Buffer::bindMemory(const DeviceMemory& deviceMemory, VkDeviceSize memoryOffset) {
+    const auto result = vkBindBufferMemory(static_cast<VkDevice>(*_device), _buffer, static_cast<VkDeviceMemory>(deviceMemory), memoryOffset);
+    if (result == VK_SUCCESS) {
+        _deviceMemory = &deviceMemory;
+        _deviceMemoryOffset = memoryOffset;
+    }
+    return result;
 }
 
 bool Buffer::updateData(const void* data, VkDeviceSize size, VkDeviceSize offset) const {

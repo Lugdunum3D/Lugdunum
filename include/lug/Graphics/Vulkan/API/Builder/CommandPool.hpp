@@ -14,7 +14,7 @@ class QueueFamily;
 
 namespace Builder {
 
-class CommandPool {
+class LUG_GRAPHICS_API CommandPool {
 public:
     CommandPool(const API::Device& device, const API::QueueFamily& queueFamily);
 

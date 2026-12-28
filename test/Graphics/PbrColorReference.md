@@ -12,6 +12,20 @@ test\runGraphicsUnitTests.exe --gtest_filter=Pbr*:MaterialsReference.*
 
 The color and chart tests also build with samples disabled. The tests for the Materials scene and its background require samples.
 
+## Offscreen GPU readback
+
+The [Vulkan test](Vulkan/ImageReadback.cpp) runs independently of `BUILD_TESTS` and `BUILD_SAMPLES`. It needs a Vulkan device. From the repository root with a configured Ninja `build` directory and the engine dependencies on the search path, run the following in an x64 developer command prompt. The two environment variables enable validation when the Khronos layer is installed and discoverable.
+
+```bat
+cmake -S . -B build -DBUILD_GPU_TESTS=ON
+cmake --build build --target lug-image-readback-tests
+set VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+set VK_LAYER_VALIDATE_SYNC=1
+ctest --test-dir build -V -R graphics.image-readback
+```
+
+The test checks native bytes, RGBA channel order, image layout restoration and reuse across sizes. A separate render pass clears a 1280 × 720 FP16 attachment to (8, 4, 0.125, 1). Every texel must match exactly. This checks the capture path before testing lighting or tone mapping.
+
 ## Reading the chart
 
 The [4 × 4 chart](PbrColorReference.hpp) is ordered left to right, starting at the top. Inputs are linear RGB. Read the center of each patch. The first 11 patches span black through 8, followed by red, green, blue and two mixed HDR colors. Keep the overlay, MSAA, sky and bloom off for a single-pixel comparison.

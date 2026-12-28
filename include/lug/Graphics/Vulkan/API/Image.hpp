@@ -56,6 +56,8 @@ public:
     const DeviceMemory* getDeviceMemory() const;
     VkDeviceSize getDeviceMemoryOffset() const;
     VkFormat getFormat() const;
+    VkImageUsageFlags getUsage() const { return _usage; }
+    VkSampleCountFlagBits getSampleCount() const { return _sampleCount; }
 
     // Return first format supported by given features and tiling
     static VkFormat findSupportedFormat(const Device& device, const std::set<VkFormat>& formats, VkImageTiling tiling, VkFormatFeatureFlags features);
@@ -72,10 +74,11 @@ private:
     const DeviceMemory* _deviceMemory{nullptr};
     VkDeviceSize _deviceMemoryOffset{0};
 
-    Extent _extent;
-    VkFormat _format;
-    VkImageAspectFlags _aspect;
-    bool _swapchainImage;
+    Extent _extent{};
+    VkFormat _format{VK_FORMAT_UNDEFINED};
+    VkImageUsageFlags _usage{0};
+    VkSampleCountFlagBits _sampleCount{VK_SAMPLE_COUNT_1_BIT};
+    bool _swapchainImage{false};
 
     VkMemoryRequirements _requirements{};
 };

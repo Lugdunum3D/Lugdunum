@@ -104,6 +104,20 @@ if(BUILD_INPUT_TESTS)
     add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
 endif()
 
+# Standalone GPU checks use the engine's Vulkan loader and do not open a window.
+option(BUILD_GPU_TESTS "Build the offscreen Vulkan tests" OFF)
+if(BUILD_GPU_TESTS)
+    enable_testing()
+    add_executable(lug-image-readback-tests test/Graphics/Vulkan/ImageReadback.cpp)
+    target_link_libraries(lug-image-readback-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
+    set_target_properties(lug-image-readback-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
+    add_test(NAME graphics.image-readback COMMAND lug-image-readback-tests)
+    set_tests_properties(graphics.image-readback PROPERTIES
+        LABELS "gpu;vulkan"
+        TIMEOUT 60
+        FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+endif()
+
 # unit test
 if(BUILD_TESTS)
     # Note: enable_testing() MUST be on the top level CMakeLists.txt
