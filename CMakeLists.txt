@@ -17,6 +17,9 @@ endif()
 # project name
 project(Lugdunum C CXX)
 
+include(cmake/CheckNinjaDependencies.cmake)
+lug_check_ninja_dependencies()
+
 # version
 set(VERSION_MAJOR 0)
 set(VERSION_MINOR 1)
