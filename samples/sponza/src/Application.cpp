@@ -20,6 +20,7 @@ Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
     auto& renderer = getGraphicsInfo().rendererInitInfo;
     renderer.antialiasing = lug::Graphics::Renderer::Antialiasing::NoAA;
     renderer.bloomEnabled = false;
+    renderer.gpuProfiling = true;
 }
 
 bool Application::init(int argc, char* argv[]) {
@@ -32,9 +33,9 @@ bool Application::init(int argc, char* argv[]) {
             return false;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
+        getGraphicsInfo().rendererInitInfo.gpuProfiling = _benchmark->usesTimings();
     }
 
-    getGraphicsInfo().rendererInitInfo.gpuProfiling = !_benchmark || _benchmark->usesTimings();
     if (_benchmark && _benchmark->isPostProcess()) {
         _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
     }

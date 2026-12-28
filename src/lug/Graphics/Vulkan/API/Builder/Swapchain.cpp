@@ -92,9 +92,9 @@ bool Swapchain::build(API::Swapchain& swapchain, VkResult* returnResult) {
         sharingMode = VK_SHARING_MODE_CONCURRENT;
     }
 
-    // Check the image counts
-    if (info->swapchain.capabilities.maxImageCount > 0 && info->swapchain.capabilities.maxImageCount < _minImageCount) {
-        LUG_LOG.error("RendererWindow: Not enough images ({} required), found {}", _minImageCount, info->swapchain.capabilities.maxImageCount);
+    const auto& caps = info->swapchain.capabilities;
+    if (_minImageCount < caps.minImageCount || (caps.maxImageCount && _minImageCount > caps.maxImageCount)) {
+        LUG_LOG.error("Swapchain::build: Unsupported minimum image count {}", _minImageCount);
         return false;
     }
 

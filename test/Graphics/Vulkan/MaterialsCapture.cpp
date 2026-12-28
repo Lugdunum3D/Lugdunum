@@ -2,11 +2,14 @@
 #include "MaterialsCaptureReport.hpp"
 #include "MaterialsStress.hpp"
 #include "CaptureWindow.hpp"
+#include "GpuProfilerProbe.hpp"
+#include "SwapchainFrameTest.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,9 +28,17 @@
 #include <lug/System/Logger/Logger.hpp>
 #include <lug/System/Logger/OstreamHandler.hpp>
 
+void testFrameStatus(Application& app);
+#if defined(LUG_SYSTEM_WINDOWS)
+int testMaterialsViews(Application& app, const char* title, bool msaa);
+void testSwapchainResources(Application& app, const char* title);
+void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
+#endif
+
 namespace {
 
 namespace vk = lug::Graphics::Vulkan;
+using lug::Graphics::FrameStatus;
 using Capture = vk::Render::ToneMappingCapture;
 using Readback = vk::Render::ImageReadback;
 using State = Capture::State;
@@ -51,7 +62,7 @@ Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
     vk::API::Builder::Fence fenceBuilder{device};
     CHECK(fenceBuilder.build(fence));
 
-    CHECK(renderer.beginFrame(lug::System::Time{16667}));
+    CHECK(renderer.beginFrame(lug::System::Time{16667}) == FrameStatus::Ready);
     CHECK(window.render());
     for (auto& view : window.getRenderViews()) {
         CHECK(view->endFrame());
@@ -67,7 +78,7 @@ Readback::Pixels reference(vk::Renderer& renderer, vk::Render::Window& window) {
     CHECK(queue->submit(commands, {}, {}, {}, static_cast<VkFence>(fence)));
     probe.submitted(fence);
     CHECK(fence.wait() && probe.tryRead(pixels) == VK_SUCCESS);
-    CHECK(window.endFrame());
+    CHECK(window.endFrame() == FrameStatus::Ready);
     return pixels;
 }
 
@@ -116,6 +127,7 @@ int run(int argc, char* argv[]) {
     const bool enabled = !option("--disabled");
     const bool msaa = option("--msaa");
     const bool textured = option("--textured");
+    const bool dynamic = option("--dynamic-image-count");
     const bool switching = option("--switch-lighting");
     bool lighting = false;
     std::vector<char*> sampleArgs{argv[0]};
@@ -140,16 +152,38 @@ int run(int argc, char* argv[]) {
         return 0;
     }
     Application app;
-    app.getRenderWindowInfo().allowReadback = enabled;
+    app.getRenderWindowInfo().allowReadback = enabled && !option("--minimize");
     constexpr char title[] = "Lugdunum Materials capture test";
     app.getRenderWindowInfo().windowInitInfo.title = title;
+    if (option("--swapchain-resources")) {
+        // A title bar imposes a minimum client width on Windows.
+        app.getRenderWindowInfo().windowInitInfo.style = lug::Window::Style::None;
+    }
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
-    const int count = static_cast<int>(sampleArgs.size());
+    if (option("--bloom-image-count") || dynamic) {
+        app.getGraphicsInfo().rendererInitInfo.gpuProfiling = option("--profile");
+    }
+    const int sampleArgc = static_cast<int>(sampleArgs.size());
     sampleArgs.push_back(nullptr);
-    CHECK(app.init(count, sampleArgs.data()));
+    CHECK(app.init(sampleArgc, sampleArgs.data()));
     // The interactive fallback must never silently replace a requested reference.
     CHECK(!lighting || option(std::string{"--lighting="} + app.rig().key));
+
+    if (option("--frame-status")) {
+        testFrameStatus(app);
+        return 0;
+    }
+
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--two-views")) {
+        return testMaterialsViews(app, title, msaa);
+    }
+    if (option("--minimize")) {
+        testWindowMinimization(app, captureTest::findWindow(title), msaa);
+        return 0;
+    }
+#endif
 
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
@@ -157,30 +191,28 @@ int run(int argc, char* argv[]) {
     auto* probe = view.getRenderTechnique()->getToneMappingCapture();
     CHECK(probe);
     auto& capture = *probe;
+    std::unique_ptr<GpuProfilerProbe> timings;
+    if (option("--bloom-image-count") || dynamic) {
+        CHECK(renderer.getInfo().gpuProfiling == option("--profile"));
+        if (option("--profile") && !GpuProfilerProbe::supported(renderer)) {
+            std::cout << "SKIP graphics timestamps unavailable\n";
+            return 77;
+        }
+        timings = std::make_unique<GpuProfilerProbe>(renderer, window);
+    }
     constexpr auto full = Capture::Mode::WithBackground;
     std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
               << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
 
-    double switchMs = 0.;
-    const auto draw = [&](bool overlay = false, const materials::LightingSettings* next = nullptr) {
-        app.getInput().beginFrame();
-        lug::Window::Event event;
-        while (window.pollEvent(event)) {
-            CHECK(event.type != lug::Window::Event::Type::Close);
-        }
-        const lug::System::Time elapsed{16667};
-        CHECK(renderer.beginFrame(elapsed));
-        if (next) {
-            // Same point in the frame as the interactive controls, with previous submissions in flight.
-            const auto start = std::chrono::steady_clock::now();
-            CHECK(app.setLighting(*next));
-            switchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        }
+    const lug::System::Time elapsed{16667};
+    const auto present = [&](bool overlay) {
         if (overlay) {
             app.onFrame(elapsed);
             ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
         }
-        CHECK(renderer.endFrame());
+        const bool capturing = capture.getState() == State::Requested;
+        CHECK(renderer.endFrame() == FrameStatus::Ready);
+        if (timings) timings->presented(capturing);
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u));
         CHECK(stats.skyBoxDrawCalls == 0);
@@ -190,7 +222,40 @@ int run(int argc, char* argv[]) {
         return stats.frameNumber;
     };
 
+    double switchMs = 0.;
+    const auto draw = [&](bool overlay = false, const materials::LightingSettings* next = nullptr) {
+        app.getInput().beginFrame();
+        lug::Window::Event event;
+        while (window.pollEvent(event)) {
+            CHECK(event.type != lug::Window::Event::Type::Close);
+        }
+        CHECK(renderer.beginFrame(elapsed) == FrameStatus::Ready);
+        if (next) {
+            // Switch during an acquired frame, with previous submissions still in flight.
+            const auto start = std::chrono::steady_clock::now();
+            CHECK(app.setLighting(*next));
+            switchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+        return present(overlay);
+    };
+
     const auto firstFrame = draw();
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--rebuild-failure")) {
+        testSwapchainRebuildFailure(app);
+        return 0;
+    }
+    if (option("--image-count")) {
+        const auto* context = ImGui::GetCurrentContext();
+        const auto original = static_cast<VkSwapchainKHR>(window.getSwapchain());
+        const bool exercised = testSwapchainFrameCount(app);
+        CHECK(ImGui::GetCurrentContext() == context);
+        CHECK(static_cast<VkSwapchainKHR>(window.getSwapchain()) == original);
+        CHECK(draw(true) == firstFrame + 1);
+        std::cout << "Materials resumed with " << renderer.getRenderStats().frame.sceneDrawCalls << " draws and ImGui\n";
+        return exercised ? 0 : 77;
+    }
+#endif
     const auto& output = window.getSwapchain().getImages().front();
     CHECK(output.isSwapchainImage() && !output.getDeviceMemory());
     if (!enabled) {
@@ -206,6 +271,13 @@ int run(int argc, char* argv[]) {
         return 77;
     }
     CHECK(capture.isSupported() && capture.getState() == State::Idle);
+
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--swapchain-resources")) {
+        testSwapchainResources(app, title);
+        return 0;
+    }
+#endif
 
     if (option("--timings")) {
         const auto& queue = *renderer.getDevice().getQueue("queue_graphics");
@@ -480,6 +552,140 @@ int run(int argc, char* argv[]) {
         return 0;
     }
 
+#if defined(LUG_SYSTEM_WINDOWS)
+    const auto checkIdenticalCaptures = [](const Capture::Frame& before, const Capture::Frame& after) {
+        const auto checkPlane = [&](const Readback::Pixels& a, const Readback::Pixels& b) {
+            CHECK(a.width == before.after.width && a.height == before.after.height);
+            CHECK(b.width == a.width && b.height == a.height && b.format == a.format);
+            CHECK(!a.bytes.empty() && a.bytes == b.bytes);
+        };
+        checkPlane(before.before, after.before);
+        checkPlane(before.background, after.background);
+        checkPlane(before.after, after.after);
+    };
+
+    if (option("--bloom-image-count") || dynamic) {
+        struct Step { uint32_t minimum; State pending; };
+        const Step steps[] = {{3, State::Submitted}, {2, State::Submitted}, {3, State::Requested}, {4, State::Submitted},
+                              {2, State::Ready}, {4, State::Requested}, {3, State::Submitted}};
+        unsigned changes = 0;
+        for (bool bloom : {true, false}) {
+            renderer.isBloomEnabled(bloom);
+            for (const auto& step : steps) {
+                const auto count = window.getSwapchain().getImages().size();
+                for (size_t i = 0; i <= count; ++i) draw();
+                CHECK(capture.request(full));
+                const auto id = draw();
+                CHECK(capture.getState() == State::Submitted);
+                Capture::Frame before;
+                if (step.pending == State::Requested) {
+                    before = take(id, bloom);
+                    CHECK(capture.request(full));
+                } else if (step.pending == State::Ready) {
+                    for (int i = 0; capture.getState() == State::Submitted; ++i) {
+                        CHECK(i < 10);
+                        draw();
+                    }
+                }
+                CHECK(capture.getState() == step.pending);
+                const auto last = renderer.getRenderStats().frame.frameNumber;
+                bool supported = true;
+                if (dynamic) {
+                    app.getInput().beginFrame();
+                    beginSwapchainFrame(app, title, {step.minimum, 0, 0, step.pending == State::Ready});
+                } else {
+                    supported = replaceBloomSwapchain(app, step.minimum);
+                }
+                if (supported) timings->recreated();
+                if (step.pending != State::Requested) {
+                    if (supported) CHECK(capture.getState() == State::Ready);
+                    before = take(id, bloom);
+                    CHECK(capture.request(full));
+                }
+                CHECK(capture.getState() == State::Requested);
+                const auto resumed = dynamic ? present(false) : draw();
+                if (supported) CHECK(resumed == last + 1);
+                const auto& stats = renderer.getRenderStats().frame;
+                CHECK(stats.shadowLayers == 0);
+                CHECK(bloom ? stats.postProcessDrawCalls > 1 : stats.postProcessDrawCalls == 1);
+                const auto after = take(resumed, bloom);
+                checkIdenticalCaptures(before, after);
+                draw(true);
+                if (renderer.getInfo().gpuProfiling) {
+                    // The resumed frame is a capture. Wait for a later ordinary
+                    // frame to come back, without forcing any queue to idle.
+                    for (int i = 0; !renderer.getRenderStats().frame.gpu.frameNumber; ++i) {
+                        CHECK(i < 12);
+                        draw();
+                    }
+                }
+                if (!supported) continue;
+                changes += window.getSwapchain().getImages().size() != count;
+                const char* state = step.pending == State::Submitted ? "submitted" :
+                                    step.pending == State::Ready ? "ready" : "requested";
+                std::cout << "HDR exact bloom=" << bloom << " capture=" << state << " pixels="
+                          << after.after.width * after.after.height << " planes=3\n";
+            }
+        }
+        if (dynamic) {
+            // Recreate while an HDR copy of the previous extent is in flight.
+            // Match against the original pixels once the round trip is complete.
+            CHECK(capture.request(full));
+            const auto originalId = draw();
+            CHECK(capture.getState() == State::Submitted);
+            const auto count = window.getSwapchain().getImages().size();
+            beginSwapchainFrame(app, title, {2, 960, 540});
+            const auto reduced = window.getSwapchain().getImages().size();
+            changes += reduced != count;
+            timings->recreated();
+            CHECK(capture.getState() == State::Ready);
+            const auto original = take(originalId, false);
+            CHECK(capture.request(full));
+            const auto small = present(true);
+            CHECK(capture.getState() == State::Submitted);
+            beginSwapchainFrame(app, title, {4, 1280, 720});
+            changes += window.getSwapchain().getImages().size() != reduced;
+            timings->recreated();
+            CHECK(capture.getState() == State::Ready);
+            take(small, false, 960, 540);
+            CHECK(capture.request(full));
+            checkIdenticalCaptures(original, take(present(true), false));
+            std::cout << "HDR exact resize round trip planes=3\n";
+        }
+        timings->report();
+        std::cout << "PASS " << (dynamic ? "Dynamic" : "Bloom") << " count changes=" << changes
+                  << " with live Materials and ImGui\n";
+        return changes ? 0 : 77;
+    }
+
+    if (option("--forward-image-count")) {
+        const auto* context = ImGui::GetCurrentContext();
+        const auto original = static_cast<VkSwapchainKHR>(window.getSwapchain());
+        const auto count = window.getSwapchain().getImages().size();
+        renderer.isBloomEnabled(true);
+        for (size_t i = 0; i < count + 1; ++i) draw();
+        CHECK(capture.request(full));
+        const auto last = draw();
+        CHECK(capture.getState() == State::Submitted);
+        const bool changed = testForwardFrameCount(app);
+        CHECK(ImGui::GetCurrentContext() == context);
+        CHECK(static_cast<VkSwapchainKHR>(window.getSwapchain()) == original);
+        CHECK(capture.getState() == State::Ready);
+        const auto before = take(last, true);
+        CHECK(capture.request(full));
+        const auto resumed = draw();
+        CHECK(resumed == last + 1);
+        const auto after = take(resumed, true);
+        checkIdenticalCaptures(before, after);
+        renderer.isBloomEnabled(false);
+        for (size_t i = 0; i < count + 1; ++i) draw(true);
+        std::cout << "PASS Forward resumed with " << renderer.getRenderStats().frame.sceneDrawCalls
+                  << " scene draws and ImGui, bloom on/off, "
+                  << before.after.width * before.after.height << " identical pixels per plane\n";
+        return changed ? 0 : 77;
+    }
+#endif
+
     for (bool bloom : {false, true}) {
         renderer.isBloomEnabled(bloom);
         draw();
@@ -573,6 +779,11 @@ int run(int argc, char* argv[]) {
 int main(int argc, char* argv[]) {
     LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
+#if defined(LUG_SYSTEM_WINDOWS)
+        if (argc == 3 && (std::string(argv[1]) == "--endurance" || std::string(argv[1]) == "--endurance-quick")) {
+            return testSwapchainEndurance(argv, false);
+        }
+#endif
         return run(argc, argv);
     } catch (const std::exception& error) {
         std::cerr << "Materials capture failed at " << error.what() << '\n';

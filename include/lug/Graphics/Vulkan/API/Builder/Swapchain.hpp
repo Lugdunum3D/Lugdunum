@@ -55,7 +55,7 @@ private:
 
     const Renderer::Preferences::Swapchain* _preferences{nullptr};
     VkSurfaceKHR _surface{VK_NULL_HANDLE};
-    uint32_t _minImageCount;
+    uint32_t _minImageCount{0};
     VkFormat _imageFormat{VK_FORMAT_MAX_ENUM};
     VkColorSpaceKHR _imageColorSpace{VK_COLOR_SPACE_MAX_ENUM_KHR};
     VkExtent2D _imageExtent{};

@@ -368,8 +368,8 @@ int run(int argc, char* argv[]) {
         while (window.pollEvent(event)) {
             CHECK(event.type != lug::Window::Event::Type::Close);
         }
-        CHECK(renderer.beginFrame(lug::System::Time{16667}));
-        CHECK(renderer.endFrame());
+        CHECK(renderer.beginFrame(lug::System::Time{16667}) == gfx::FrameStatus::Ready);
+        CHECK(renderer.endFrame() == gfx::FrameStatus::Ready);
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == pbr::chart.size() && stats.triangles == 2 * pbr::chart.size());
         CHECK(!stats.guiDrawCalls && !stats.shadowDrawCalls && !stats.skyBoxDrawCalls);

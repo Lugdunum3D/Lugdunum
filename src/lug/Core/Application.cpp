@@ -1,4 +1,5 @@
 #include <chrono>
+#include <thread>
 #include <lug/Core/Application.hpp>
 #include <lug/System/Clock.hpp>
 #include <lug/System/Logger/Logger.hpp>
@@ -39,15 +40,22 @@ bool Application::finishInit() {
 }
 
 bool Application::run() {
+    using Graphics::FrameStatus;
+    auto* renderer = _graphics.getRenderer();
     float elapsed = 0;
     uint32_t frames = 0;
 
     System::Clock clock;
+    bool suspended = false;
+    bool retry = false;
 
     while (!_closed && _window && _window->isOpen()) {
-        const auto elapsedTime = clock.reset();
+        auto elapsedTime = clock.reset();
 
-        _input.beginFrame();
+        // Keep input edges until onFrame has consumed them.
+        if (!retry) {
+            _input.beginFrame();
+        }
         _input.setKeyboardCaptured(_window->isKeyboardCaptured());
         _input.setMouseCaptured(_window->isMouseCaptured());
 
@@ -69,19 +77,56 @@ bool Application::run() {
             }
         }
 
-        if (!beginFrame(elapsedTime)) {
+        // A Close or Destroy event must also end a suspended application.
+        if (_closed || !_window->isOpen()) {
+            break;
+        }
+
+        if (_window->isMinimized() || !_window->getWidth() || !_window->getHeight()) {
+            suspended = true;
+            retry = false;
+            _window->waitForEvents();
+            continue;
+        }
+
+        if (suspended) {
+            // Neither camera motion nor frame statistics should include the wait.
+            clock.reset();
+            elapsedTime = System::Time{};
+            elapsed = 0.f;
+            frames = 0;
+        }
+
+        elapsed += elapsedTime.getSeconds<float>();
+        const auto begin = renderer->beginFrame(elapsedTime);
+        if (begin == FrameStatus::Deferred) {
+            // A drawable window can temporarily have no usable surface. Avoid
+            // spinning on repeated immediate failures without waiting for a resize.
+            if (retry && clock.getElapsedTime().getMilliseconds<float>() < 10.f) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+            retry = true;
+            continue;
+        }
+        if (begin == FrameStatus::Error) {
             LUG_LOG.error("Application::run: Can't begin frame");
             return false;
         }
 
+        suspended = false;
+        retry = false;
         onFrame(elapsedTime);
 
-        if (!endFrame()) {
+        const auto end = renderer->endFrame();
+        if (end == FrameStatus::Deferred) {
+            // The simulation already advanced, but this presentation did not count.
+            continue;
+        }
+        if (end == FrameStatus::Error) {
             LUG_LOG.error("Application::run: Can't end frame");
             return false;
         }
 
-        elapsed += elapsedTime.getSeconds<float>();
         frames++;
 
         if (elapsed >= 1.0f) {
@@ -96,14 +141,6 @@ bool Application::run() {
 
 void Application::close() {
     _closed = true;
-}
-
-bool Application::beginFrame(const lug::System::Time& elapsedTime) {
-    return _graphics.getRenderer()->beginFrame(elapsedTime);
-}
-
-bool Application::endFrame() {
-    return _graphics.getRenderer()->endFrame();
 }
 
 } // Core

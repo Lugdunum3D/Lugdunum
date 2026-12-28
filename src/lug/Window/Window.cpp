@@ -1,4 +1,6 @@
 #include <lug/Window/Window.hpp>
+#include <chrono>
+#include <thread>
 
 #if defined(LUG_SYSTEM_WINDOWS)
     #include <lug/Window/Win32/WindowImplWin32.hpp>
@@ -192,6 +194,26 @@ void Window::initMouseState() {
 
 bool Window::isOpen() const {
     return _impl != nullptr;
+}
+
+bool Window::isMinimized() const {
+#if defined(LUG_SYSTEM_WINDOWS)
+    return _impl && _impl->isMinimized();
+#else
+    // Other backends currently expose only the drawable size.
+    return _impl && (!_mode.width || !_mode.height);
+#endif
+}
+
+void Window::waitForEvents() {
+    if (!_impl) {
+        return;
+    }
+#if defined(LUG_SYSTEM_WINDOWS)
+    _impl->waitForEvents();
+#else
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+#endif
 }
 
 bool Window::pollEvent(Event& event) {

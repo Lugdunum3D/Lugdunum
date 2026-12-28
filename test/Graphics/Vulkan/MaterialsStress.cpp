@@ -24,6 +24,7 @@
 namespace materials {
 namespace {
 namespace vk = lug::Graphics::Vulkan;
+using lug::Graphics::FrameStatus;
 using Memory = vk::API::DeviceMemory;
 using Clock = std::chrono::steady_clock;
 using Sky = lug::Graphics::Render::SkyBox;
@@ -198,9 +199,9 @@ void campaign(bool msaa, std::ofstream& out) {
     // Present the initial grid once. ImGui measures new auto-sized windows
     // before drawing them and the first transition needs a previous frame.
     app.getInput().beginFrame();
-    require(renderer.beginFrame(dt), 0, "initial frame");
+    require(renderer.beginFrame(dt) == FrameStatus::Ready, 0, "initial frame");
     app.onFrame(dt);
-    require(renderer.endFrame() && renderer.getRenderStats().frame.sceneDrawCalls == 49, 0, "initial grid");
+    require(renderer.endFrame() == FrameStatus::Ready && renderer.getRenderStats().frame.sceneDrawCalls == 49, 0, "initial grid");
     for (unsigned n = 1; n <= transitions; ++n) {
         const auto step = makeStep(n - 1);
         auto& visited = seen[step.variant][step.rig][step.mask][step.bloom];
@@ -213,12 +214,12 @@ void campaign(bool msaa, std::ofstream& out) {
         lug::Window::Event event;
         while (window.pollEvent(event)) require(event.type != lug::Window::Event::Type::Close, n, "window closed");
 
-        require(renderer.beginFrame(dt), n, "begin frame");
+        require(renderer.beginFrame(dt) == FrameStatus::Ready, n, "begin frame");
         const auto start = Clock::now();
         apply(app, step, n);
         const auto ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
         app.onFrame(dt);
-        require(renderer.endFrame(), n, "render or presentation");
+        require(renderer.endFrame() == FrameStatus::Ready, n, "render or presentation");
         const auto& frame = renderer.getRenderStats().frame;
         const auto& sets = renderer.getRenderStats().resources;
         const auto counts = renderer.getResourceManager()->getStats();

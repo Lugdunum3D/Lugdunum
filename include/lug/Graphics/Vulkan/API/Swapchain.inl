@@ -1,11 +1,3 @@
-inline void Swapchain::setOutOfDate(bool outOfDate) {
-    _outOfDate = outOfDate;
-}
-
-inline bool Swapchain::isOutOfDate() const {
-    return _outOfDate;
-}
-
 inline const std::vector<Image>& Swapchain::getImages() const {
     return _images;
 }

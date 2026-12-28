@@ -12,6 +12,7 @@
 #include <lug/Graphics/Vulkan/API/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/API/Surface.hpp>
 #include <lug/Graphics/Vulkan/API/Swapchain.hpp>
+#include <lug/Graphics/Vulkan/Render/SwapchainStatus.hpp>
 #include <lug/Graphics/Vulkan/Vulkan.hpp>
 #include <lug/Graphics/Vulkan/Gui.hpp>
 
@@ -27,7 +28,13 @@ class Renderer;
 
 namespace Render {
 
+struct SwapchainChanges;
+struct SwapchainConfig;
+
 class LUG_GRAPHICS_API Window final : public ::lug::Graphics::Render::Window {
+    friend struct SwapchainFrameTest;
+    friend struct ShadowFrameTest;
+
 private:
     struct AcquireImageData {
         API::Semaphore completeSemaphore;
@@ -61,8 +68,8 @@ public:
     bool isKeyboardCaptured() const override;
     bool isMouseCaptured() const override;
 
-    bool beginFrame(const lug::System::Time& elapsedTime) override final;
-    bool endFrame() override final;
+    FrameStatus beginFrame(const lug::System::Time& elapsedTime) override final;
+    FrameStatus endFrame() override final;
 
     const API::Swapchain& getSwapchain() const;
     // Valid between successful acquisition and presentation of this frame.
@@ -90,11 +97,14 @@ public:
 private:
     bool init(Window::InitInfo& initInfo);
     bool initSurface();
-    bool initSwapchainCapabilities();
+    FrameStatus prepareSwapchain(SwapchainConfig& config);
     bool initPresentQueue();
-    bool initSwapchain(VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
-    bool recreateSwapchain();
+    bool buildSwapchain(const SwapchainConfig& config, API::Swapchain& next);
+    FrameStatus recreateSwapchain();
+    bool rebuildSwapchainResources(const SwapchainChanges& changes);
+    bool rebuildFrameResources(const SwapchainChanges& changes);
     bool initFramesData();
+    bool resetFramesData();
 
     bool buildBeginCommandBuffer();
     bool buildEndCommandBuffer();
@@ -106,6 +116,7 @@ private:
     lug::Graphics::Vulkan::Renderer& _renderer;
     API::Surface _surface{};
     API::Swapchain _swapchain{};
+    SwapchainStatus _swapchainStatus{};
 
     const API::Queue* _presentQueue{nullptr};
     const API::QueueFamily* _presentQueueFamily{nullptr};

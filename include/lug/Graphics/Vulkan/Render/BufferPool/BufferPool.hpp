@@ -17,7 +17,7 @@ namespace Render {
 namespace BufferPool {
 
 template <size_t subBufferPerChunk, size_t subBufferSize>
-class LUG_GRAPHICS_API BufferPool {
+class BufferPool {
 public:
     BufferPool(Renderer& renderer, std::set<uint32_t> queueFamilyIndices);
 

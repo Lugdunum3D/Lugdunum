@@ -105,7 +105,7 @@ if(BUILD_INPUT_TESTS)
     add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
 endif()
 
-# GPU tests use the engine's Vulkan loader. Materials tests also need a desktop.
+# GPU tests use the engine's Vulkan loader. Sample tests also need a desktop.
 option(BUILD_GPU_TESTS "Build Vulkan tests, including windowed checks when samples are enabled" OFF)
 if(BUILD_GPU_TESTS)
     enable_testing()
@@ -145,6 +145,7 @@ if(BUILD_GPU_TESTS)
 
         # Exercise the real Materials scene and shaders with a deterministic frame loop.
         add_executable(lug-materials-capture-tests
+            test/Graphics/Vulkan/FrameStatus.cpp
             test/Graphics/Vulkan/MaterialsCapture.cpp
             test/Graphics/Vulkan/MaterialsCaptureReport.hpp
             test/Graphics/Vulkan/MaterialsStress.cpp
@@ -175,6 +176,10 @@ if(BUILD_GPU_TESTS)
                 FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
         endfunction()
         lug_test_capture(disabled lug-materials-capture-tests --disabled)
+        lug_test_capture(frame-status lug-materials-capture-tests --frame-status --disabled)
+        lug_test_capture(frame-status-msaa lug-materials-capture-tests --frame-status --disabled --msaa)
+        set_tests_properties(graphics.capture.frame-status graphics.capture.frame-status-msaa PROPERTIES
+            FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
         lug_test_capture(timings lug-materials-capture-tests --timings)
         lug_test_capture(timings-msaa lug-materials-capture-tests --timings --msaa)
         lug_test_capture(grid lug-materials-capture-tests)
@@ -195,6 +200,92 @@ if(BUILD_GPU_TESTS)
         endif()
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
+        if(WIN32)
+            # Keep the 1000-recreation runs opt-in via --endurance <csv>.
+            function(lug_test_swapchain_endurance scene target)
+                target_sources(${target} PRIVATE test/Graphics/Vulkan/SwapchainEndurance.cpp)
+                target_link_libraries(${target} PRIVATE dxgi psapi)
+                add_test(NAME graphics.swapchain.endurance-${scene} COMMAND ${target} --endurance-quick
+                    "${CMAKE_CURRENT_BINARY_DIR}/swapchain-${scene}-quick.csv"
+                    WORKING_DIRECTORY "$<TARGET_FILE_DIR:${scene}>")
+                set_tests_properties(graphics.swapchain.endurance-${scene} PROPERTIES
+                    LABELS "gpu;vulkan;window" TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                    FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+            endfunction()
+            lug_test_swapchain_endurance(materials lug-materials-capture-tests)
+            target_sources(lug-materials-capture-tests PRIVATE
+                test/Graphics/Vulkan/WindowMinimization.cpp
+                test/Graphics/Vulkan/MaterialsViews.cpp
+                test/Graphics/Vulkan/AllocationProbe.hpp
+                test/Graphics/Vulkan/BloomFrameTest.cpp
+                test/Graphics/Vulkan/ForwardFrameTest.cpp
+                test/Graphics/Vulkan/SwapchainFrameTest.hpp
+                test/Graphics/Vulkan/SwapchainFrameTest.cpp
+                test/Graphics/Vulkan/SwapchainResources.cpp)
+            lug_test_capture(image-count lug-materials-capture-tests --image-count --disabled)
+            lug_test_capture(forward-image-count lug-materials-capture-tests --forward-image-count)
+            lug_test_capture(forward-image-count-msaa lug-materials-capture-tests --forward-image-count --msaa)
+            lug_test_capture(forward-image-count-textured lug-materials-capture-tests --forward-image-count --textured)
+            lug_test_capture(forward-image-count-textured-msaa lug-materials-capture-tests --forward-image-count --textured --msaa)
+            lug_test_capture(bloom-image-count lug-materials-capture-tests --bloom-image-count)
+            lug_test_capture(bloom-image-count-msaa lug-materials-capture-tests --bloom-image-count --msaa)
+            lug_test_capture(bloom-image-count-textured lug-materials-capture-tests --bloom-image-count --textured)
+            lug_test_capture(bloom-image-count-textured-msaa lug-materials-capture-tests --bloom-image-count --textured --msaa)
+            lug_test_capture(profiler-image-count lug-materials-capture-tests --bloom-image-count --profile)
+            lug_test_capture(profiler-image-count-msaa lug-materials-capture-tests --bloom-image-count --profile --msaa)
+            lug_test_capture(profiler-image-count-textured lug-materials-capture-tests --bloom-image-count --profile --textured)
+            lug_test_capture(profiler-image-count-textured-msaa lug-materials-capture-tests --bloom-image-count --profile --textured --msaa)
+            lug_test_capture(dynamic-image-count lug-materials-capture-tests --dynamic-image-count --profile)
+            lug_test_capture(dynamic-image-count-msaa lug-materials-capture-tests --dynamic-image-count --profile --msaa)
+            lug_test_capture(dynamic-image-count-textured lug-materials-capture-tests --dynamic-image-count --profile --textured)
+            lug_test_capture(dynamic-image-count-textured-msaa lug-materials-capture-tests --dynamic-image-count --profile --textured --msaa)
+            lug_test_capture(dynamic-image-count-views lug-materials-capture-tests --two-views)
+            lug_test_capture(dynamic-image-count-views-msaa lug-materials-capture-tests --two-views --msaa)
+            lug_test_capture(dynamic-image-count-failure lug-materials-capture-tests --rebuild-failure)
+            lug_test_capture(swapchain-resources lug-materials-capture-tests --swapchain-resources)
+            lug_test_capture(swapchain-resources-msaa lug-materials-capture-tests --swapchain-resources --msaa)
+            lug_test_capture(minimize lug-materials-capture-tests --minimize)
+            lug_test_capture(minimize-msaa lug-materials-capture-tests --minimize --msaa)
+            if(TARGET sponza)
+                add_executable(lug-shadow-frame-tests
+                    test/Graphics/Vulkan/ShadowFrameTest.cpp
+                    test/Graphics/Vulkan/SwapchainFrameTest.cpp
+                    samples/sponza/src/Application.cpp
+                    samples/common/BoundsOverlay.cpp)
+                target_include_directories(lug-shadow-frame-tests PRIVATE samples/sponza/include)
+                target_link_libraries(lug-shadow-frame-tests PRIVATE
+                    lug-sample-benchmark lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
+                add_dependencies(lug-shadow-frame-tests sponza)
+                lug_test_swapchain_endurance(sponza lug-shadow-frame-tests)
+                set_target_properties(lug-shadow-frame-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                foreach(resolution IN ITEMS 1024 2048)
+                    add_test(NAME graphics.shadow.image-count-${resolution} COMMAND lug-shadow-frame-tests ${resolution}
+                        WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                    add_test(NAME graphics.shadow.profiler-image-count-${resolution}
+                        COMMAND lug-shadow-frame-tests ${resolution} --profile WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                    add_test(NAME graphics.shadow.dynamic-image-count-${resolution}
+                        COMMAND lug-shadow-frame-tests ${resolution} --dynamic-image-count WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                    set_tests_properties(graphics.shadow.image-count-${resolution} graphics.shadow.profiler-image-count-${resolution}
+                        graphics.shadow.dynamic-image-count-${resolution} PROPERTIES
+                        LABELS "gpu;vulkan;window" TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                        FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+                endforeach()
+            endif()
+            set_tests_properties(graphics.capture.minimize graphics.capture.minimize-msaa
+                graphics.capture.image-count
+                graphics.capture.forward-image-count graphics.capture.forward-image-count-msaa
+                graphics.capture.forward-image-count-textured graphics.capture.forward-image-count-textured-msaa
+                graphics.capture.bloom-image-count graphics.capture.bloom-image-count-msaa
+                graphics.capture.bloom-image-count-textured graphics.capture.bloom-image-count-textured-msaa
+                graphics.capture.profiler-image-count graphics.capture.profiler-image-count-msaa
+                graphics.capture.profiler-image-count-textured graphics.capture.profiler-image-count-textured-msaa
+                graphics.capture.dynamic-image-count graphics.capture.dynamic-image-count-msaa
+                graphics.capture.dynamic-image-count-textured graphics.capture.dynamic-image-count-textured-msaa
+                graphics.capture.dynamic-image-count-views graphics.capture.dynamic-image-count-views-msaa
+                graphics.capture.dynamic-image-count-failure
+                graphics.capture.swapchain-resources graphics.capture.swapchain-resources-msaa PROPERTIES
+                TIMEOUT 90 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+        endif()
     endif()
 endif()
 

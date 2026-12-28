@@ -16,8 +16,8 @@ public:
 
     bool beginInit(const std::string&, const Core::Version&, const InitInfo&) override { return false; }
     bool finishInit() override { return false; }
-    bool beginFrame(const System::Time&) override { return false; }
-    bool endFrame() override { return false; }
+    FrameStatus beginFrame(const System::Time&) override { return FrameStatus::Error; }
+    FrameStatus endFrame() override { return FrameStatus::Error; }
     Render::Window* createWindow(Render::Window::InitInfo&) override { return nullptr; }
     Render::Window* getWindow() override { return nullptr; }
 };

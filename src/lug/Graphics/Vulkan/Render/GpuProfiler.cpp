@@ -28,6 +28,9 @@ double GpuProfiler::Clock::milliseconds(uint64_t start, uint64_t end) const {
 
 void GpuProfiler::init(const API::Device& device, uint32_t queueFamily, uint32_t imageCount) {
     destroy();
+    if (!imageCount || imageCount > UINT32_MAX / Count) {
+        return;
+    }
     const auto& gpu = *device.getPhysicalDeviceInfo();
     _clock = {gpu.queueFamilies[queueFamily].timestampValidBits, gpu.properties.limits.timestampPeriod};
     if (!_clock.supported()) {
@@ -47,8 +50,14 @@ void GpuProfiler::destroy() {
     _pool.destroy();
 }
 
+void GpuProfiler::discardPendingSamples() {
+    for (auto& slot : _slots) {
+        slot = {};
+    }
+}
+
 void GpuProfiler::collect(uint32_t image, RenderStats::Gpu& sample) {
-    if (_slots.empty()) {
+    if (image >= _slots.size()) {
         return;
     }
     const Slot previous = _slots[image];
@@ -96,10 +105,10 @@ void GpuProfiler::Layout::accumulate(const Clock& clock, const uint64_t* ticks, 
 }
 
 void GpuProfiler::begin(const API::CommandBuffer& commands, uint32_t image, Layout layout) {
-    if (_slots.empty()) {
+    if (image >= _slots.size()) {
         return;
     }
-    _slots[image].layout = layout;
+    _slots[image] = {0, layout};
     const auto base = image * Count;
     _pool.reset(commands, base, layout.count());
     if (layout.shadows) {
@@ -108,7 +117,7 @@ void GpuProfiler::begin(const API::CommandBuffer& commands, uint32_t image, Layo
 }
 
 void GpuProfiler::beginScene(const API::CommandBuffer& commands, uint32_t image) const {
-    if (_slots.empty()) {
+    if (image >= _slots.size()) {
         return;
     }
     const auto base = image * Count;
@@ -120,31 +129,31 @@ void GpuProfiler::beginScene(const API::CommandBuffer& commands, uint32_t image)
 }
 
 void GpuProfiler::endGeometry(const API::CommandBuffer& commands, uint32_t image) const {
-    if (!_slots.empty()) {
+    if (image < _slots.size()) {
         _pool.writeTimestamp(commands, image * Count + _slots[image].layout.geometryEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 }
 
 void GpuProfiler::endResolve(const API::CommandBuffer& commands, uint32_t image) const {
-    if (!_slots.empty() && _slots[image].layout.resolve) {
+    if (image < _slots.size() && _slots[image].layout.resolve) {
         _pool.writeTimestamp(commands, image * Count + _slots[image].layout.sceneEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 }
 
 void GpuProfiler::beginToneMapping(const API::CommandBuffer& commands, uint32_t image) const {
-    if (!_slots.empty()) {
+    if (image < _slots.size()) {
         _pool.writeTimestamp(commands, image * Count + _slots[image].layout.toneStart(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
     }
 }
 
 void GpuProfiler::endToneMapping(const API::CommandBuffer& commands, uint32_t image) const {
-    if (!_slots.empty()) {
+    if (image < _slots.size()) {
         _pool.writeTimestamp(commands, image * Count + _slots[image].layout.toneEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 }
 
 void GpuProfiler::submitted(uint32_t image, uint64_t frameNumber) {
-    if (!_slots.empty()) {
+    if (image < _slots.size()) {
         _slots[image].frameNumber = frameNumber;
     }
 }

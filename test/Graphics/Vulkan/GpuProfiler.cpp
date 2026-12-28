@@ -1,10 +1,22 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <lug/Graphics/Vulkan/API/CommandBuffer.hpp>
+#include <lug/Graphics/Vulkan/API/Device.hpp>
 #include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 
 namespace lug {
 namespace Graphics {
+namespace Vulkan {
+namespace Render {
+
+// Seed pending CPU records without a Vulkan device or a driver.
+struct GpuProfilerTest {
+    static auto& slots(GpuProfiler& profiler) { return profiler._slots; }
+};
+
+} // Render
+} // Vulkan
+
 namespace {
 
 using Profiler = Vulkan::Render::GpuProfiler;
@@ -88,24 +100,81 @@ TEST(GpuProfiler, AccumulatesSequentialViewsAcrossCounterWrap) {
     EXPECT_EQ(gpu.toneMappingMs, 3.);
 }
 
-TEST(GpuProfiler, DisabledProfilerDoesNotTouchVulkanOrPublishDurations) {
+TEST(GpuProfiler, DiscardsEveryPendingLayoutWithoutResizing) {
     Profiler profiler;
+    auto& slots = Vulkan::Render::GpuProfilerTest::slots(profiler);
+    slots.resize(3);
+    for (uint32_t image = 0; image < slots.size(); ++image) {
+        slots[image].layout = {true, true, true};
+        profiler.submitted(image, 120 + image);
+        ASSERT_EQ(slots[image].frameNumber, 120 + image);
+    }
+    profiler.discardPendingSamples();
+    ASSERT_EQ(slots.size(), 3u);
+    for (const auto& slot : slots) {
+        EXPECT_EQ(slot.frameNumber, 0u);
+        EXPECT_FALSE(slot.layout.shadows || slot.layout.resolve || slot.layout.bloom);
+    }
+}
+
+TEST(GpuProfiler, RejectsStaleFrameWithoutConsumingOtherImages) {
+    Profiler profiler;
+    auto& slots = Vulkan::Render::GpuProfilerTest::slots(profiler);
+    slots.resize(2);
+    profiler.submitted(0, 112);
+    profiler.submitted(1, 113);
+    RenderStats::Gpu sample;
+    sample.frameNumber = 114;
+    profiler.collect(0, sample);
+    EXPECT_EQ(slots[0].frameNumber, 0u);
+    EXPECT_EQ(slots[1].frameNumber, 113u);
+    EXPECT_EQ(sample.viewCount, 0u);
+    EXPECT_EQ(sample.frameNumber, 114u);
+}
+
+TEST(GpuProfiler, RejectsEmptyOrOverflowingPoolBeforeTouchingVulkan) {
+    Vulkan::API::Device device;
+    Profiler profiler;
+    constexpr auto count = Profiler::Layout{true, true, true}.count();
+    for (auto images : {0u, UINT32_MAX / count + 1u, UINT32_MAX}) {
+        profiler.init(device, 0, images);
+        EXPECT_TRUE(Vulkan::Render::GpuProfilerTest::slots(profiler).empty());
+    }
+}
+
+void checkIgnoredImage(Profiler& profiler, uint32_t image) {
     Vulkan::API::CommandBuffer commands;
     RenderStats::Gpu sample;
-    profiler.begin(commands, 0, {true, true, true});
-    profiler.beginScene(commands, 0);
-    profiler.endGeometry(commands, 0);
-    profiler.endResolve(commands, 0);
-    profiler.beginToneMapping(commands, 0);
-    profiler.endToneMapping(commands, 0);
-    profiler.submitted(0, 1);
+    profiler.begin(commands, image, {true, true, true});
+    profiler.beginScene(commands, image);
+    profiler.endGeometry(commands, image);
+    profiler.endResolve(commands, image);
+    profiler.beginToneMapping(commands, image);
+    profiler.endToneMapping(commands, image);
+    profiler.submitted(image, 1);
     sample.frameNumber = 1;
-    profiler.collect(0, sample);
+    profiler.collect(image, sample);
     EXPECT_EQ(sample.viewCount, 0u);
     EXPECT_EQ(sample.shadowPasses, 0u);
     EXPECT_EQ(sample.forwardMs, 0.);
     EXPECT_EQ(sample.viewMs, 0.);
+}
+
+TEST(GpuProfiler, DisabledProfilerDoesNotTouchVulkanOrPublishDurations) {
+    Profiler profiler;
+    checkIgnoredImage(profiler, 0);
     profiler.destroy();
+}
+
+TEST(GpuProfiler, IgnoresRetiredImageIndicesAfterShrinking) {
+    Profiler profiler;
+    auto& slots = Vulkan::Render::GpuProfilerTest::slots(profiler);
+    slots.resize(2);
+    profiler.submitted(1, 10);
+    for (auto index : {2u, 3u, UINT32_MAX}) {
+        checkIgnoredImage(profiler, index);
+    }
+    EXPECT_EQ(slots[1].frameNumber, 10u);
 }
 
 } // namespace
