@@ -7,6 +7,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
+#include <lug/Graphics/Vulkan/API/Queue.hpp>
 
 #include <imgui.h>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
@@ -151,7 +153,7 @@ int run(int argc, char* argv[]) {
         return stats.frameNumber;
     };
 
-    draw();
+    const auto firstFrame = draw();
     const auto& output = window.getSwapchain().getImages().front();
     CHECK(output.isSwapchainImage() && !output.getDeviceMemory());
     if (!enabled) {
@@ -167,6 +169,63 @@ int run(int argc, char* argv[]) {
         return 77;
     }
     CHECK(capture.isSupported() && capture.getState() == State::Idle);
+
+    if (option("--timings")) {
+        const auto& queue = *renderer.getDevice().getQueue("queue_graphics");
+        const auto family = queue.getQueueFamily()->getIdx();
+        if (!renderer.getPhysicalDeviceInfo()->queueFamilies[family].timestampValidBits) {
+            std::cout << "SKIP graphics timestamps unavailable\n";
+            return 77;
+        }
+        // Alternate the effect while the preceding swapchain images are still in flight.
+        // Also insert readbacks, whose timestamps must never reach a benchmark.
+        std::vector<int> submitted(firstFrame + 1, -1);
+        submitted[firstFrame] = renderer.isBloomEnabled() ? 1 : 0;
+        unsigned seen[2]{};
+        const auto checkFrames = [&]() {
+            const auto before = seen[0] + seen[1];
+            for (int i = 0; i < 24; ++i) {
+                const bool bloom = (i % 2 == 0);
+                renderer.isBloomEnabled(bloom);
+                const bool readback = i == 5;
+                if (readback) {
+                    CHECK(capture.request(full));
+                }
+                const auto id = draw(i % 3 == 0);
+                CHECK(id == submitted.size());
+                submitted.push_back(readback ? -1 : static_cast<int>(bloom));
+                const auto& gpu = renderer.getRenderStats().frame.gpu;
+                if (!gpu.frameNumber) {
+                    CHECK(!gpu.viewCount && !gpu.viewMs);
+                    continue;
+                }
+                CHECK(gpu.frameNumber < id && gpu.viewCount == 1 && gpu.shadowPasses == 0);
+                auto& expected = submitted[gpu.frameNumber];
+                CHECK(expected >= 0 && gpu.bloomPasses == static_cast<unsigned>(expected));
+                CHECK(gpu.resolvePasses == static_cast<unsigned>(msaa));
+                CHECK(gpu.viewMs >= gpu.forwardMs && gpu.forwardMs > 0. && std::isfinite(gpu.viewMs));
+                CHECK(gpu.toneMappingMs > 0. && gpu.toneMappingMs <= gpu.viewMs);
+                CHECK(gpu.sceneMs == gpu.forwardMs && std::abs(gpu.sceneMs - gpu.geometryMs - gpu.resolveMs) < 1.e-6);
+                CHECK(msaa ? gpu.resolveMs > 0. : gpu.resolveMs == 0.);
+                CHECK(expected ? gpu.bloomMs > 0. : gpu.bloomMs == 0.);
+                ++seen[expected];
+                expected = -1; // also reject duplicates
+            }
+            Capture::Frame result;
+            CHECK(capture.tryTake(result));
+            CHECK(seen[0] + seen[1] > before);
+        };
+        checkFrames();
+#if defined(LUG_SYSTEM_WINDOWS)
+        captureTest::resizeWindow(title, 960, 540);
+        checkFrames();
+        captureTest::resizeWindow(title, 1280, 720);
+        checkFrames();
+#endif
+        CHECK(seen[0] && seen[1]);
+        std::cout << "PASS complete view timings, bloom off=" << seen[0] << " on=" << seen[1] << '\n';
+        return 0;
+    }
 
     const auto take = [&](uint64_t number, bool bloom, uint32_t width = 1280, uint32_t height = 720) {
         Capture::Frame result;

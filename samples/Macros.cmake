@@ -252,15 +252,20 @@ function(lug_add_desktop_sample target)
 endfunction()
 
 function(lug_add_sample_benchmark target)
-    target_sources(${target} PRIVATE ../common/SampleBenchmark.cpp ../common/SampleBenchmark.hpp ../common/ShadowBenchmark.hpp)
-    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    add_library(${target} STATIC
+        samples/common/SampleBenchmark.cpp samples/common/SampleBenchmark.hpp samples/common/ShadowBenchmark.hpp
+        samples/common/RenderStatsOverlay.cpp samples/common/RenderStatsOverlay.hpp
+        samples/common/ShadowMapOverlay.cpp samples/common/ShadowMapOverlay.hpp samples/common/ShadowMapViewport.hpp
+    )
+    target_link_libraries(${target} PRIVATE lug-graphics lug-system lug-window lug-math)
+    target_include_directories(${target} PUBLIC samples/common PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_definitions(${target} PRIVATE SAMPLE_BUILD_TYPE="$<CONFIG>")
 
     # Refresh the revision on each build, including after a commit without reconfiguration.
     find_package(Git QUIET)
     add_custom_target(${target}-revision
         COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
-                -P "${CMAKE_CURRENT_SOURCE_DIR}/../common/Revision.cmake"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/samples/common/Revision.cmake"
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/SampleRevision.hpp"
         VERBATIM
     )

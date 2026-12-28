@@ -77,7 +77,8 @@ private:
     };
 
 public:
-    BloomPass(lug::Graphics::Vulkan::Renderer& renderer, lug::Graphics::Vulkan::Render::Window& window, lug::Graphics::Vulkan::Render::Technique::Forward& forward);
+    BloomPass(lug::Graphics::Vulkan::Renderer& renderer, lug::Graphics::Vulkan::Render::Window& window, lug::Graphics::Vulkan::Render::Technique::Forward& forward,
+              GpuProfiler& profiler);
 
     BloomPass(const BloomPass&) = delete;
     BloomPass(BloomPass&&) = delete;
@@ -91,6 +92,8 @@ public:
 
     void destroy();
 
+    // Covers all graphics timestamps for the previous use of this image.
+    bool waitForOutput(uint32_t image) const;
     bool endFrame(const std::vector<VkSemaphore>& signalSemaphores, const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex);
     bool renderHdr(
         const API::Image& image,
@@ -119,6 +122,8 @@ private:
     lug::Graphics::Vulkan::Renderer& _renderer;
     lug::Graphics::Vulkan::Render::Window& _window;
     lug::Graphics::Vulkan::Render::Technique::Forward& _forward;
+
+    GpuProfiler& _profiler;
 
     const API::Queue* _transferQueue{nullptr};
     const API::Queue* _graphicsQueue{nullptr};

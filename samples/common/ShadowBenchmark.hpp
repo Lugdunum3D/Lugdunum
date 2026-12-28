@@ -132,7 +132,7 @@ inline const char* filterName(uint32_t mask) {
 struct Samples {
     uint64_t firstFrame{0};
     std::vector<uint8_t> received;
-    std::vector<double> queue, forward, scene, shadow;
+    std::vector<double> queue, forward, scene, shadow, geometry, resolve, bloom, toneMapping, view;
 
     bool measure(const lug::Graphics::RenderStats::Frame& frame) {
         if (received.empty()) {
@@ -146,7 +146,7 @@ struct Samples {
         return true;
     }
 
-    bool collect(const lug::Graphics::RenderStats::Gpu& gpu, bool shadows) {
+    bool collect(const lug::Graphics::RenderStats::Gpu& gpu, bool shadows, bool msaa = false, bool withBloom = false) {
         if (!gpu.frameNumber || gpu.frameNumber < firstFrame) {
             return true;
         }
@@ -155,14 +155,27 @@ struct Samples {
             return true; // An extra frame rendered while draining the last queries.
         }
         if (received[index] || gpu.viewCount != 1 || gpu.shadowPasses != (shadows ? 1u : 0u) ||
-            !std::isfinite(gpu.forwardMs) || !std::isfinite(gpu.sceneMs) || !std::isfinite(gpu.shadowMs) ||
-            gpu.forwardMs <= 0.0 || gpu.sceneMs < 0.0 || gpu.shadowMs < 0.0 || (!shadows && gpu.shadowMs != 0.0)) {
+            gpu.resolvePasses != (msaa ? 1u : 0u) || gpu.bloomPasses != (withBloom ? 1u : 0u) ||
+            gpu.forwardMs <= 0.0 || gpu.viewMs < gpu.forwardMs || gpu.sceneMs > gpu.forwardMs ||
+            (!shadows && gpu.shadowMs != 0.0) || (!msaa && gpu.resolveMs != 0.0) || (!withBloom && gpu.bloomMs != 0.0) ||
+            std::abs(gpu.sceneMs - gpu.geometryMs - gpu.resolveMs) > 1.e-6) {
             return false;
+        }
+        for (double ms : {gpu.shadowMs, gpu.forwardMs, gpu.sceneMs, gpu.geometryMs, gpu.resolveMs,
+                          gpu.bloomMs, gpu.toneMappingMs, gpu.viewMs}) {
+            if (!std::isfinite(ms) || ms < 0.0 || ms > gpu.viewMs) {
+                return false;
+            }
         }
         received[index] = 1;
         forward.push_back(gpu.forwardMs);
         scene.push_back(gpu.sceneMs);
         shadow.push_back(gpu.shadowMs);
+        geometry.push_back(gpu.geometryMs);
+        resolve.push_back(gpu.resolveMs);
+        bloom.push_back(gpu.bloomMs);
+        toneMapping.push_back(gpu.toneMappingMs);
+        view.push_back(gpu.viewMs);
         return true;
     }
 

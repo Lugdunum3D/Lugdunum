@@ -1,5 +1,8 @@
 #pragma once
 
+#include "SampleBenchmark.hpp"
+#include <memory>
+
 #include <array>
 #include <lug/Core/Application.hpp>
 #include <lug/Core/FreeMovement.hpp>
@@ -18,11 +21,13 @@ public:
     ~Application() override final = default;
 
     bool init(int argc, char* argv[]);
+    bool benchmarkComplete() const { return !_benchmark || _benchmark->complete(); }
 
     void onEvent(const lug::Window::Event& event) override final;
     void onFrame(const lug::System::Time& elapsedTime) override final;
 
 private:
+    std::unique_ptr<SampleBenchmark> _benchmark;
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Texture> _texture;
     lug::Core::FreeMovement _cameraMover;

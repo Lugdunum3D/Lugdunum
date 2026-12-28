@@ -10,7 +10,7 @@
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Builder/Material.hpp>
 #include <lug/Graphics/Builder/Scene.hpp>
-#include <lug/Graphics/Vulkan/Render/Window.hpp>
+#include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
 namespace scene = materials::scene;
@@ -65,7 +65,22 @@ Application::Application() : lug::Core::Application{{"Materials", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
-    if (!lug::Core::Application::init(argc, argv)) {
+    if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
+        return false;
+    }
+    if (_benchmark) {
+        _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
+    } else if (argc > 1 && std::find(argv + 1, argv + argc, std::string{"--msaa4x"}) != argv + argc) {
+        getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;
+    }
+    if (!beginInit(argc, argv)) {
+        return false;
+    }
+    auto& vulkan = static_cast<lug::Graphics::Vulkan::Renderer&>(*getGraphics().getRenderer());
+    if (_benchmark) {
+        _benchmark->configurePresentation(vulkan);
+    }
+    if (!finishInit()) {
         return false;
     }
 
@@ -75,6 +90,16 @@ bool Application::init(int argc, char* argv[]) {
     if (!_scene || !createGrid() || !_iron.load(*getGraphics().getRenderer()) || !createLights() || !createCamera()) {
         LUG_LOG.error("Materials: Failed to initialize the scene");
         return false;
+    }
+
+    if (_benchmark) {
+        for (bool iron : {false, true}) {
+            _benchmark->addPostProcessPair({iron ? "iron" : "grid", true, [this, iron] {
+                setMode(iron);
+                return true;
+            }});
+        }
+        return _benchmark->start(vulkan, "materials");
     }
 
     bool textured = false;
@@ -97,7 +122,7 @@ bool Application::init(int argc, char* argv[]) {
         actions.loadOverridesFromFile(local);
     }
 
-    return static_cast<lug::Graphics::Vulkan::Render::Window*>(getWindow())->initGui();
+    return vulkan.getRenderWindow()->initGui();
 }
 
 bool Application::createGrid() {
@@ -213,6 +238,12 @@ void Application::onEvent(const lug::Window::Event& event) {
 }
 
 void Application::onFrame(const lug::System::Time& elapsedTime) {
+    if (_benchmark) {
+        if (!_benchmark->tick(getGraphics().getRenderer()->getRenderStats(), elapsedTime.getMilliseconds<double>())) {
+            close();
+        }
+        return;
+    }
     const auto& stats = getGraphics().getRenderer()->getRenderStats();
     if (stats.frame.frameNumber == 1) {
         LUG_LOG.info("Materials: first frame, {} scene draws, {} triangles",
@@ -289,6 +320,13 @@ void Application::drawOverlay() {
             ImGui::TextColored({0.29f, 0.86f, 0.76f, 1.f}, "Material grid   /   %d x %d", side, side);
             ImGui::TextDisabled("Roughness   0.00 -> 0.05 in shader");
         }
+        auto& renderer = *getGraphics().getRenderer();
+        bool bloom = renderer.isBloomEnabled();
+        if (ImGui::Checkbox("Bloom", &bloom)) {
+            renderer.isBloomEnabled(bloom);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("MSAA %ux", 1u << static_cast<unsigned>(renderer.getAntialiasing()));
         ImGui::TextDisabled("Classic   /   4 point lights");
         ImGui::TextDisabled("Home  Reset view    F3  Hide UI");
         if (ImGui::CollapsingHeader("Controls")) {
