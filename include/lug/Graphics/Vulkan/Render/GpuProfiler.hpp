@@ -38,6 +38,8 @@ public:
 
     void init(const API::Device& device, uint32_t queueFamily, uint32_t imageCount);
     void destroy();
+    // Keep the query pool when replacing an equal number of images.
+    void discardPendingSamples();
 
     // Only collect a submitted range, after the image's HDR fence and before resetting it.
     void collect(uint32_t image, RenderStats::Gpu& sample);

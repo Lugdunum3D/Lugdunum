@@ -65,23 +65,23 @@ bool Swapchain::init(VkImageUsageFlags usage) {
 
         result = vkGetSwapchainImagesKHR(static_cast<VkDevice>(*_device), _swapchain, &imagesCount, nullptr);
 
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererVulkan: Can't enumerate swapchain images: {}", result);
+        if (result != VK_SUCCESS || !imagesCount) {
+            LUG_LOG.error("Swapchain::init: Invalid image count {} ({})", imagesCount, result);
             return false;
         }
 
         images.resize(imagesCount);
         result = vkGetSwapchainImagesKHR(static_cast<VkDevice>(*_device), _swapchain, &imagesCount, images.data());
 
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererVulkan: Can't enumerate swapchain images: {}", result);
+        if (result != VK_SUCCESS || !imagesCount) {
+            LUG_LOG.error("Swapchain::init: Can't retrieve {} swapchain images ({})", imagesCount, result);
             return false;
         }
 
         // Copy VkImage vector to Image vector
         _images.resize(imagesCount);
 
-        for (uint8_t i = 0; i < images.size(); ++i) {
+        for (uint32_t i = 0; i < imagesCount; ++i) {
             _images[i] = Image(images[i], _device, {_extent.width, _extent.height}, _format.format, true);
             _images[i]._usage = usage;
         }
@@ -91,14 +91,14 @@ bool Swapchain::init(VkImageUsageFlags usage) {
     {
         _imagesViews.resize(_images.size());
 
-        for (uint8_t i = 0; i < _images.size(); ++i) {
+        for (size_t i = 0; i < _images.size(); ++i) {
             VkResult result{VK_SUCCESS};
             API::Builder::ImageView imageViewBuilder(*_device, _images[i]);
 
             imageViewBuilder.setFormat(_format.format);
 
             if (!imageViewBuilder.build(_imagesViews[i], &result)) {
-                LUG_LOG.error("Forward::initDepthBuffers: Can't create swapchain image view: {}", result);
+                LUG_LOG.error("Swapchain::init: Can't create swapchain image view: {}", result);
                 return false;
             }
         }

@@ -47,6 +47,12 @@ void GpuProfiler::destroy() {
     _pool.destroy();
 }
 
+void GpuProfiler::discardPendingSamples() {
+    for (auto& slot : _slots) {
+        slot = {};
+    }
+}
+
 void GpuProfiler::collect(uint32_t image, RenderStats::Gpu& sample) {
     if (_slots.empty()) {
         return;

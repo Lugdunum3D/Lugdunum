@@ -956,8 +956,15 @@ bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews
         first.depthBuffer.image.getExtent().width != static_cast<uint32_t>(extent.width) ||
         first.depthBuffer.image.getExtent().height != static_cast<uint32_t>(extent.height);
 
+    _gpuProfiler.discardPendingSamples();
+    if (static_cast<VkImage>(first.depthBuffer.image) && !_bloomPass->releaseSwapchainResources(rebuildOffscreen)) {
+        return false;
+    }
     for (uint32_t i = 0; i < imageViews.size(); ++i) {
         auto& frame = _framesData[i];
+        if (static_cast<VkFramebuffer>(frame.framebuffer.framebuffer) && !frame.renderCmdBuffer.reset()) {
+            return false;
+        }
         frame.framebuffer.swapchainImageView = &imageViews[i];
         if (rebuildOffscreen && !initAttachments(i)) {
             return false;

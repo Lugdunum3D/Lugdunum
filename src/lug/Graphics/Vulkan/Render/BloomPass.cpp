@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <utility>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
@@ -1229,19 +1230,43 @@ bool BloomPass::initPipelines() {
     return initBlurPipeline(_horizontalPipeline, 1) && initBlurPipeline(_verticalPipeline, 0) && initBlendPipeline() && initHdrPipeline();
 }
 
+bool BloomPass::releaseSwapchainResources(bool rebuildOffscreen) {
+    // The device is idle. Preserve unread pixels at their original dimensions.
+    _capture.collect();
+    for (auto& frame : _framesData) {
+        if (!frame.hdrCmdBuffer.reset()) {
+            return false;
+        }
+        frame.hdrFramebuffer.destroy();
+        if (!rebuildOffscreen) {
+            continue;
+        }
+        if (!frame.graphicsCmdBuffer.reset()) {
+            return false;
+        }
+        for (auto& commands : frame.transferCmdBuffers) {
+            if (!commands.reset()) {
+                return false;
+            }
+        }
+        // Drop bindings before Forward destroys any image views and handles can be reused.
+        for (auto* bindings : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
+            for (const auto* descriptor : *bindings) {
+                _texturesDescriptorSetCache->free(descriptor);
+            }
+            bindings->clear();
+        }
+        frame.blurPasses.clear();
+        frame.blendPass = {};
+    }
+    if (rebuildOffscreen) {
+        _offscreenImagesMemory.destroy();
+    }
+    return true;
+}
+
 bool BloomPass::onSwapchainRecreated(bool rebuildOffscreen) {
     if (rebuildOffscreen) {
-        // The device is idle. Drop cached bindings before the new images can reuse old handles.
-        for (auto& frame : _framesData) {
-            for (auto* bindings : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
-                for (const auto* descriptor : *bindings) {
-                    _texturesDescriptorSetCache->free(descriptor);
-                }
-                bindings->clear();
-            }
-            frame.blurPasses.clear();
-            frame.blendPass = {};
-        }
         if (!initBlurPass() || !buildEndCommandBuffer()) {
             return false;
         }
@@ -1286,7 +1311,7 @@ bool BloomPass::initBlurPass() {
         imageBuilder.setTiling(VK_IMAGE_TILING_OPTIMAL);
         imageBuilder.setSampleCount(nbSamples);
 
-        for (uint8_t i = 0; i < frameDataSize; ++i) {
+        for (uint32_t i = 0; i < frameDataSize; ++i) {
 
             // Blur images
             {
@@ -1311,8 +1336,8 @@ bool BloomPass::initBlurPass() {
                 // 1
                 {
                     VkExtent3D extent{
-                        /* extent.width */ static_cast<uint32_t>(_forward.getSceneOffscreenImage(0).getExtent().width) / 2,
-                        /* extent.height */ static_cast<uint32_t>(_forward.getSceneOffscreenImage(0).getExtent().height) / 2,
+                        /* extent.width */ std::max(1u, _forward.getSceneOffscreenImage(0).getExtent().width / 2),
+                        /* extent.height */ std::max(1u, _forward.getSceneOffscreenImage(0).getExtent().height / 2),
                         /* extent.depth */ 1
                     };
                     imageBuilder.setExtent(extent);
@@ -1415,7 +1440,7 @@ bool BloomPass::initBlurPass() {
 
     // Create offscreen image views
     {
-        for (uint8_t i = 0; i < frameDataSize; ++i) {
+        for (uint32_t i = 0; i < frameDataSize; ++i) {
             for (auto& blurPass: _framesData[i].blurPasses) {
                 // blur[0] image view
                 {
@@ -1470,7 +1495,7 @@ bool BloomPass::initBlurPass() {
         samplerBuilder.setMagFilter(VK_FILTER_LINEAR);
         samplerBuilder.setMipmapMode(VK_SAMPLER_MIPMAP_MODE_LINEAR);
 
-        for (uint8_t i = 0; i < frameDataSize; ++i) {
+        for (uint32_t i = 0; i < frameDataSize; ++i) {
             for (auto& blurPass: _framesData[i].blurPasses) {
                 // blur[0] sampler
                 {

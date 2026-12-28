@@ -25,6 +25,7 @@
 
 void testFrameStatus(Application& app);
 #if defined(LUG_SYSTEM_WINDOWS)
+void testSwapchainResources(Application& app, const char* title);
 void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
 #endif
 
@@ -124,6 +125,10 @@ int run(int argc, char* argv[]) {
     app.getRenderWindowInfo().allowReadback = enabled && !option("--minimize");
     constexpr char title[] = "Lugdunum Materials capture test";
     app.getRenderWindowInfo().windowInitInfo.title = title;
+    if (option("--swapchain-resources")) {
+        // A title bar imposes a minimum client width on Windows.
+        app.getRenderWindowInfo().windowInitInfo.style = lug::Window::Style::None;
+    }
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
     CHECK(app.init(argc, argv));
@@ -187,6 +192,13 @@ int run(int argc, char* argv[]) {
         return 77;
     }
     CHECK(capture.isSupported() && capture.getState() == State::Idle);
+
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--swapchain-resources")) {
+        testSwapchainResources(app, title);
+        return 0;
+    }
+#endif
 
     if (option("--timings")) {
         const auto& queue = *renderer.getDevice().getQueue("queue_graphics");

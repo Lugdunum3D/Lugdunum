@@ -107,6 +107,8 @@ public:
     const Vulkan::API::Semaphore& getHdrSemaphore(uint32_t currentImageIndex) const;
 
     ToneMappingCapture& getToneMappingCapture() { return _capture; }
+    // Retire references to the previous attachments before Forward replaces them.
+    bool releaseSwapchainResources(bool rebuildOffscreen);
     bool onSwapchainRecreated(bool rebuildOffscreen);
 
 private:

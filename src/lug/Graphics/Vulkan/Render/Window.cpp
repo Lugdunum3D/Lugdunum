@@ -3,6 +3,7 @@
 #include <imgui.h>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
+#include <lug/Graphics/Vulkan/Render/SwapchainConfig.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
@@ -228,55 +229,52 @@ bool Window::initSurface() {
     return true;
 }
 
-bool Window::initSwapchainCapabilities() {
-    VkResult result{VK_SUCCESS};
-    PhysicalDeviceInfo* info = _renderer.getPhysicalDeviceInfo();
-
-    LUG_ASSERT(info != nullptr, "PhysicalDeviceInfo cannot be null");
-
-    // Get swapchain capabilities
-    {
-        result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &info->swapchain.capabilities);
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't get surface capabilities: {}", result);
-            return false;
-        }
-
-        uint32_t formatsCount = 0;
-        result = vkGetPhysicalDeviceSurfaceFormatsKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &formatsCount, nullptr);
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve formats count: {}", result);
-            return false;
-        }
-
-        info->swapchain.formats.resize(formatsCount);
-        result = vkGetPhysicalDeviceSurfaceFormatsKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &formatsCount, info->swapchain.formats.data());
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve formats: {}", result);
-            return false;
-        }
-
-        uint32_t presentModesCount = 0;
-        result = vkGetPhysicalDeviceSurfacePresentModesKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &presentModesCount, nullptr);
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve present modes count: {}", result);
-            return false;
-        }
-
-        info->swapchain.presentModes.resize(presentModesCount);
-        result = vkGetPhysicalDeviceSurfacePresentModesKHR(info->handle, static_cast<VkSurfaceKHR>(_surface), &presentModesCount, info->swapchain.presentModes.data());
-
-        if (result != VK_SUCCESS) {
-            LUG_LOG.error("RendererWindow: Can't retrieve present modes: {}", result);
-            return false;
-        }
+FrameStatus Window::prepareSwapchain(SwapchainConfig& config) {
+    auto* info = _renderer.getPhysicalDeviceInfo();
+    const auto surface = static_cast<VkSurfaceKHR>(_surface);
+    PhysicalDeviceInfo::Swapchain support{};
+    auto result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(info->handle, surface, &support.capabilities);
+    if (result != VK_SUCCESS) {
+        LUG_LOG.error("Window::prepareSwapchain: Can't get surface capabilities: {}", result);
+        return FrameStatus::Error;
     }
 
-    return true;
+    const auto status = config.select(support.capabilities, {_mode.width, _mode.height}, _initInfo.allowReadback);
+    if (status == FrameStatus::Error) {
+        LUG_LOG.error("Window::prepareSwapchain: Unsupported surface extent, image count or usage (flags {})",
+                      support.capabilities.supportedUsageFlags);
+    }
+    if (status != FrameStatus::Ready) {
+        return status;
+    }
+
+    // Surface support can change between the count and data queries during a resize.
+    const auto enumerate = [&](auto query, auto& values) {
+        uint32_t count = 0;
+        auto code = query(info->handle, surface, &count, nullptr);
+        if (code == VK_SUCCESS && count) {
+            values.resize(count);
+            code = query(info->handle, surface, &count, values.data());
+            if (code == VK_SUCCESS) {
+                values.resize(count);
+            }
+        }
+        return code;
+    };
+    result = enumerate(vkGetPhysicalDeviceSurfaceFormatsKHR, support.formats);
+    if (result == VK_SUCCESS) {
+        result = enumerate(vkGetPhysicalDeviceSurfacePresentModesKHR, support.presentModes);
+    }
+    if (result == VK_INCOMPLETE) {
+        return FrameStatus::Deferred;
+    }
+    if (result != VK_SUCCESS || support.formats.empty() || support.presentModes.empty()) {
+        LUG_LOG.error("Window::prepareSwapchain: No usable surface formats or present modes: {}", result);
+        return FrameStatus::Error;
+    }
+
+    info->swapchain = std::move(support);
+    return FrameStatus::Ready;
 }
 
 uint64_t Window::getShadowMapTextureId(const ::lug::Graphics::Render::View& view, const Gui::DepthDisplay& display) {
@@ -352,122 +350,88 @@ bool Window::initPresentQueue() {
 }
 
 FrameStatus Window::recreateSwapchain() {
-    if (!initSwapchainCapabilities()) {
-        return FrameStatus::Error;
-    }
-    const auto& caps = _renderer.getPhysicalDeviceInfo()->swapchain.capabilities;
-    if (!caps.currentExtent.width || !caps.currentExtent.height || !caps.maxImageExtent.width || !caps.maxImageExtent.height) {
-        return FrameStatus::Deferred;
+    SwapchainConfig config;
+    const auto status = prepareSwapchain(config);
+    if (status != FrameStatus::Ready) {
+        return status;
     }
 
-    // All views and post-processing queues must be finished with the old attachments.
+    // A deferred configuration must leave the current generation completely untouched.
     if (!_renderer.getDevice().waitIdle()) {
         return FrameStatus::Error;
     }
-    for (auto& frame : _framesData) {
-        for (auto& commandBuffer : frame.cmdBuffers) {
-            if (!commandBuffer.reset()) {
-                return FrameStatus::Error;
-            }
-        }
-    }
-
-    // Keep the previous image views alive until all dependent framebuffers have been replaced.
-    API::Swapchain previous = std::move(_swapchain);
-    if (!initSwapchain(static_cast<VkSwapchainKHR>(previous))) {
+    API::Swapchain next;
+    if (!buildSwapchain(config, next)) {
+        // vkCreateSwapchainKHR retires oldSwapchain even on failure. Never acquire from it again.
         return FrameStatus::Error;
     }
-    const auto& imageViews = _swapchain.getImagesViews();
-    if (imageViews.size() != _framesData.size() || _swapchain.getFormat().format != previous.getFormat().format) {
+    if (next.getImagesViews().size() != _framesData.size() || next.getFormat().format != _swapchain.getFormat().format) {
         LUG_LOG.error("Window::recreateSwapchain: changing image count or format requires renderer reinitialization");
         return FrameStatus::Error;
     }
 
-    if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
-        return FrameStatus::Error;
-    }
+    // Hold the old views until their last dependent framebuffer has been replaced.
+    API::Swapchain previous = std::move(_swapchain);
+    _swapchain = std::move(next);
+    return rebuildSwapchainResources() ? FrameStatus::Ready : FrameStatus::Error;
+}
+
+bool Window::rebuildSwapchainResources() {
+    // Image indices belong to one swapchain only, including same-size replacements.
+    _currentImageIndex = 0;
     for (auto& data : _acquireImageDatas) {
         data.imageIdx = -1;
     }
     for (auto& frame : _framesData) {
+        frame.viewsFinished = VK_NULL_HANDLE;
         frame.lastFrameNumber = 0;
         frame.lastViewCount = 0;
+        for (auto& commandBuffer : frame.cmdBuffers) {
+            if (!commandBuffer.reset()) {
+                return false;
+            }
+        }
+    }
+
+    const auto& imageViews = _swapchain.getImagesViews();
+    if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
+        return false;
     }
     for (auto& renderView : _renderViews) {
         auto& view = static_cast<View&>(*renderView);
         view.update();
         if (!view.getRenderTechnique()->onSwapchainRecreated(imageViews)) {
-            return FrameStatus::Error;
-        }
-    }
-    return FrameStatus::Ready;
-}
-
-bool Window::initSwapchain(VkSwapchainKHR oldSwapchain) {
-    PhysicalDeviceInfo* info = _renderer.getPhysicalDeviceInfo();
-
-    API::Builder::Swapchain swapchainBuilder(_renderer.getDevice());
-    swapchainBuilder.setPreferences(_renderer.getPreferences().swapchain);
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    if (_initInfo.allowReadback && (info->swapchain.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
-        usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    }
-    swapchainBuilder.setImageUsage(usage);
-    swapchainBuilder.setImageColorSpace(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
-    swapchainBuilder.setMinImageCount(3);
-
-    // If width (and height) equals the special value 0xFFFFFFFF, the size of the surface will be set by the swapchain
-    if (info->swapchain.capabilities.currentExtent.height == 0xFFFFFFFF
-        && info->swapchain.capabilities.currentExtent.width == 0xFFFFFFFF) {
-        swapchainBuilder.setImageExtent(
-            {
-                _mode.width,
-                _mode.height
-            });
-    } else {
-        swapchainBuilder.setImageExtent(
-            {
-                info->swapchain.capabilities.currentExtent.width,
-                info->swapchain.capabilities.currentExtent.height
-            });
-    }
-
-    // Find the transformation of the surface
-    if (info->swapchain.capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
-        // We prefer a non-rotated transform
-        swapchainBuilder.setPreTransform(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
-    } else {
-        swapchainBuilder.setPreTransform(info->swapchain.capabilities.currentTransform);
-    }
-
-    swapchainBuilder.setSurface(static_cast<VkSurfaceKHR>(_surface));
-    swapchainBuilder.setOldSwapchain(oldSwapchain);
-
-    // Create the swapchain
-    {
-        // Check if the presentation and graphics queue are the same
-        const API::QueueFamily* graphicsQueueFamily = _renderer.getDevice().getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
-        if (graphicsQueueFamily != _presentQueueFamily) {
-
-            if (!graphicsQueueFamily) {
-                LUG_LOG.error("RendererWindow: Can't find graphics queue");
-                return false;
-            }
-
-            swapchainBuilder.setQueueFamilyIndices({_presentQueueFamily->getIdx(), graphicsQueueFamily->getIdx()});
-        }
-        else {
-            swapchainBuilder.setQueueFamilyIndices({_presentQueueFamily->getIdx()});
-        }
-
-        VkResult result{VK_SUCCESS};
-        if (!swapchainBuilder.build(_swapchain, &result)) {
-            LUG_LOG.error("Window::initSwapchain: Can't create swapchain: {}", result);
             return false;
         }
-
-        return true;
     }
+    return true;
+}
+
+bool Window::buildSwapchain(const SwapchainConfig& config, API::Swapchain& next) {
+    const auto* graphicsFamily = _renderer.getDevice().getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
+    if (!graphicsFamily) {
+        return false;
+    }
+
+    API::Builder::Swapchain builder(_renderer.getDevice());
+    builder.setPreferences(_renderer.getPreferences().swapchain);
+    builder.setImageUsage(config.usage);
+    builder.setImageColorSpace(VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
+    builder.setMinImageCount(config.minImageCount);
+    builder.setImageExtent(config.extent);
+    builder.setPreTransform(config.transform);
+    builder.setSurface(static_cast<VkSurfaceKHR>(_surface));
+    builder.setOldSwapchain(static_cast<VkSwapchainKHR>(_swapchain));
+    builder.setQueueFamilyIndices({_presentQueueFamily->getIdx(), graphicsFamily->getIdx()});
+
+    VkResult result{VK_SUCCESS};
+    if (!builder.build(next, &result)) {
+        if (result != VK_SUCCESS) {
+            LUG_LOG.error("Window::buildSwapchain: vkCreateSwapchainKHR failed: {}", result);
+        }
+        return false;
+    }
+    return true;
 }
 
 bool Window::initFramesData() {
@@ -666,7 +630,9 @@ bool Window::init(Window::InitInfo& initInfo) {
 }
 
 bool Window::initRender() {
-    if (!(initSurface() && initSwapchainCapabilities() && initPresentQueue() && initSwapchain() && initFramesData())) {
+    SwapchainConfig config;
+    if (!initSurface() || prepareSwapchain(config) != FrameStatus::Ready || !initPresentQueue() ||
+        !buildSwapchain(config, _swapchain) || !initFramesData()) {
         return false;
     }
 

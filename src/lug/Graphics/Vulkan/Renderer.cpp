@@ -587,7 +587,7 @@ inline std::vector<const char*> Renderer::checkRequirementsExtensions(const Info
         _window = Render::Window::create(*this, initInfo);
     }
 
-    if (!_window->initRender()) {
+    if (_window && !_window->initRender()) {
         _window.reset();
     }
 

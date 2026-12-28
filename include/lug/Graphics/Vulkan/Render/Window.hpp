@@ -28,6 +28,8 @@ class Renderer;
 
 namespace Render {
 
+struct SwapchainConfig;
+
 class LUG_GRAPHICS_API Window final : public ::lug::Graphics::Render::Window {
 private:
     struct AcquireImageData {
@@ -91,10 +93,11 @@ public:
 private:
     bool init(Window::InitInfo& initInfo);
     bool initSurface();
-    bool initSwapchainCapabilities();
+    FrameStatus prepareSwapchain(SwapchainConfig& config);
     bool initPresentQueue();
-    bool initSwapchain(VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE);
+    bool buildSwapchain(const SwapchainConfig& config, API::Swapchain& next);
     FrameStatus recreateSwapchain();
+    bool rebuildSwapchainResources();
     bool initFramesData();
 
     bool buildBeginCommandBuffer();

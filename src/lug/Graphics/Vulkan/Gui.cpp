@@ -294,7 +294,10 @@ bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
     const API::RenderPass* renderPass = _pipeline.getRenderPass();
 
     for (size_t i = 0; i < imageViews.size(); ++i) {
-        // Create depth buffer image view
+        auto& frame = _framesData[i];
+        if (static_cast<VkFramebuffer>(frame.framebuffer) && !releaseFrame(frame)) {
+            return false;
+        }
         API::Builder::Framebuffer framebufferBuilder(_renderer.getDevice());
 
         framebufferBuilder.setRenderPass(renderPass);
@@ -303,7 +306,7 @@ bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
         framebufferBuilder.setHeight(imageViews[i].getImage()->getExtent().height);
 
         VkResult result{VK_SUCCESS};
-        if (!framebufferBuilder.build(_framesData[i].framebuffer, &result)) {
+        if (!framebufferBuilder.build(frame.framebuffer, &result)) {
             LUG_LOG.error("Gui::initFramebuffers: Can't create framebuffer: {}", result);
             return false;
         }
