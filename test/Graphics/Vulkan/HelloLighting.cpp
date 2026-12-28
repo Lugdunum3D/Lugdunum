@@ -37,13 +37,19 @@ int run(int argc, char* argv[]) {
     if (!(renderer.getPhysicalDeviceInfo()->swapchain.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
         return 77;
     }
+    // Exercise the ImGui BRDF LUT preview without changing reference captures.
+    const bool showOverlay = argc == 1 && output.empty();
     const auto draw = [&]() {
         app.getInput().beginFrame();
         lug::Window::Event event;
         while (window.pollEvent(event)) {
             CHECK(event.type != lug::Window::Event::Type::Close);
         }
-        CHECK(renderer.beginFrame(lug::System::Time{16667}) == FrameStatus::Ready);
+        const lug::System::Time elapsed{16667};
+        CHECK(renderer.beginFrame(elapsed) == FrameStatus::Ready);
+        if (showOverlay) {
+            app.onFrame(elapsed);
+        }
         CHECK(renderer.endFrame() == FrameStatus::Ready);
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == 1 && stats.skyBoxDrawCalls == 1);
@@ -55,6 +61,9 @@ int run(int argc, char* argv[]) {
     for (int i = 0; !capture->tryTake(frame); ++i) {
         CHECK(i < 10 && capture->getState() == Capture::State::Submitted);
         draw();
+    }
+    if (showOverlay) {
+        CHECK(renderer.getBrdfLut() && renderer.getRenderStats().frame.guiDrawCalls > 0);
     }
     const auto has = [&](const std::string& arg) {
         return std::find(argv + 1, argv + argc, arg) != argv + argc;

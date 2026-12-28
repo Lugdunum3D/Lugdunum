@@ -10,6 +10,7 @@
 #include <lug/Graphics/Vulkan/API/Device.hpp>
 #include <lug/Graphics/Vulkan/API/Instance.hpp>
 #include <lug/Graphics/Vulkan/API/Loader.hpp>
+#include <lug/Graphics/Vulkan/Builder/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
 #include <lug/Graphics/Vulkan/Render/Mesh.hpp>
 #include <lug/Graphics/Vulkan/Render/Pipeline.hpp>
@@ -21,12 +22,16 @@ namespace Graphics {
 namespace Vulkan {
 
 namespace Render {
+class Texture;
+
 namespace Technique {
 struct ForwardPools;
 } // Technique
 } // Render
 
 class LUG_GRAPHICS_API Renderer final : public ::lug::Graphics::Renderer {
+    friend Resource::SharedPtr<::lug::Graphics::Render::SkyBox> Builder::SkyBox::build(const ::lug::Graphics::Builder::SkyBox&);
+
 public:
     struct Requirements {
         const std::vector<const char*> mandatoryInstanceExtensions;
@@ -82,6 +87,8 @@ public:
     bool usesShadowComparison() const { return _shadowComparison; }
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
     Render::Technique::ForwardPools& getForwardPools();
+    Render::Mesh* getSkyBoxMesh() const { return _skyBoxMesh; }
+    Render::Texture* getBrdfLut() const { return _brdfLut; }
 
     // Recording counters for the Vulkan passes. Applications read getRenderStats().
     RenderStats::Frame& getCurrentFrameStats();
@@ -112,6 +119,7 @@ public:
 private:
     bool initInstance(const std::string& appName, const Core::Version& appVersion);
     bool initDevice();
+    void destroyDevice();
 
     bool checkRequirementsInstance(const std::set<Module::Type> &modulesToCheck);
     bool checkRequirementsDevice(const PhysicalDeviceInfo& physicalDeviceInfo, const std::set<Module::Type> &modulesToCheck, bool finalization, bool quiet);
@@ -132,6 +140,10 @@ private:
     bool _shadowComparison{false};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
     std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;
+
+    // Owned by the current device's ResourceManager, shared by all its skyboxes.
+    Render::Mesh* _skyBoxMesh{nullptr};
+    Render::Texture* _brdfLut{nullptr};
 
     InstanceInfo _instanceInfo{};
     PhysicalDeviceInfo* _physicalDeviceInfo{nullptr};

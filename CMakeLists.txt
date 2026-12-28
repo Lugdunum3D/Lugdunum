@@ -192,6 +192,17 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(lighting-${light}-msaa lug-materials-capture-tests --lighting=${light} --msaa)
         endforeach()
         if("workshop" IN_LIST LUG_MATERIALS_LIGHTS AND "garage" IN_LIST LUG_MATERIALS_LIGHTS)
+            add_executable(lug-skybox-lifetime-tests test/Graphics/Vulkan/SkyBoxLifetime.cpp)
+            target_link_libraries(lug-skybox-lifetime-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
+            add_dependencies(lug-skybox-lifetime-tests materials)
+            set_target_properties(lug-skybox-lifetime-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+            file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/invalid-skybox.hdr" CONTENT "#?RADIANCE\nInvalid header\n")
+            add_test(NAME graphics.skybox-lifetime COMMAND lug-skybox-lifetime-tests "${CMAKE_CURRENT_BINARY_DIR}/invalid-skybox.hdr"
+                     WORKING_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+            set_tests_properties(graphics.skybox-lifetime PROPERTIES
+                LABELS "gpu;vulkan" TIMEOUT 60 RUN_SERIAL TRUE
+                FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+
             lug_test_capture(lighting-switch lug-materials-capture-tests --switch-lighting)
             lug_test_capture(lighting-switch-msaa lug-materials-capture-tests --switch-lighting --msaa)
             lug_test_capture(lighting-stress lug-materials-capture-tests --stress-lighting --export "${CMAKE_CURRENT_BINARY_DIR}")

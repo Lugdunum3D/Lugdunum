@@ -7,6 +7,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/Framebuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Image.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/ImageView.hpp>
+#include <lug/Graphics/Vulkan/API/GraphicsPipeline.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
@@ -19,19 +20,7 @@ namespace Graphics {
 namespace Vulkan {
 namespace Render {
 
-lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Mesh> SkyBox::_mesh;
-lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Texture> SkyBox::_brdfLut;
-uint32_t SkyBox::_skyBoxCount{0};
-
 SkyBox::SkyBox(const std::string& name) : ::lug::Graphics::Render::SkyBox(name) {}
-
-SkyBox::~SkyBox() {
-    destroy();
-}
-
-void SkyBox::destroy() {
-    --_skyBoxCount;
-}
 
 static DescriptorSetAllocator::Allocation createEnvironmentDescriptorSet(
     Vulkan::Renderer& renderer, const API::GraphicsPipeline& pipeline, const Texture& texture
@@ -242,7 +231,7 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createIrradianceMap(l
             cmdBuffer.bindDescriptorSets(skyBoxBind);
         }
 
-        auto& primitiveSet = SkyBox::getMesh()->getPrimitiveSets()[0];
+        auto& primitiveSet = vkRenderer.getSkyBoxMesh()->getPrimitiveSets()[0];
 
         cmdBuffer.bindVertexBuffers(
             {static_cast<API::Buffer*>(primitiveSet.position->_data)},
@@ -648,7 +637,7 @@ Resource::SharedPtr<lug::Graphics::Render::SkyBox> SkyBox::createPrefilteredMap(
             cmdBuffer.bindDescriptorSets(skyBoxBind);
         }
 
-        auto& primitiveSet = SkyBox::getMesh()->getPrimitiveSets()[0];
+        auto& primitiveSet = vkRenderer.getSkyBoxMesh()->getPrimitiveSets()[0];
 
         cmdBuffer.bindVertexBuffers(
             {static_cast<API::Buffer*>(primitiveSet.position->_data)},

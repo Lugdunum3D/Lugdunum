@@ -11,7 +11,6 @@
 #include <lug/Graphics/Scene/Scene.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
-#include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
 #include <lug/Math/Geometry/Trigonometry.hpp>
 
 #include <imgui.h>
@@ -276,10 +275,8 @@ void Application::drawOverlay() {
             }
         }
         if (ImGui::CollapsingHeader("BRDF LUT", ImGuiTreeNodeFlags_DefaultOpen)) {
-            auto texture = lug::Graphics::Resource::SharedPtr<lug::Graphics::Vulkan::Render::Texture>::cast(
-                lug::Graphics::Vulkan::Render::SkyBox::getBrdfLut());
-            if (texture) {
-                ImGui::Image(reinterpret_cast<ImTextureID>(texture.get()), {200.0f, 200.0f});
+            if (auto* texture = static_cast<const lug::Graphics::Vulkan::Renderer*>(renderer)->getBrdfLut()) {
+                ImGui::Image(reinterpret_cast<ImTextureID>(texture), {200.0f, 200.0f});
             }
         }
         ImGui::TextDisabled("Dear ImGui %s", ImGui::GetVersion());
