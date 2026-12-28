@@ -146,6 +146,18 @@ int run(int argc, char* argv[]) {
         }
     }
     CHECK(!lighting || (enabled && !textured && !option("--timings")));
+#if defined(LUG_SYSTEM_WINDOWS)
+    const bool resize = option("--resize-lighting");
+    const bool minimize = option("--minimize-lighting");
+    const bool paused = option("--minimize-paused-lighting");
+    if (resize || minimize || paused) {
+        CHECK(enabled && !lighting && !switching && !textured && !option("--timings") && !option("--stress-lighting"));
+        CHECK(int(resize) + int(minimize) + int(paused) == 1);
+        using Test = materials::WindowTest;
+        materials::runWindowStress(msaa, resize ? Test::Resize : paused ? Test::MinimizePaused : Test::Minimize, exportDirectory);
+        return 0;
+    }
+#endif
     if (option("--stress-lighting")) {
         CHECK(enabled && !lighting && !switching && !textured && !option("--timings"));
         materials::runLightingStress(msaa, exportDirectory);
