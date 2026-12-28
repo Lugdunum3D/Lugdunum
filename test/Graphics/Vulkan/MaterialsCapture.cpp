@@ -23,6 +23,10 @@
 #include <lug/System/Logger/Logger.hpp>
 #include <lug/System/Logger/OstreamHandler.hpp>
 
+#if defined(LUG_SYSTEM_WINDOWS)
+void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
+#endif
+
 namespace {
 
 namespace vk = lug::Graphics::Vulkan;
@@ -115,12 +119,19 @@ int run(int argc, char* argv[]) {
         }
     }
     Application app;
-    app.getRenderWindowInfo().allowReadback = enabled;
+    app.getRenderWindowInfo().allowReadback = enabled && !option("--minimize");
     constexpr char title[] = "Lugdunum Materials capture test";
     app.getRenderWindowInfo().windowInitInfo.title = title;
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
     CHECK(app.init(argc, argv));
+
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--minimize")) {
+        testWindowMinimization(app, captureTest::findWindow(title), msaa);
+        return 0;
+    }
+#endif
 
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());

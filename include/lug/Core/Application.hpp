@@ -155,9 +155,10 @@ public:
     virtual void onEvent(const lug::Window::Event& event) = 0;
 
     /**
-     * @brief      Override this function to handle a frame.
+     * @brief      Handle one frame while the window can be drawn.
      *
-     *             This function will be called by the engine at each frame.
+     *             Events continue while rendering is suspended. The first
+     *             frame after a suspension receives zero elapsed time.
      */
     virtual void onFrame(const System::Time& elapsedTime) = 0;
 

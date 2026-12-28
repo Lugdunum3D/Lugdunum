@@ -1,4 +1,3 @@
-#include <chrono>
 #include <lug/Core/Application.hpp>
 #include <lug/System/Clock.hpp>
 #include <lug/System/Logger/Logger.hpp>
@@ -43,9 +42,10 @@ bool Application::run() {
     uint32_t frames = 0;
 
     System::Clock clock;
+    bool suspended = false;
 
     while (!_closed && _window && _window->isOpen()) {
-        const auto elapsedTime = clock.reset();
+        auto elapsedTime = clock.reset();
 
         _input.beginFrame();
         _input.setKeyboardCaptured(_window->isKeyboardCaptured());
@@ -67,6 +67,26 @@ bool Application::run() {
                     onEvent(event);
                 }
             }
+        }
+
+        // A Close or Destroy event must also end a suspended application.
+        if (_closed || !_window->isOpen()) {
+            break;
+        }
+
+        if (_window->isMinimized() || !_window->getWidth() || !_window->getHeight()) {
+            suspended = true;
+            _window->waitForEvents();
+            continue;
+        }
+
+        if (suspended) {
+            // Neither camera motion nor frame statistics should include the wait.
+            clock.reset();
+            elapsedTime = System::Time{};
+            elapsed = 0.f;
+            frames = 0;
+            suspended = false;
         }
 
         if (!beginFrame(elapsedTime)) {

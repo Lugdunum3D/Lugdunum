@@ -153,6 +153,13 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(textured-msaa lug-materials-capture-tests --textured --msaa)
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
+        if(WIN32)
+            target_sources(lug-materials-capture-tests PRIVATE test/Graphics/Vulkan/WindowMinimization.cpp)
+            lug_test_capture(minimize lug-materials-capture-tests --minimize)
+            lug_test_capture(minimize-msaa lug-materials-capture-tests --minimize --msaa)
+            set_tests_properties(graphics.capture.minimize graphics.capture.minimize-msaa PROPERTIES
+                TIMEOUT 90 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+        endif()
     endif()
 endif()
 
