@@ -130,6 +130,97 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
  .legend{padding:4px 9px}.meta{display:none}
 }
 @media(pointer:coarse){button,.group button,select,input[type=number]{min-height:42px}#orbit>button,#fit,#swap{width:42px}.toolbar,#orbit{flex-wrap:wrap}#angles button{min-width:40px}#divider{width:40px}}
+
+#mask,#box{position:absolute;pointer-events:none;inset:0;width:100%;height:100%}
+#mask{image-rendering:pixelated}
+#box{border:2px dashed #ffe7a1;box-shadow:0 0 0 1px #1c1c1c,0 0 0 200vw #05080e77}
+#stage.tracing #divider{pointer-events:none;opacity:.35}
+#scopeBar,#band,.switches,.plotTop,#figures,#histTitle{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+#analysis{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px 16px;font-size:13px}
+#analysis label{display:inline-flex;align-items:center;gap:5px}
+#analysis input[type=checkbox]{appearance:auto;width:15px;height:15px;background:none;accent-color:var(--teal)}
+#analysis input[type=checkbox]::before{display:none}
+#analysis select{padding:2px 4px;min-height:28px}
+#analysis input[type=number]{padding:3px 5px;width:60px}
+#scopeBar{justify-content:space-between;margin:0 0 10px}
+#areaLabel,#highlightCount,#totalCount,.readout,#figures strong{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#totalCount,#highlightCount{color:var(--teal)}
+#histTitle svg{color:var(--teal)}
+#plots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.plot{background:#0f141a;border:1px solid #29323c;border-radius:8px;min-width:0;padding:9px 10px}
+.plot.active{border-color:var(--teal)}
+.plotTop{justify-content:space-between;min-height:28px}
+.plotTop b{font-weight:600}
+.chart{display:block;width:100%;height:clamp(90px,13vh,155px);touch-action:none;cursor:crosshair}
+.readout{font-size:12px;color:#ced9e4;min-height:18px;margin:3px 0 0}
+#band{margin:10px 0}
+#clearBand{padding:4px 8px}
+#figures{color:var(--muted);border-block:1px solid var(--line);padding-block:8px;gap:7px 22px}
+#figures strong{font-size:14px;margin-left:5px;font-weight:500;color:var(--text)}
+#figures .red{color:#ff9a9a}#figures .green{color:#a0e0ae}#figures .blue{color:#90bfff}
+#results{overflow:auto}
+#results table{table-layout:auto;min-width:680px;font-family:var(--mono)}
+#results th{width:auto;font-family:"Segoe UI",sans-serif;color:var(--muted)}
+#results tbody tr{color:inherit}
+#results th:first-child{text-align:left}
+#results td,#results th{padding:5px 6px}
+#method{display:block;color:var(--muted);margin-top:5px}
+@media(min-width:961px){
+ .analyzing main{max-width:1440px}
+ .analyzing .layout{grid-template-columns:minmax(0,1.37fr) minmax(428px,1fr);gap:12px}
+ .analyzing .stats{display:none}
+ .analyzing .sources,.analyzing .tools{padding:5px 9px}
+ .analyzing .tools button{padding-inline:7px}
+ .analyzing aside{grid-template-columns:minmax(138px,.85fr) minmax(232px,1.3fr);gap:8px 15px;padding:12px;align-self:stretch;align-content:center}
+ .analyzing .values{grid-column:2;grid-row:1/4}
+ .analyzing .landmarks{grid-column:2;grid-row:4}
+ .analyzing .glass{grid-row:3/5}
+ .analyzing #lens{width:min(100%,176px)}
+ .analyzing .coords label{gap:2px;padding:0}
+ .analyzing .coords input{padding:3px}
+ .analyzing .landmarks div{gap:4px}
+ .analyzing .toolbar{padding-block:6px 9px}
+ .analyzing header{height:45px}
+ .analyzing #analysis{padding:9px 12px}
+ .analyzing .plot{padding:6px 9px}
+ .analyzing .chart{height:clamp(88px,12vh,165px)}
+ .analyzing #band{margin:7px 0}
+}
+@media(max-width:960px){
+ .analyzing .layout{display:contents}
+ .analyzing main{display:flex;flex-direction:column}
+ .analyzing aside{order:2;margin-top:12px}
+ .analyzing footer{order:3}
+ .analyzing .stats{display:none}
+ #analysis{padding:10px}
+ #plots{gap:6px}
+ .plot{padding:5px}
+ .plotTop{font-size:12px;gap:4px}
+ .readout{font-size:11px}
+}
+@media(max-width:750px){
+ #plots{grid-template-columns:1fr}
+ #scopeBar{gap:12px}
+ .analyzing .tools{justify-content:center}
+ #band .spacer{display:none}
+}
+#series{display:none;border-top:1px solid var(--line);padding-top:9px;font-size:12px;color:var(--muted)}
+.analyzing #series{display:grid;grid-column:1/-1;gap:5px}
+#series>div:first-child{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#series strong{color:var(--text);font-weight:600}
+#series>div:not(:first-child){display:grid;grid-template-columns:74px auto 50px;align-items:center;gap:8px}
+#series>div.selected{color:var(--teal)}
+#series>div>span:last-child{font:13px var(--mono);text-align:right}
+#series span:not(:last-child),#series i{background:#2a333e;display:block;height:7px;border-radius:2px}
+#series i{background:#91a3b8}
+#series .selected i{background:var(--teal)}
+@media(min-width:961px) and (max-width:1130px){
+ .analyzing #lens{width:132px}
+ .analyzing aside{gap:7px}
+ .analyzing .tools{flex-wrap:wrap}
+}
+@media(max-width:960px){.analyzing #series{grid-row:5}}
+@media(max-width:620px){.analyzing #series{grid-row:auto}}
 </style>
 </head>
 <body>
@@ -185,6 +276,8 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
       </div>
       <div id="stage">
         <canvas id="view" role="img" aria-label="Rendu partagé des deux images" width="1280" height="720"></canvas>
+        <canvas id="mask" hidden aria-hidden="true"></canvas>
+        <div id="box" hidden aria-hidden="true"></div>
         <div id="divider" role="slider" tabindex="0" aria-label="Part de la vue A" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i>‹ &nbsp;›</i></div>
         <div id="target" hidden></div>
         <span id="loading" role="status">Décodage…</span>
@@ -195,6 +288,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
           <option>1</option><option>8</option><option>32</option><option>64</option><option selected>255</option>
         </select>×</label>
         <span class="spacer"></span>
+        <button id="histograms" aria-expanded="false" aria-controls="analysis" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M2 13V9m4 4V3m4 10V6m4 7V2" stroke-width="2.5"/></svg>Histogrammes</button>
         <button id="compare" title="Afficher la sortie GPU et la référence CPU">GPU / CPU</button>
         <button id="diff" title="Comparer la sortie GPU et les classes d’erreur (D)">Écarts</button>
         <button id="fit" aria-label="Réinitialiser le cadrage" title="Réinitialiser le cadrage (R)"><svg><use href="#fitIcon"/></svg></button>
@@ -231,8 +325,37 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
         <small>Aller à un pixel</small>
         <div><button id="edge" title="Centrer sur un contour MSAA">Contour</button><button id="peak" title="Centrer sur le premier écart maximal">Écart max.</button><button id="hot" title="Centrer sur une entrée atteignant 255">À 255</button></div>
       </div>
+      <div id="series" hidden></div>
     </aside>
   </div>
+  <section id="analysis" aria-label="Histogrammes de la sélection" hidden>
+    <div id="scopeBar">
+      <div id="histTitle"><h2>Histogrammes</h2><span id="totalCount"></span></div>
+      <div class="switches">
+        <label><input type="checkbox" id="obj" checked>Objet</label>
+        <label><input type="checkbox" id="edges" checked>Contours</label>
+        <label><input type="checkbox" id="bg" checked>Fond</label>
+      </div>
+      <div class="switches">
+        <button id="trace" aria-pressed="false" title="Tracer un rectangle dans l’image, ou utiliser Maj + glisser">Tracer une zone</button>
+        <button id="resetArea" disabled>Image entière</button>
+      </div>
+      <label>Effectifs<select id="scale"><option value="log">Log</option><option value="linear">Linéaire</option></select></label>
+    </div>
+    <div id="plots"></div>
+    <div id="band">
+      <label>Surligner<select id="plane"><option value="before">Entrée</option><option value="after">Sortie GPU</option><option value="error">Écart</option></select></label>
+      <label>De <input type="number" id="low" min="0" max="255" value="240"></label>
+      <label>à <input type="number" id="high" min="0" max="255" value="255"></label>
+      <button id="mark">Appliquer</button><button id="limit">Entrée à 255</button><button id="clearBand" disabled>Effacer</button>
+      <span class="spacer"></span><span id="highlightCount"></span>
+    </div>
+    <div id="figures"></div>
+    <div id="results">
+      <table><thead><tr><th>Distribution</th><th>Min.</th><th>Moy.</th><th>Médiane</th><th>P95</th><th>P99</th><th>P99,9</th><th>Max.</th></tr></thead><tbody id="moments"></tbody></table>
+    </div>
+    <small id="method"><span id="areaLabel"></span> · Hauteur des barres de 0 à l’effectif sélectionné. Glisser pour surligner une plage. Les mesures portent sur la zone et les catégories cochées.</small>
+  </section>
   <footer><span id="frame" aria-live="polite"></span><span id="hint">Clic pour figer · Molette pour zoomer · Glisser pour déplacer</span></footer>
   <div id="failure" role="alert" hidden></div>
 </main>
@@ -244,12 +367,16 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   <p>Les écarts comparent toujours le GPU à la référence CPU. La tolérance est d’un niveau par canal. La MAE est la moyenne des écarts absolus sur tous les canaux RVB. Une entrée à 255 signale une limite de stockage, sans indiquer la valeur d’origine.</p>
   <p>L’orbite parcourt cinq poses enregistrées du fer rouillé sans bloom. La première répète l’angle de la vue fixe. Activer le bloom ramène à la vue fixe.</p>
   <p><kbd>A</kbd> <kbd>B</kbd> isoler un côté · <kbd>C</kbd> centrer la séparation · <kbd>D</kbd> écarts · <kbd>+</kbd> <kbd>−</kbd> zoom · <kbd>R</kbd> réinitialiser le cadrage · <kbd>Espace</kbd> lecture / pause · <kbd>Échap</kbd> reprendre le suivi.</p>
+  <p>Dans Histogrammes, Maj + glisser sélectionne une zone dans l’image. Décochez Fond pour isoler le premier plan. Les contours sont les pixels partiellement couverts par le MSAA. Choisissez les canaux indépendamment ou tracez une plage sur un graphe. Les pixels jaunes correspondent à la plage inclusive. La loupe conserve les valeurs originales.</p>
+  <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
   <p id="details"></p>
 </dialog>
 <!-- CAPTURES -->
 <script type="module">
 /* PIXELS */
+/* HISTOGRAMS */
 /* UI */
+/* PLOTS */
 </script>
 </body>
 </html>

@@ -93,6 +93,7 @@ function draw() {
     ctx.clip();
     ctx.drawImage(texture($('right').value),-sx*zoom,-sy*zoom,w*zoom,h*zoom);
     ctx.restore();
+    renderMask();
     $('divider').style.left = split*100 + '%';
     $('divider').setAttribute('aria-valuenow', Math.round(split*100));
     $('divider').setAttribute('aria-valuetext', Math.round(split*100) + ' % à gauche');
@@ -239,12 +240,14 @@ async function selectFrame() {
                 x = Math.floor(width/2);
                 y = Math.floor(height/2);
                 locked = false;
+                area = null;
                 sx = sy = 0;
             }
             $('x').max = width-1;
             $('y').max = height-1;
             textures.clear();
             setStats();
+            updateAnalysis();
             sources();
             probe();
             stage.dataset.capture = current.m.key;
@@ -404,6 +407,8 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-sources(...previousModes);
-setZoom(1);
-selectFrame();
+function startInspector() {
+    sources(...previousModes);
+    setZoom(1);
+    selectFrame();
+}

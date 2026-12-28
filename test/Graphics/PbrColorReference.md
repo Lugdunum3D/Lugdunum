@@ -87,6 +87,23 @@ Open `build/Materials.html` in a browser supporting gzip decompression through `
 - Click to pin a pixel, use the arrow keys to step and press Escape to resume tracking. The 11 × 11 loupe always samples the stored GPU result. The three jump buttons target a partial MSAA pixel, a maximum error and an input at code 255 when available.
 - Error views always compare the final GPU result to the CPU reference. Gain only affects the absolute error preview. The mean absolute error uses all three channels in UNORM8 units. The saturation overlay marks any input RGB channel at code 255. It cannot measure intensity above that limit.
 
+## Histograms, regions and bloom analysis
+
+Open **Histogrammes** in the offline inspector. The input histogram uses the stored scene without bloom or the composite with bloom. The output samples the final GPU image before ImGui. Error is the largest absolute RGB difference against the CPU result at each pixel. Pick a channel or max RGB, drag over a graph or enter inclusive bounds. Yellow marks matching pixels on both views. The probe and loupe always show the original values. Heights use the selected pixel count as the upper bound with linear or log(1 + count) scaling.
+
+Use Shift + drag to select a rectangle, including both endpoints. Its coordinates stay fixed in the native image as the camera moves or the view is magnified. Combine the object, edge and background checkboxes to change the population. These masks are specific to the Materials destination. Covered pixels have RGB (0, 0, 0), uncovered pixels (3, 4, 6) and partially covered pixels an intermediate value. A histogram brush highlights a subset without changing the statistical population. The small bloom and orbit charts always refer to the whole image.
+
+Histograms use 256 bins for UNORM8. Linear Y uses the nearest code to 0.2126 R + 0.7152 G + 0.0722 B on input only. Percentiles use the nearest-rank rule, including the lower median. MAE and RMSE use all RGB channel differences in output codes. Input saturation counts any channel at 255 separately from all three at 255. For future nonnegative FP16 input, bins 0 and 1 indicate zero and the range below −16 EV. The remaining 254 bins cover −16 to +16 EV relative to 1. FP16 summaries use bin indices.
+
+To reproduce the UNORM8 analysis after generating the four sets of captures, run the following from the repository root. The destination must already exist.
+
+```bat
+node test\Graphics\MaterialsInspector\analyze.mjs build\samples\materials\captures build
+```
+
+- `captures.csv` reports each capture over the full image, foreground including edges, fully covered object, edges alone and background. Empty subsets have no percentiles or error means.
+- `bloom.csv` compares the four matched fixed pairs. It counts pixels entering, leaving or staying at the input limit and measures absolute RGB changes in the final GPU output. A pixel can brighten on one channel and darken on another. Peak coordinates identify the first largest change. The ten orbital captures have no bloom counterpart.
+
 ## Reading the chart
 
 The [4 × 4 chart](PbrColorReference.hpp) is ordered left to right, starting at the top. Inputs are linear RGB. Read the center of each patch. The first 11 patches span black through 8, followed by red, green, blue and two mixed HDR colors. Keep the overlay, MSAA, sky and bloom off for a single-pixel comparison.

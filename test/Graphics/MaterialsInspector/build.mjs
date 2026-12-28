@@ -54,7 +54,9 @@ for (const scene of ['grid', 'iron']) {
 // Decompress only the selected frame. Treat JSON as data, never as markup.
 const html = template('inspector.html')
     .replace('/* PIXELS */', () => template('pixels.mjs'))
+    .replace('/* HISTOGRAMS */', () => template('histograms.mjs'))
     .replace('/* UI */', () => template('inspector.js'))
+    .replace('/* PLOTS */', () => template('plots.js') + '\nstartInspector();')
     .replace('<!-- CAPTURES -->', () =>
         '<script type="application/json" id="manifest">' + JSON.stringify(manifest).replaceAll('<', '\\u003c') +
         '</script>\n' + payloads.join('\n'));
