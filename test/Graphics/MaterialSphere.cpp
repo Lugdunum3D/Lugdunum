@@ -177,6 +177,28 @@ TEST(MaterialsReference, SelectsAllSubjectsAndPreservesViewRelativeLightDirectio
     EXPECT_FLOAT_EQ(dot(light, pex.world({0.f, 0.f, 1.f})), -1.f);
 }
 
+TEST(MaterialsReference, SwitchesBetweenAllCameraFramesWithoutChangingLocalPosition) {
+    const Vec3f point{1.125f, -3.f, 10.5f};
+    for (const auto& from : materials::rigs) {
+        for (const auto& to : materials::rigs) {
+            const auto target = to.world(from.local(from.world(point)));
+            EXPECT_EQ(target, to.world(point));
+            EXPECT_EQ(to.local(target), point);
+        }
+    }
+}
+
+TEST(MaterialsReference, RestoresAllPresetContributionsAfterEditing) {
+    for (const auto& rig : materials::rigs) {
+        materials::LightingSettings state{rig};
+        state.diffuse = state.specular = state.directional = false;
+        state = materials::LightingSettings{state.rig};
+        EXPECT_EQ(state.diffuse, rig.preset != nullptr);
+        EXPECT_EQ(state.specular, rig.preset != nullptr);
+        EXPECT_EQ(state.directional, rig.preset == &lighting::garageDirectional);
+    }
+}
+
 TEST(MaterialsReference, UsesLinearCalibrationColorsAndIsolatesRoughness) {
     using materials::Subject;
     const auto& chrome = materials::calibration[static_cast<size_t>(Subject::Chrome)];

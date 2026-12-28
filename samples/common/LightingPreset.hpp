@@ -20,14 +20,16 @@ extern const Preset workshop;
 extern const Preset garage;
 extern const Preset garageDirectional;
 
-// Build once per scene. Detached material variants can reuse the same maps.
+// Hello initializes the whole scene. Materials caches just the maps per panorama.
 class Lighting {
 public:
     bool init(lug::Graphics::Renderer& renderer, lug::Graphics::Scene::Scene& scene, const Preset& preset);
-    void apply(lug::Graphics::Render::Material& material) const;
+    bool loadEnvironment(lug::Graphics::Renderer& renderer, const char* environment, const char* background = nullptr);
+    void apply(lug::Graphics::Render::Material& material, bool diffuse = true, bool specular = true) const;
     void apply(const lug::Graphics::Scene::Node& node) const;
 
 private:
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> _sky;
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> _irradiance;
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> _prefiltered;
 };

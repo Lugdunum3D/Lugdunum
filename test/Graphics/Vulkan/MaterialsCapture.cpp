@@ -3,6 +3,7 @@
 #include "CaptureWindow.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -114,6 +115,7 @@ int run(int argc, char* argv[]) {
     const bool enabled = !option("--disabled");
     const bool msaa = option("--msaa");
     const bool textured = option("--textured");
+    const bool switching = option("--switch-lighting");
     bool lighting = false;
     std::vector<char*> sampleArgs{argv[0]};
     std::string exportDirectory;
@@ -140,6 +142,8 @@ int run(int argc, char* argv[]) {
     const int count = static_cast<int>(sampleArgs.size());
     sampleArgs.push_back(nullptr);
     CHECK(app.init(count, sampleArgs.data()));
+    // The interactive fallback must never silently replace a requested reference.
+    CHECK(!lighting || option(std::string{"--lighting="} + app.rig().key));
 
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
@@ -151,7 +155,8 @@ int run(int argc, char* argv[]) {
     std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
               << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
 
-    const auto draw = [&](bool overlay = false) {
+    double switchMs = 0.;
+    const auto draw = [&](bool overlay = false, const materials::LightingSettings* next = nullptr) {
         app.getInput().beginFrame();
         lug::Window::Event event;
         while (window.pollEvent(event)) {
@@ -159,6 +164,12 @@ int run(int argc, char* argv[]) {
         }
         const lug::System::Time elapsed{16667};
         CHECK(renderer.beginFrame(elapsed));
+        if (next) {
+            // Same point in the frame as the interactive controls, with previous submissions in flight.
+            const auto start = std::chrono::steady_clock::now();
+            CHECK(app.setLighting(*next));
+            switchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
         if (overlay) {
             app.onFrame(elapsed);
             ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
@@ -272,7 +283,7 @@ int run(int argc, char* argv[]) {
         if (save && !exportDirectory.empty()) {
             materials::capture::exportFrame(exportDirectory, frame, report, materials::key(app.subject()), msaa,
                                              azimuth, renderer.getPhysicalDeviceInfo()->properties,
-                                             lighting ? app.rig().key : nullptr);
+                                             (lighting || switching) ? app.rig().key : nullptr);
         }
         CHECK(report.overTolerance == 0);
         CHECK(report.withoutBackgroundOverTolerance > 0);
@@ -288,6 +299,124 @@ int run(int argc, char* argv[]) {
             }
         }
     };
+
+    if (switching) {
+        using namespace materials;
+        CHECK(!lighting && !textured && !renderer.isBloomEnabled());
+        const auto snapshot = [&](const LightingSettings& next) {
+            CHECK(capture.request(full));
+            return take(draw(true, &next), false);
+        };
+        const auto& root = view.getCamera()->getParent()->getScene().getRoot();
+        const auto children = root.getChildren().size();
+        using Sky = lug::Graphics::Render::SkyBox;
+        using Maps = std::pair<const Sky*, const Sky*>;
+        const auto maps = [&]() -> Maps {
+            for (const auto* node : root.getChildren()) {
+                const auto* instance = static_cast<const lug::Graphics::Scene::Node*>(node)->getMeshInstance();
+                if (instance) {
+                    const auto& m = *instance->materials.front();
+                    return {m.getIrradianceMap().get(), m.getPrefilteredMap().get()};
+                }
+            }
+            throw std::runtime_error("no visible material");
+        };
+
+        // Exercise the first presented frame after a switch, including the cold loads.
+        std::array<Maps, 4> pairs{};
+        std::array<std::vector<uint8_t>, 4> grids;
+        for (auto subject : subjects) {
+            app.setSubject(subject);
+            for (size_t i = 0; i < pairs.size(); ++i) {
+                const auto frame = snapshot(LightingSettings{rigs[i]});
+                checkFull(frame, true);
+                if (subject == Subject::Grid) {
+                    pairs[i] = maps();
+                    grids[i] = frame.after.bytes;
+                    std::cout << "First selection " << rigs[i].key << " CPU ms=" << switchMs << '\n';
+                }
+                CHECK(maps() == pairs[i]);
+            }
+        }
+        CHECK(pairs[0] == Maps{} && pairs[1].first && pairs[1].second && pairs[2].first && pairs[2].second);
+        CHECK(pairs[1].first != pairs[2].first && pairs[1].second != pairs[2].second && pairs[2] == pairs[3]);
+
+        // All eight combinations on a dielectric. All-off must still draw a black sphere.
+        app.setSubject(Subject::Blue);
+        std::vector<std::vector<uint8_t>> results;
+        for (int mask = 0; mask < 8; ++mask) {
+            LightingSettings next{rigs[3]};
+            next.diffuse = (mask & 1) != 0;
+            next.specular = (mask & 2) != 0;
+            next.directional = (mask & 4) != 0;
+            auto frame = snapshot(next);
+            const auto bound = maps();
+            CHECK(bound.first == (next.diffuse ? pairs[3].first : nullptr));
+            CHECK(bound.second == (next.specular ? pairs[3].second : nullptr));
+            std::array<float, 4> center{};
+            CHECK(frame.before.rgba(640, 360, center));
+            CHECK((center[0] + center[1] + center[2] > 0.f) == (mask != 0));
+            CHECK(std::find(results.begin(), results.end(), frame.before.bytes) == results.end());
+            results.push_back(std::move(frame.before.bytes));
+        }
+        CHECK(snapshot(LightingSettings{rigs[2]}).before.bytes == results[3]);
+        CHECK(snapshot(LightingSettings{rigs[3]}).before.bytes == results[7]);
+        auto missing = lighting::workshop;
+        missing.environment = "lighting/nonexistent-test-panorama.hdr";
+        auto unavailable = rigs[1];
+        unavailable.preset = &missing;
+        CHECK(!app.setLighting(LightingSettings{unavailable}));
+        CHECK(app.rig().preset == rigs[3].preset && maps() == pairs[3]);
+        CHECK(capture.request(full));
+        CHECK(take(draw(true), false).before.bytes == results[7]);
+
+        // Change the panorama while moving and looking slightly off-center.
+        auto camera = view.getCamera();
+        auto* node = camera->getParent();
+        Orbit orbit;
+        for (int i = 0; i < 12; ++i) {
+            orbit.advance(0.25f);
+            const auto eye = orbit.position(view.getViewport().getRatio());
+            const lug::Math::Vec3f target{0.08f, 0.1f, 0.f};
+            using Space = lug::Graphics::Node::TransformSpace;
+            node->setPosition(app.rig().world(eye), Space::Parent);
+            camera->lookAt(app.rig().world(target), {0.f, 1.f, 0.f}, Space::World);
+            const auto forward = node->getAbsoluteRotation().transform() * lug::Math::Vec3f{0.f, 0.f, -1.f};
+            const auto local = app.rig().local(forward);
+            const LightingSettings next{rigs[i % 4]};
+            draw(true, &next);
+            CHECK(lug::Math::Vec3f(node->getAbsolutePosition() - next.rig.world(eye)).length() < 1.e-5f);
+            const auto after = node->getAbsoluteRotation().transform() * lug::Math::Vec3f{0.f, 0.f, -1.f};
+            CHECK(lug::Math::Vec3f(after - next.rig.world(local)).length() < 1.e-5f);
+        }
+
+        // No readback or per-switch GPU wait during the hot loop.
+        app.setSubject(Subject::Grid);
+        std::vector<double> times;
+        uint32_t pools = 0, peakSets = 0;
+        for (int i = 0; i < 120; ++i) {
+            const size_t index = i % 4;
+            const LightingSettings next{rigs[index]};
+            draw(true, &next);
+            CHECK(root.getChildren().size() == children && maps() == pairs[index]);
+            const auto& resources = renderer.getRenderStats().resources;
+            if (i < 20) {
+                pools = std::max(pools, resources.descriptorPools);
+            } else {
+                CHECK(resources.descriptorPools <= pools);
+                peakSets = std::max(peakSets, resources.descriptorSets);
+                times.push_back(switchMs);
+            }
+        }
+        std::sort(times.begin(), times.end());
+        std::cout << "100 cached switches CPU ms: median=" << times[49] << " p95=" << times[94]
+                  << " max=" << times.back() << " pools=" << pools << " peak sets=" << peakSets << '\n';
+        for (size_t i = 0; i < grids.size(); ++i) {
+            CHECK(snapshot(LightingSettings{rigs[i]}).after.bytes == grids[i]);
+        }
+        std::cout << "PASS hot lighting, 24 views, 8 contribution masks, camera, missing HDR and grid restoration\n";
+        return 0;
+    }
 
     // The lighting campaign reuses one pair of environment maps across all six subjects.
     if (lighting) {

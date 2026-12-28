@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SampleBenchmark.hpp"
+#include <map>
 #include <memory>
 
 #include "RenderStatsOverlay.hpp"
@@ -19,7 +20,9 @@ public:
 
     void setSubject(materials::Subject subject);
     materials::Subject subject() const { return _subject; }
-    const materials::Rig& rig() const { return _rig; }
+    const materials::Rig& rig() const { return _lighting.rig; }
+    const materials::LightingSettings& lightingSettings() const { return _lighting; }
+    bool setLighting(const materials::LightingSettings& settings);
     void setIronMaps(unsigned maps);
 
     void onEvent(const lug::Window::Event& event) override;
@@ -37,12 +40,15 @@ private:
 
     static float factor(int i);
     bool createGrid();
+    void positionGrid();
     bool createLights();
+    void changeOrientation(const materials::Rig& previous);
     bool createCamera();
     bool createCalibration();
     void resetCamera();
     void frameSubject();
     void drawSphereControls();
+    void drawLightingControls();
     void drawOverlay();
     void drawScales();
 
@@ -53,7 +59,17 @@ private:
     unsigned _maps{materials::scene::initialMaps};
     std::array<lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Material>, materials::calibration.size()> _calibration;
     materials::Subject _subject{materials::Subject::Grid};
-    materials::Rig _rig{materials::rigs[0]};
+    materials::LightingSettings _lighting;
+    std::map<std::string, lighting::Lighting> _environments;
+    std::string _lightingError;
+    bool _skipCameraStep{false};
+    struct PointLight {
+        lug::Graphics::Scene::Node* node{nullptr};
+        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> light;
+    };
+    std::array<PointLight, 4> _points;
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _blackAmbient;
+    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _sun;
     bool _autoOrbit{false};
     materials::Orbit _orbit;
 

@@ -14,13 +14,19 @@ cd build\samples\materials
 materials.exe --lighting=garage-pex --subject=grid --msaa4x
 ```
 
-Choose the environment and subject at startup. Use **Home** to restore the camera and **F3** to hide the overlay.
+Use the **Lighting** and **Subject** menus in the overlay, or choose the initial view at startup. **Home** restores the camera and **F3** hides the overlay. The six subjects include the grid, four calibration spheres and rusted iron. The iron map checkboxes survive a change of subject.
 
 | Option | Values |
 | --- | --- |
 | `--lighting=` | `classic`, `workshop`, `garage`, `garage-pex` |
 | `--subject=` | `grid`, `chrome`, `satin`, `grey`, `blue`, `iron` |
 | `--msaa4x` | Enable four samples per pixel. The default is one. |
+
+### Isolate the lighting contributions
+
+Select **Garage PEX** and **PEX blue plastic**. Disable **Directional light** to reproduce **Garage**. Turn off **Diffuse IBL** to isolate reflections, or keep only **Diffuse IBL** to see the diffuse response. With all three switches off, the unlit sphere is black. **Reset lighting** restores the selected preset without changing the camera, material or bloom. Classic uses only the four point lights.
+
+Changing presets preserves the view relative to the subject, including free movement and automatic orbit. The first use of each HDR panorama pauses rendering while the GPU builds its maps. Both Garage presets share the same cache entry. Missing HDR files disable the corresponding choices and an unavailable startup preset falls back to Classic with a warning. Capture tests reject a fallback.
 
 All views keep the same neutral background. The HDR environment supplies diffuse irradiance and prefiltered reflections. The grid and all single spheres share the generated maps, including all eight iron texture combinations. Garage PEX adds the white directional light of the [PEX example](https://github.com/pex-gl/pex-renderer/blob/d793e826b47b177c600b8af1e4834ee53086e05a/examples/materials.js#L242-L261). The light, subjects and camera rotate together to account for the two engines' panorama conventions.
 
@@ -39,3 +45,5 @@ foreach ($rig in 'classic', 'workshop', 'garage', 'garage-pex') {
 ```
 
 Each invocation exports six fixed views at 1280 × 720 without bloom or UI. Each manifest records the native input, background and final pixels, the CPU tone-mapping reference, and the error map. Add `--msaa` to the test command for 4×. Keep these exports separate from the historical 18-view Materials inspector dataset.
+
+With both panoramas installed, run `ctest --test-dir build -R lighting-switch -V` from the repository root for the 1× and 4× switching tests. They check the first frames after switching, all eight lighting combinations, camera motion, a missing panorama and 100 consecutive cached switches. Times measure the CPU call to change lighting, including synchronous map generation on first use. To export the same 24 views from a single process, run `lug-materials-capture-tests --switch-lighting --export <empty-directory>` from the runtime directory.

@@ -46,34 +46,51 @@ bool Lighting::init(Renderer& renderer, Scene::Scene& scene, const Preset& prese
         node->attachLight(light);
     }
 
-    Builder::SkyBox builder{renderer};
-    builder.setMagFilter(Render::Texture::Filter::Linear);
-    builder.setMinFilter(Render::Texture::Filter::Linear);
-    // Calibration scenes keep their clear color across all environments.
-    if (preset.background) {
-        builder.setBackgroundFilename(preset.background);
-    }
-    builder.setEnvironnementFilename(preset.environment);
-    auto sky = builder.build();
-    if (!sky) {
-        LUG_LOG.error("Cannot load lighting for {} ({})", preset.name, preset.environment);
-        return false;
-    }
-    _irradiance = sky->createIrradianceMap(renderer);
-    _prefiltered = sky->createPrefilteredMap(renderer);
-    if (!_irradiance || !_prefiltered) {
-        LUG_LOG.error("Cannot create lighting maps for {}", preset.name);
+    if (!loadEnvironment(renderer, preset.environment, preset.background)) {
         return false;
     }
     if (preset.background) {
-        scene.setSkyBox(sky);
+        scene.setSkyBox(_sky);
     }
     return true;
 }
 
-void Lighting::apply(Render::Material& material) const {
-    material.setIrradianceMap(_irradiance);
-    material.setPrefilteredMap(_prefiltered);
+bool Lighting::loadEnvironment(Renderer& renderer, const char* environment, const char* background) {
+    Builder::SkyBox builder{renderer};
+    builder.setMagFilter(Render::Texture::Filter::Linear);
+    builder.setMinFilter(Render::Texture::Filter::Linear);
+    // Calibration scenes keep their clear color across all environments.
+    if (background) {
+        builder.setBackgroundFilename(background);
+    }
+    builder.setEnvironnementFilename(environment);
+    auto sky = builder.build();
+    if (!sky) {
+        LUG_LOG.error("Cannot load lighting from {}", environment);
+        return false;
+    }
+    auto irradiance = sky->createIrradianceMap(renderer);
+    auto prefiltered = sky->createPrefilteredMap(renderer);
+    if (!irradiance || !prefiltered) {
+        LUG_LOG.error("Cannot create lighting maps for {}", environment);
+        return false;
+    }
+    _sky = sky;
+    _irradiance = irradiance;
+    _prefiltered = prefiltered;
+    return true;
+}
+
+void Lighting::apply(Render::Material& material, bool diffuse, bool specular) const {
+    // Changing only the direct light must not dirty the material buffers.
+    const auto irradiance = diffuse ? _irradiance : nullptr;
+    const auto prefiltered = specular ? _prefiltered : nullptr;
+    if (material.getIrradianceMap().get() != irradiance.get()) {
+        material.setIrradianceMap(irradiance);
+    }
+    if (material.getPrefilteredMap().get() != prefiltered.get()) {
+        material.setPrefilteredMap(prefiltered);
+    }
 }
 
 void Lighting::apply(const Scene::Node& node) const {

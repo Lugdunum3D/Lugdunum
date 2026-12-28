@@ -30,6 +30,12 @@ inline const char* key(Subject subject) {
     return calibration[static_cast<size_t>(subject)].key;
 }
 
+inline const char* label(Subject subject) {
+    if (subject == Subject::Grid) return "Material grid";
+    if (subject == Subject::Iron) return "Rusted iron";
+    return calibration[static_cast<size_t>(subject)].label;
+}
+
 constexpr Subject subjects[] = {
     Subject::Grid, Subject::Chrome, Subject::Satin, Subject::Grey, Subject::Blue, Subject::Iron
 };
@@ -47,6 +53,11 @@ struct Rig {
         if (yaw == 180.f) return {-v.x(), v.y(), -v.z()};
         return v;
     }
+
+    lug::Math::Vec3f local(const lug::Math::Vec3f& v) const {
+        if (yaw == -90.f) return {v.z(), v.y(), -v.x()};
+        return world(v); // The other rotations are their own inverse.
+    }
 };
 
 constexpr Rig rigs[] = {
@@ -54,6 +65,17 @@ constexpr Rig rigs[] = {
     {"workshop", "Artist Workshop / IBL", &lighting::workshop, 180.f},
     {"garage", "Garage / IBL", &lighting::garage, -90.f},
     {"garage-pex", "Garage PEX / IBL + sun", &lighting::garageDirectional, -90.f}
+};
+
+struct LightingSettings {
+    explicit LightingSettings(const Rig& source = rigs[0])
+        : rig(source), diffuse(source.preset != nullptr), specular(diffuse),
+          directional(source.preset && source.preset->directional > 0.f) {}
+
+    Rig rig;
+    bool diffuse;
+    bool specular;
+    bool directional;
 };
 
 struct Options {

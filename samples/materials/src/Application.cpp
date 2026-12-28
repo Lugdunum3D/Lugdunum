@@ -26,7 +26,7 @@ void Application::drawScales() {
     auto& camera = *_camera->getCamera();
     const auto size = ImGui::GetIO().DisplaySize;
     const auto transform = camera.getProjectionMatrix() * camera.getViewMatrix();
-    const auto neighbor = _rig.world({spacing, 0.f, 0.f});
+    const auto neighbor = rig().world({spacing, 0.f, 0.f});
     const auto right = transform * lug::Math::Vec4f{neighbor.x(), neighbor.y(), neighbor.z(), 1.f};
     const float step = 0.5f * size.x * right.x() / right.w();
     const float edge = (side * 0.5f) * step;
@@ -80,15 +80,6 @@ bool Application::init(int argc, char* argv[]) {
     } else if (options.msaa) {
         getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;
     }
-    _rig = options.rig;
-    if (_rig.preset) {
-        if (!std::ifstream{_rig.preset->environment}) {
-            LUG_LOG.error("Missing {}. Run cmake -P samples/common/LightingAssets.cmake, then reconfigure and rebuild Materials.",
-                          _rig.preset->environment);
-            return false;
-        }
-        LUG_LOG.info("Materials: {} / {}", _rig.label, materials::key(options.subject));
-    }
     if (!beginInit(argc, argv)) {
         return false;
     }
@@ -104,10 +95,19 @@ bool Application::init(int argc, char* argv[]) {
     builder.setName("Materials");
     _scene = builder.build();
     if (!_scene || !createGrid() || !_iron.load(*getGraphics().getRenderer()) || !createCalibration() ||
-        !createLights() || !createCamera()) {
+        !createLights()) {
         LUG_LOG.error("Materials: Failed to initialize the scene");
         return false;
     }
+    if (!setLighting(materials::LightingSettings{options.rig})) {
+        // The optional HDR bundle must never prevent interactive use.
+        LUG_LOG.warn("Materials: {} Using Classic.", _lightingError);
+    }
+    if (!createCamera()) {
+        LUG_LOG.error("Materials: Failed to initialize the camera");
+        return false;
+    }
+    LUG_LOG.info("Materials: {} / {}", rig().label, materials::key(options.subject));
 
     if (_benchmark) {
         for (bool iron : {false, true}) {
@@ -157,13 +157,19 @@ bool Application::createGrid() {
             }
             cell.node = _scene->createSceneNode("sphere" + std::to_string(index));
             _scene->getRoot().attachChild(*cell.node);
-            cell.node->setPosition(_rig.world({(col - side / 2) * spacing, (row - side / 2) * spacing, 0.f}));
-            if (_rig.yaw != 0.f) {
-                cell.node->rotate(lug::Math::Geometry::radians(_rig.yaw), {0.f, 1.f, 0.f});
-            }
         }
     }
+    positionGrid();
     return true;
+}
+
+void Application::positionGrid() {
+    for (int i = 0; i < side * side; ++i) {
+        auto& node = *_grid[i].node;
+        const auto position = rig().world({(i % side - side / 2) * spacing, (i / side - side / 2) * spacing, 0.f});
+        node.setPosition(position, lug::Graphics::Node::TransformSpace::Parent);
+        node.setRotation(lug::Math::Geometry::radians(rig().yaw), {0.f, 1.f, 0.f});
+    }
 }
 
 bool Application::createCalibration() {
@@ -181,38 +187,95 @@ bool Application::createCalibration() {
 
 bool Application::createLights() {
     using namespace lug::Graphics;
-    if (_rig.preset) {
-        auto preset = *_rig.preset;
-        preset.background = nullptr;
-        preset.direction = _rig.world(preset.direction);
-        lighting::Lighting maps;
-        if (!maps.init(*getGraphics().getRenderer(), *_scene, preset)) return false;
-        // Inactive variants have no scene node. Bind both maps before the first draw.
-        for (const auto& cell : _grid) maps.apply(*cell.material);
-        for (const auto& material : _calibration) maps.apply(*material);
-        for (const auto& material : _iron.variants) maps.apply(*material);
-        return true;
-    }
-
-    // Keep the four inverse-square point lights from the original PBR samples.
     Builder::Light builder{*getGraphics().getRenderer()};
+    // Forward needs a nonempty light batch even with all contributions off.
+    builder.setType(Render::Light::Type::Ambient);
+    builder.setColor({0.f, 0.f, 0.f, 1.f});
+    _blackAmbient = builder.build();
+    builder.setType(Render::Light::Type::Directional);
+    const float energy = lighting::garageDirectional.directional;
+    builder.setColor({energy, energy, energy, 1.f});
+    _sun = builder.build();
+    if (!_blackAmbient || !_sun) return false;
+
     builder.setType(Render::Light::Type::Point);
     builder.setColor(scene::lightColor());
     builder.setConstantAttenuation(0.f);
     builder.setLinearAttenuation(0.f);
     builder.setQuadraticAttenuation(1.f);
-    int index = 0;
-    for (const auto& position : scene::lightPositions()) {
-        auto light = builder.build();
-        if (!light) {
-            return false;
-        }
-        auto* node = _scene->createSceneNode("light" + std::to_string(index++));
-        _scene->getRoot().attachChild(*node);
-        node->setPosition(position);
-        node->attachLight(light);
+    const auto positions = scene::lightPositions();
+    for (size_t i = 0; i < _points.size(); ++i) {
+        auto& point = _points[i];
+        point.light = builder.build();
+        if (!point.light) return false;
+        point.node = _scene->createSceneNode("light" + std::to_string(i));
+        _scene->getRoot().attachChild(*point.node);
+        point.node->setPosition(positions[i]);
+        point.node->attachLight(point.light);
     }
     return true;
+}
+
+bool Application::setLighting(const materials::LightingSettings& settings) {
+    const auto* preset = settings.rig.preset;
+    lighting::Lighting maps;
+    if (preset) {
+        // Do not modify the live scene until both maps are ready. Garage and
+        // Garage PEX use one cache entry, including when one component is off.
+        auto found = _environments.find(preset->environment);
+        if (found == _environments.end()) {
+            // Generating the maps is synchronous. Do not advance the camera by
+            // the load time on the next frame (the startup clock starts later).
+            _skipCameraStep = _camera != nullptr;
+            if (!std::ifstream{preset->environment} ||
+                !maps.loadEnvironment(*getGraphics().getRenderer(), preset->environment)) {
+                _lightingError = std::string{"Cannot load "} + preset->environment + ".";
+                return false;
+            }
+            _environments.emplace(preset->environment, maps);
+        } else {
+            maps = found->second;
+        }
+    }
+
+    const auto previous = rig();
+    _lighting = preset ? settings : materials::LightingSettings{};
+    _lightingError.clear();
+    if (previous.yaw != rig().yaw) changeOrientation(previous);
+    for (const auto& point : _points) {
+        point.node->attachLight(preset ? nullptr : point.light);
+    }
+    if (_lighting.directional) {
+        _sun->setDirection(rig().world(lighting::garageDirectional.direction));
+    }
+    _scene->getRoot().attachLight(!preset ? nullptr : (_lighting.directional ? _sun : _blackAmbient));
+
+    // Inactive materials must also be ready when the next subject is selected.
+    const auto apply = [&](auto& material) { maps.apply(*material, _lighting.diffuse, _lighting.specular); };
+    for (const auto& cell : _grid) apply(cell.material);
+    for (const auto& material : _calibration) apply(material);
+    for (const auto& material : _iron.variants) apply(material);
+    _overlay.reset();
+    return true;
+}
+
+void Application::changeOrientation(const materials::Rig& previous) {
+    positionGrid();
+    if (!_camera) return; // Startup, before the first subject is framed.
+
+    auto& camera = *_camera->getCamera();
+    const bool home = camera.getViewMatrix() == _homeView;
+    if (home || _autoOrbit) {
+        // Rebuild canonical views to avoid drift over repeated switches.
+        frameSubject();
+        if (home) _homeView = camera.getViewMatrix();
+    } else {
+        // Free movement may no longer be looking at the center of the grid.
+        using Space = lug::Graphics::Node::TransformSpace;
+        const auto local = previous.local(_camera->getAbsolutePosition());
+        _camera->setPosition(rig().world(local), Space::Parent);
+        _camera->rotate(lug::Math::Geometry::radians(rig().yaw - previous.yaw), {0.f, 1.f, 0.f}, Space::Parent);
+    }
 }
 
 bool Application::createCamera() {
@@ -264,7 +327,7 @@ void Application::frameSubject() {
     using Space = lug::Graphics::Node::TransformSpace;
     const auto& viewport = getWindow()->getRenderViews().front()->getViewport();
     const float aspect = viewport.extent.width > 0 && viewport.extent.height > 0 ? viewport.getRatio() : 1.f;
-    const auto position = _rig.world(scene::eye(_subject != Subject::Grid, _orbit, aspect));
+    const auto position = rig().world(scene::eye(_subject != Subject::Grid, _orbit, aspect));
     // In a narrow portrait window the camera can move beyond the usual far plane.
     const float farPlane = std::max(100.f, position.length() + 25.f);
     auto& camera = *_camera->getCamera();
@@ -302,11 +365,13 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     }
     _overlay.record(stats);
     const auto before = _camera->getCamera()->getViewMatrix();
-    _cameraMover.onFrame(elapsedTime);
+    const auto movementTime = _skipCameraStep ? lug::System::Time{0} : elapsedTime;
+    _skipCameraStep = false;
+    _cameraMover.onFrame(movementTime);
     // Manual navigation takes over at the current orbit position.
     _autoOrbit = _autoOrbit && (_camera->getCamera()->getViewMatrix() == before);
     if (_autoOrbit) {
-        _orbit.advance(elapsedTime.getSeconds<float>());
+        _orbit.advance(movementTime.getSeconds<float>());
         frameSubject();
     }
     if (getInput().wasPressed(_resetCamera)) {
@@ -320,11 +385,62 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     }
 }
 
+void Application::drawLightingControls() {
+    const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.f};
+    ImGui::TextColored(accent, "Lighting");
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##lighting", rig().label)) {
+        for (const auto& choice : materials::rigs) {
+            const bool selected = choice.preset == rig().preset;
+            const bool available = !choice.preset || _environments.count(choice.preset->environment) ||
+                                   std::ifstream{choice.preset->environment}.good();
+            ImGui::BeginDisabled(!available);
+            if (ImGui::Selectable(choice.label, selected)) {
+                setLighting(materials::LightingSettings{choice});
+            }
+            if (selected) ImGui::SetItemDefaultFocus();
+            ImGui::EndDisabled();
+            if (!available && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("Missing %s. See samples/materials/README.md", choice.preset->environment);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (!_lightingError.empty()) ImGui::TextWrapped("%s", _lightingError.c_str());
+    if (rig().preset) {
+        auto edited = _lighting;
+        bool changed = ImGui::Checkbox("Diffuse IBL", &edited.diffuse);
+        ImGui::SameLine();
+        changed |= ImGui::Checkbox("Specular IBL", &edited.specular);
+        changed |= ImGui::Checkbox("Directional light", &edited.directional);
+        if (changed) setLighting(edited);
+        const materials::LightingSettings defaults{rig()};
+        const bool modified = !_lighting.diffuse || !_lighting.specular || _lighting.directional != defaults.directional;
+        ImGui::BeginDisabled(!modified);
+        if (ImGui::Button("Reset lighting")) setLighting(defaults);
+        ImGui::EndDisabled();
+        if (modified) {
+            ImGui::SameLine();
+            ImGui::TextColored(accent, "Modified");
+        }
+    }
+    ImGui::Separator();
+    ImGui::TextColored(accent, "Subject");
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##subject", materials::label(_subject))) {
+        for (auto subject : materials::subjects) {
+            const bool selected = subject == _subject;
+            if (ImGui::Selectable(materials::label(subject), selected) && !selected) setSubject(subject);
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+}
+
 void Application::drawSphereControls() {
     using Iron = materials::RustedIron;
-    const ImVec4 accent{0.29f, 0.86f, 0.76f, 1.f};
     if (_subject == Subject::Iron) {
-        ImGui::TextColored(accent, "Rusted iron   /   2048 x 2048");
+        ImGui::TextDisabled("Texture maps   /   2048 x 2048");
         auto maps = _maps;
         ImGui::CheckboxFlags("Base color", &maps, Iron::BaseColor);
         ImGui::CheckboxFlags("Metallic / roughness", &maps, Iron::MetallicRoughness);
@@ -332,7 +448,6 @@ void Application::drawSphereControls() {
         if (maps != _maps) setIronMaps(maps);
     } else {
         const auto& p = materials::calibration[static_cast<size_t>(_subject)];
-        ImGui::TextColored(accent, "%s", p.label);
         ImGui::TextDisabled("Metal %.2f   Roughness %.2f", p.metallic, std::max(p.roughness, 0.05f));
     }
 
@@ -362,20 +477,13 @@ void Application::drawOverlay() {
     ImGui::SetNextWindowSizeConstraints({276.f, 0.f}, {276.f, std::max(80.f, size.y - 24.f)});
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (ImGui::Begin("Lugdunum  /  Materials", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (ImGui::RadioButton("Grid", _subject == Subject::Grid) && _subject != Subject::Grid) {
-            setSubject(Subject::Grid);
-        }
-        ImGui::SameLine();
-        if (ImGui::RadioButton("Textured sphere", _subject == Subject::Iron) && _subject != Subject::Iron) {
-            setSubject(Subject::Iron);
-        }
-        ImGui::Separator();
+        drawLightingControls();
         if (_subject != Subject::Grid) {
             drawSphereControls();
         } else {
-            ImGui::TextColored({0.29f, 0.86f, 0.76f, 1.f}, "Material grid   /   %d x %d", side, side);
-            ImGui::TextDisabled("Roughness   0.00 -> 0.05 in shader");
+            ImGui::TextDisabled("%d x %d   /   Min roughness 0.05", side, side);
         }
+        ImGui::Separator();
         auto& renderer = *getGraphics().getRenderer();
         bool bloom = renderer.isBloomEnabled();
         if (ImGui::Checkbox("Bloom", &bloom)) {
@@ -383,7 +491,6 @@ void Application::drawOverlay() {
         }
         ImGui::SameLine();
         ImGui::TextDisabled("MSAA %ux", 1u << static_cast<unsigned>(renderer.getAntialiasing()));
-        ImGui::TextDisabled("%s", _rig.label);
         ImGui::TextDisabled("Home  Reset view    F3  Hide UI");
         if (ImGui::CollapsingHeader("Controls")) {
             ImGui::TextUnformatted("Default bindings\n"
