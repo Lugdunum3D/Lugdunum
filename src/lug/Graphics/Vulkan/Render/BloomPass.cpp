@@ -35,7 +35,6 @@ BloomPass::~BloomPass() {
 }
 
 bool BloomPass::init() {
-    uint32_t frameDataSize = (uint32_t)_window.getSwapchain().getImages().size();
     API::Device& device = _renderer.getDevice();
 
     // Get transfer queue
@@ -47,7 +46,7 @@ bool BloomPass::init() {
         }
     }
 
-    // Get transfer queue
+    // Get graphics queue
     {
         _graphicsQueue = device.getQueue("queue_graphics");
         if (!_graphicsQueue) {
@@ -79,90 +78,69 @@ bool BloomPass::init() {
         }
     }
 
-    API::Builder::CommandBuffer transferCommandBufferBuilder(device, _transferQueueCommandPool);
-    transferCommandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-
-    API::Builder::CommandBuffer graphicsCommandBufferBuilder(device, _graphicsCommandPool);
-    graphicsCommandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-
-    API::Builder::Semaphore semaphoreBuilder(device);
-
-    API::Builder::Fence fenceBuilder(device);
-    fenceBuilder.setFlags(VK_FENCE_CREATE_SIGNALED_BIT); // Signaled state
-
-    _framesData.resize(frameDataSize);
-    for (uint32_t i = 0; i < frameDataSize; ++i) {
-        // Semaphores
-        {
-            VkResult result{VK_SUCCESS};
-            if (!semaphoreBuilder.build(_framesData[i].bloomFinishedSemaphores, &result) ||
-                !semaphoreBuilder.build(_framesData[i].glowCopyFinishedSemaphore, &result) ||
-                !semaphoreBuilder.build(_framesData[i].blurFinishedSemaphore, &result) ||
-                !semaphoreBuilder.build(_framesData[i].hdrPass.hdrFinishedSemaphore, &result)) {
-                LUG_LOG.error("BloomPass::init: Can't create semaphores: {}", result);
-                return false;
-            }
-        }
-
-        // Fence
-        {
-            VkResult result{VK_SUCCESS};
-            if (!fenceBuilder.build(_framesData[i].fence, &result) ||
-                !fenceBuilder.build(_framesData[i].hdrPass.fence, &result)) {
-                LUG_LOG.error("Window::init: Can't create fences: {}", result);
-                return false;
-            }
-        }
-
-        // Transfer command buffers
-        {
-            VkResult result{VK_SUCCESS};
-            _framesData[i].transferCmdBuffers.resize(2);
-            if (!transferCommandBufferBuilder.build(_framesData[i].transferCmdBuffers, &result)) {
-                LUG_LOG.error("BloomPass::init: Can't create command buffers: {}", result);
-                return false;
-            }
-        }
-
-        // Graphics command buffer
-        {
-            VkResult result{VK_SUCCESS};
-            if (!graphicsCommandBufferBuilder.build(_framesData[i].graphicsCmdBuffer, &result)) {
-                LUG_LOG.error("BloomPass::init: Can't create the command buffer: {}", result);
-                return false;
-            }
-        }
-
-        // Hdr Graphics command buffer
-        {
-            VkResult result{VK_SUCCESS};
-            if (!graphicsCommandBufferBuilder.build(_framesData[i].hdrCmdBuffer, &result)) {
-                LUG_LOG.error("BloomPass::init: Can't create the command buffer: {}", result);
-                return false;
-            }
-        }
-    }
-
     _texturesDescriptorSetCache = std::make_unique<Render::DescriptorSetCache::BloomSampler>(_renderer);
-
     return initPipelines();
 }
 
-void BloomPass::destroy() {
-    _capture.discard(); // Release the borrowed HDR fence before clearing frame data.
-    _horizontalPipeline.destroy();
-    _verticalPipeline.destroy();
+bool BloomPass::initFrameData(size_t count) {
+    auto& device = _renderer.getDevice();
+    API::Builder::CommandBuffer transfer(device, _transferQueueCommandPool);
+    API::Builder::CommandBuffer graphics(device, _graphicsCommandPool);
+    transfer.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+    graphics.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+    API::Builder::Semaphore semaphore(device);
+    API::Builder::Fence fence(device);
+    fence.setFlags(VK_FENCE_CREATE_SIGNALED_BIT);
 
-    for (const auto& frameData: _framesData) {
-        for (const auto& descriptorSet : frameData.texturesDescriptorSets) {
-            _texturesDescriptorSetCache->free(descriptorSet);
+    // Keep the addresses of submitted HDR fences and bound images stable.
+    std::vector<FrameData> next(count);
+    VkResult result{VK_SUCCESS};
+    for (auto& frame : next) {
+        if (!semaphore.build(frame.bloomFinishedSemaphores, &result) ||
+            !semaphore.build(frame.glowCopyFinishedSemaphore, &result) ||
+            !semaphore.build(frame.blurFinishedSemaphore, &result) ||
+            !semaphore.build(frame.hdrPass.hdrFinishedSemaphore, &result) ||
+            !fence.build(frame.fence, &result) || !fence.build(frame.hdrPass.fence, &result)) {
+            LUG_LOG.error("BloomPass::initFrameData: Can't create synchronization objects: {}", result);
+            return false;
+        }
+        frame.transferCmdBuffers.resize(2);
+        if (!transfer.build(frame.transferCmdBuffers, &result) ||
+            !graphics.build(frame.graphicsCmdBuffer, &result) ||
+            !graphics.build(frame.hdrCmdBuffer, &result)) {
+            LUG_LOG.error("BloomPass::initFrameData: Can't create command buffers: {}", result);
+            return false;
         }
     }
+    _framesData.swap(next);
+    return true;
+}
 
+void BloomPass::releaseBindings(FrameData& frame) {
+    for (auto* bindings : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
+        for (const auto* descriptor : *bindings) {
+            _texturesDescriptorSetCache->free(descriptor);
+        }
+        bindings->clear();
+    }
+}
+
+void BloomPass::destroyFrameData() {
+    for (auto& frame : _framesData) {
+        releaseBindings(frame);
+    }
     _framesData.clear();
+    _offscreenImagesMemory.destroy();
+}
 
+void BloomPass::destroy() {
+    _capture.discard();
+    destroyFrameData();
     _texturesDescriptorSetCache.reset();
-
+    _horizontalPipeline.destroy();
+    _verticalPipeline.destroy();
+    _blendPipeline.destroy();
+    _hdrPipeline.destroy();
     _transferQueueCommandPool.destroy();
     _graphicsCommandPool.destroy();
 }
@@ -383,13 +361,9 @@ const Vulkan::API::Semaphore& BloomPass::getHdrSemaphore(uint32_t currentImageIn
 bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
     FrameData& frameData = _framesData[currentImageIndex];
 
-    if (!frameData.fence.wait()) {
+    if (!frameData.fence.wait() || !frameData.graphicsCmdBuffer.reset() || !frameData.graphicsCmdBuffer.begin()) {
         return false;
     }
-    frameData.fence.reset();
-
-    frameData.graphicsCmdBuffer.reset();
-    frameData.graphicsCmdBuffer.begin();
 
     // Temporary array of descriptor sets use to render this frame
     // they will replace frameData.texturesDescriptorSets atfer the rendering
@@ -749,7 +723,12 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
         }
     }
 
-    frameData.graphicsCmdBuffer.end();
+    if (!frameData.graphicsCmdBuffer.end()) {
+        for (auto* descriptor : texturesDescriptorSets) {
+            _texturesDescriptorSetCache->free(descriptor);
+        }
+        return false;
+    }
 
     // Free and replace previous texturesDescriptorSets
     {
@@ -761,7 +740,9 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
     }
 
     std::vector<VkPipelineStageFlags> waitDstStageMasks{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
-    if (_graphicsQueue->submit(frameData.graphicsCmdBuffer, { static_cast<VkSemaphore>(frameData.blurFinishedSemaphore) }, {static_cast<VkSemaphore>(frameData.glowCopyFinishedSemaphore)}, waitDstStageMasks, static_cast<VkFence>(frameData.fence)) == false) {
+    if (!frameData.fence.reset() ||
+        !_graphicsQueue->submit(frameData.graphicsCmdBuffer, {static_cast<VkSemaphore>(frameData.blurFinishedSemaphore)},
+            {static_cast<VkSemaphore>(frameData.glowCopyFinishedSemaphore)}, waitDstStageMasks, static_cast<VkFence>(frameData.fence))) {
         LUG_LOG.error("BloomPass::renderBlurPass: Can't submit commandBuffer");
         return false;
     }
@@ -1231,8 +1212,23 @@ bool BloomPass::initPipelines() {
 }
 
 bool BloomPass::releaseSwapchainResources(bool rebuildOffscreen) {
-    // The device is idle. Preserve unread pixels at their original dimensions.
+    const auto count = _window.getSwapchain().getImages().size();
+    if (!count) {
+        return false;
+    }
+
+    // ImageReadback borrows this generation's HDR fence. Never retire it while
+    // a copy is outstanding. Ready pixels and unsubmitted requests survive.
     _capture.collect();
+    if (_capture.getState() == ToneMappingCapture::State::Submitted) {
+        LUG_LOG.error("BloomPass: HDR capture still pending after the device became idle");
+        return false;
+    }
+    if (count != _framesData.size()) {
+        destroyFrameData();
+        return true;
+    }
+
     for (auto& frame : _framesData) {
         if (!frame.hdrCmdBuffer.reset()) {
             return false;
@@ -1249,15 +1245,12 @@ bool BloomPass::releaseSwapchainResources(bool rebuildOffscreen) {
                 return false;
             }
         }
-        // Drop bindings before Forward destroys any image views and handles can be reused.
-        for (auto* bindings : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
-            for (const auto* descriptor : *bindings) {
-                _texturesDescriptorSetCache->free(descriptor);
-            }
-            bindings->clear();
-        }
+        releaseBindings(frame);
         frame.blurPasses.clear();
-        frame.blendPass = {};
+        frame.blendPass.framebuffer.destroy();
+        frame.blendPass.sampler.destroy();
+        frame.blendPass.imageView.destroy();
+        frame.blendPass.image.destroy();
     }
     if (rebuildOffscreen) {
         _offscreenImagesMemory.destroy();
@@ -1266,14 +1259,25 @@ bool BloomPass::releaseSwapchainResources(bool rebuildOffscreen) {
 }
 
 bool BloomPass::onSwapchainRecreated(bool rebuildOffscreen) {
-    if (rebuildOffscreen) {
-        if (!initBlurPass() || !buildEndCommandBuffer()) {
+    const auto& swapchain = _window.getSwapchain();
+    const auto count = swapchain.getImages().size();
+    if (!count || swapchain.getImagesViews().size() != count) {
+        return false;
+    }
+    if (_framesData.empty()) {
+        if (!initFrameData(count)) {
             return false;
         }
+        rebuildOffscreen = true;
+    } else if (_framesData.size() != count) {
+        // The release phase must precede replacement of Forward's attachments.
+        return false;
+    }
+    if (rebuildOffscreen && (!initBlurPass() || !buildEndCommandBuffer())) {
+        return false;
     }
 
     // Only the final HDR pass targets the swapchain, including when bloom is disabled.
-    const auto& swapchain = _window.getSwapchain();
     _capture.configure(_forward.getSceneOffscreenImage(0), swapchain.getImages().front());
     for (size_t i = 0; i < _framesData.size(); ++i) {
         API::Builder::Framebuffer builder(_renderer.getDevice());
@@ -1292,7 +1296,7 @@ bool BloomPass::onSwapchainRecreated(bool rebuildOffscreen) {
 }
 
 bool BloomPass::initBlurPass() {
-    uint32_t frameDataSize = (uint32_t)_window.getSwapchain().getImages().size();
+    const auto frameDataSize = _framesData.size();
     API::Device& device = _renderer.getDevice();
 
     API::Builder::DeviceMemory deviceMemoryBuilder(device);
@@ -1628,7 +1632,7 @@ bool BloomPass::initBlurPass() {
 }
 
 bool BloomPass::buildEndCommandBuffer() {
-    uint32_t frameDataSize = (uint32_t)_window.getSwapchain().getImages().size();
+    const auto frameDataSize = _framesData.size();
 
     for (uint32_t i = 0; i < frameDataSize; ++i) {
 

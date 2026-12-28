@@ -161,6 +161,8 @@ if(BUILD_GPU_TESTS)
         if(WIN32)
             target_sources(lug-materials-capture-tests PRIVATE
                 test/Graphics/Vulkan/WindowMinimization.cpp
+                test/Graphics/Vulkan/AllocationProbe.hpp
+                test/Graphics/Vulkan/BloomFrameTest.cpp
                 test/Graphics/Vulkan/ForwardFrameTest.cpp
                 test/Graphics/Vulkan/SwapchainFrameTest.hpp
                 test/Graphics/Vulkan/SwapchainFrameTest.cpp
@@ -170,6 +172,10 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(forward-image-count-msaa lug-materials-capture-tests --forward-image-count --msaa)
             lug_test_capture(forward-image-count-textured lug-materials-capture-tests --forward-image-count --textured)
             lug_test_capture(forward-image-count-textured-msaa lug-materials-capture-tests --forward-image-count --textured --msaa)
+            lug_test_capture(bloom-image-count lug-materials-capture-tests --bloom-image-count)
+            lug_test_capture(bloom-image-count-msaa lug-materials-capture-tests --bloom-image-count --msaa)
+            lug_test_capture(bloom-image-count-textured lug-materials-capture-tests --bloom-image-count --textured)
+            lug_test_capture(bloom-image-count-textured-msaa lug-materials-capture-tests --bloom-image-count --textured --msaa)
             lug_test_capture(swapchain-resources lug-materials-capture-tests --swapchain-resources)
             lug_test_capture(swapchain-resources-msaa lug-materials-capture-tests --swapchain-resources --msaa)
             lug_test_capture(minimize lug-materials-capture-tests --minimize)
@@ -178,6 +184,8 @@ if(BUILD_GPU_TESTS)
                 graphics.capture.image-count
                 graphics.capture.forward-image-count graphics.capture.forward-image-count-msaa
                 graphics.capture.forward-image-count-textured graphics.capture.forward-image-count-textured-msaa
+                graphics.capture.bloom-image-count graphics.capture.bloom-image-count-msaa
+                graphics.capture.bloom-image-count-textured graphics.capture.bloom-image-count-textured-msaa
                 graphics.capture.swapchain-resources graphics.capture.swapchain-resources-msaa PROPERTIES
                 TIMEOUT 90 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
         endif()

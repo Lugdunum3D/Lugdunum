@@ -19,9 +19,35 @@ namespace Render {
 
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
 
-// Use a separate presentation surface without a scene technique. The full renderer
-// must still reject image-count changes until Forward can rebuild its own resources.
+// Explicit test-only WSI changes. Production still guards dependent passes.
 struct SwapchainFrameTest {
+    static bool replace(Window& window, uint32_t minimum, const RebindFrames& rebind) {
+        SwapchainConfig config;
+        CHECK(window.prepareSwapchain(config) == FrameStatus::Ready);
+        const auto& caps = window._renderer.getPhysicalDeviceInfo()->swapchain.capabilities;
+        if (minimum < caps.minImageCount || (caps.maxImageCount && minimum > caps.maxImageCount)) {
+            std::cout << "Unsupported image minimum " << minimum << '\n';
+            return false;
+        }
+        config.minImageCount = minimum;
+        CHECK(window._renderer.getDevice().waitIdle());
+        API::Swapchain next;
+        CHECK(window.buildSwapchain(config, next));
+        const auto before = window.getSwapchain().getImages().size();
+        const auto actual = next.getImages().size();
+        const auto changes = SwapchainChanges::between(window.getSwapchain(), next);
+        CHECK(actual >= minimum && !changes.formatChanged && !changes.extentChanged);
+        CHECK(changes.requiresRendererReinitialization() == (actual != before));
+        API::Swapchain previous = std::move(window._swapchain);
+        window._swapchain = std::move(next);
+        CHECK(window.rebuildFrameResources(changes));
+        if (rebind) {
+            rebind(window.getSwapchain());
+        }
+        window._swapchainStatus.recreated();
+        return true;
+    }
+
     static std::vector<VkSemaphore> inspect(Window& window) {
         const auto count = window.getSwapchain().getImages().size();
         CHECK(count && window._currentImageIndex == 0);
@@ -80,7 +106,6 @@ struct SwapchainFrameTest {
             CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
         }
         CHECK(ImGui::GetFrameCount() == start + 8);
-        CHECK(window._renderer.getDevice().waitIdle());
     }
 
     static bool run(Renderer& renderer, const RebindFrames& rebind) {
@@ -113,40 +138,23 @@ struct SwapchainFrameTest {
         const auto atlasImage = static_cast<VkImage>(textures.begin()->second->image);
         unsigned transitions = 0;
         for (uint32_t minimum : {3u, 2u, 3u, 4u, 2u, 4u, 3u}) {
-            CHECK(window->prepareSwapchain(config) == FrameStatus::Ready);
-            const auto& caps = renderer.getPhysicalDeviceInfo()->swapchain.capabilities;
-            if (minimum < caps.minImageCount || (caps.maxImageCount && minimum > caps.maxImageCount)) {
-                std::cout << "Unsupported image minimum " << minimum << '\n';
+            const auto before = window->getSwapchain().getImages().size();
+            if (!replace(*window, minimum, rebind)) {
                 continue;
             }
-            config.minImageCount = minimum;
-            API::Swapchain next;
-            CHECK(window->buildSwapchain(config, next));
-            const auto before = window->getSwapchain().getImages().size();
-            const auto actual = next.getImages().size();
-            const auto changes = SwapchainChanges::between(window->getSwapchain(), next);
-            CHECK(actual >= minimum && !changes.formatChanged && !changes.extentChanged);
-            CHECK(changes.requiresRendererReinitialization() == (actual != before));
-            {
-                API::Swapchain previous = std::move(window->_swapchain);
-                window->_swapchain = std::move(next);
-                CHECK(window->rebuildFrameResources(changes));
-                window->_swapchainStatus.recreated();
-                if (rebind) {
-                    rebind(window->getSwapchain());
-                }
-            }
+            const auto actual = window->getSwapchain().getImages().size();
             const auto updated = inspect(*window);
-            CHECK((signals != updated) == changes.imageCountChanged);
+            CHECK((signals != updated) == (actual != before));
             signals = updated;
             draw(*window);
             CHECK(context == ImGui::GetCurrentContext() && fonts == ImGui::GetIO().Fonts);
             CHECK(textures.size() == 1 && textures.count(atlas) == 1);
             CHECK(static_cast<VkImage>(textures.at(atlas)->image) == atlasImage);
-            transitions += changes.imageCountChanged;
+            transitions += actual != before;
             std::cout << "Swapchain minimum=" << minimum << " actual=" << before << "->" << actual
                       << " semaphores=" << signals.size() << " frames=" << ImGui::GetFrameCount() << '\n';
         }
+        CHECK(renderer.getDevice().waitIdle());
         if (rebind) {
             rebind(original);
         }
@@ -159,6 +167,10 @@ struct SwapchainFrameTest {
 } // Vulkan
 } // Graphics
 } // lug
+
+bool replaceTestSwapchain(lug::Graphics::Vulkan::Render::Window& window, uint32_t minimum, const RebindFrames& rebind) {
+    return lug::Graphics::Vulkan::Render::SwapchainFrameTest::replace(window, minimum, rebind);
+}
 
 bool testSwapchainFrameCount(Application& app, const RebindFrames& rebind) {
     namespace vk = lug::Graphics::Vulkan;

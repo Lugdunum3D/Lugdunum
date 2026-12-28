@@ -132,6 +132,10 @@ int run(int argc, char* argv[]) {
     }
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
+    if (option("--bloom-image-count")) {
+        // The profiler's per-image query pool still has a fixed size.
+        app.getGraphicsInfo().rendererInitInfo.gpuProfiling = false;
+    }
     CHECK(app.init(argc, argv));
 
     if (option("--frame-status")) {
@@ -312,6 +316,69 @@ int run(int argc, char* argv[]) {
     };
 
 #if defined(LUG_SYSTEM_WINDOWS)
+    const auto checkIdenticalCaptures = [](const Capture::Frame& before, const Capture::Frame& after) {
+        const auto checkPlane = [&](const Readback::Pixels& a, const Readback::Pixels& b) {
+            CHECK(a.width == before.after.width && a.height == before.after.height);
+            CHECK(b.width == a.width && b.height == a.height && b.format == a.format);
+            CHECK(!a.bytes.empty() && a.bytes == b.bytes);
+        };
+        checkPlane(before.before, after.before);
+        checkPlane(before.background, after.background);
+        checkPlane(before.after, after.after);
+    };
+
+    if (option("--bloom-image-count")) {
+        struct Step { uint32_t minimum; State pending; };
+        const Step steps[] = {{3, State::Submitted}, {2, State::Submitted}, {3, State::Requested}, {4, State::Submitted},
+                              {2, State::Ready}, {4, State::Requested}, {3, State::Submitted}};
+        unsigned changes = 0;
+        for (bool bloom : {true, false}) {
+            renderer.isBloomEnabled(bloom);
+            for (const auto& step : steps) {
+                const auto count = window.getSwapchain().getImages().size();
+                for (size_t i = 0; i <= count; ++i) draw();
+                CHECK(capture.request(full));
+                const auto id = draw();
+                CHECK(capture.getState() == State::Submitted);
+                Capture::Frame before;
+                if (step.pending == State::Requested) {
+                    before = take(id, bloom);
+                    CHECK(capture.request(full));
+                } else if (step.pending == State::Ready) {
+                    for (int i = 0; capture.getState() == State::Submitted; ++i) {
+                        CHECK(i < 10);
+                        draw();
+                    }
+                }
+                CHECK(capture.getState() == step.pending);
+                const auto last = renderer.getRenderStats().frame.frameNumber;
+                const bool supported = replaceBloomSwapchain(app, step.minimum);
+                if (step.pending != State::Requested) {
+                    if (supported) CHECK(capture.getState() == State::Ready);
+                    before = take(id, bloom);
+                    CHECK(capture.request(full));
+                }
+                CHECK(capture.getState() == State::Requested);
+                const auto resumed = draw();
+                if (supported) CHECK(resumed == last + 1);
+                const auto& stats = renderer.getRenderStats().frame;
+                CHECK(stats.shadowLayers == 0 && !stats.gpu.frameNumber);
+                CHECK(bloom ? stats.postProcessDrawCalls > 1 : stats.postProcessDrawCalls == 1);
+                const auto after = take(resumed, bloom);
+                checkIdenticalCaptures(before, after);
+                draw(true);
+                if (!supported) continue;
+                changes += window.getSwapchain().getImages().size() != count;
+                const char* state = step.pending == State::Submitted ? "submitted" :
+                                    step.pending == State::Ready ? "ready" : "requested";
+                std::cout << "HDR exact bloom=" << bloom << " capture=" << state << " pixels="
+                          << after.after.width * after.after.height << " planes=3\n";
+            }
+        }
+        std::cout << "PASS Bloom count changes=" << changes << " with live Materials and ImGui\n";
+        return changes ? 0 : 77;
+    }
+
     if (option("--forward-image-count")) {
         const auto* context = ImGui::GetCurrentContext();
         const auto original = static_cast<VkSwapchainKHR>(window.getSwapchain());
@@ -330,9 +397,7 @@ int run(int argc, char* argv[]) {
         const auto resumed = draw();
         CHECK(resumed == last + 1);
         const auto after = take(resumed, true);
-        CHECK(before.before.bytes == after.before.bytes);
-        CHECK(before.background.bytes == after.background.bytes);
-        CHECK(before.after.bytes == after.after.bytes);
+        checkIdenticalCaptures(before, after);
         renderer.isBloomEnabled(false);
         for (size_t i = 0; i < count + 1; ++i) draw(true);
         std::cout << "PASS Forward resumed with " << renderer.getRenderStats().frame.sceneDrawCalls

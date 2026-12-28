@@ -944,7 +944,7 @@ void Forward::destroyFrameData() {
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
-    // Bloom, shadows and profiling still assume their original image count.
+    // Shadows and profiling still assume their original image count.
     if (imageViews.empty() || imageViews.size() != _framesData.size()) {
         return false;
     }
