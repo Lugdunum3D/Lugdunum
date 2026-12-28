@@ -3,6 +3,7 @@
 #include <imgui.h>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/SkyBox.hpp>
+#include <lug/Graphics/Vulkan/Render/SwapchainChanges.hpp>
 #include <lug/Graphics/Vulkan/Render/SwapchainConfig.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -365,7 +366,8 @@ FrameStatus Window::recreateSwapchain() {
         // vkCreateSwapchainKHR retires oldSwapchain even on failure. Never acquire from it again.
         return FrameStatus::Error;
     }
-    if (next.getImagesViews().size() != _framesData.size() || next.getFormat().format != _swapchain.getFormat().format) {
+    const auto changes = SwapchainChanges::between(_swapchain, next);
+    if (changes.requiresRendererReinitialization()) {
         LUG_LOG.error("Window::recreateSwapchain: changing image count or format requires renderer reinitialization");
         return FrameStatus::Error;
     }
@@ -373,10 +375,10 @@ FrameStatus Window::recreateSwapchain() {
     // Hold the old views until their last dependent framebuffer has been replaced.
     API::Swapchain previous = std::move(_swapchain);
     _swapchain = std::move(next);
-    return rebuildSwapchainResources() ? FrameStatus::Ready : FrameStatus::Error;
+    return rebuildSwapchainResources(changes) ? FrameStatus::Ready : FrameStatus::Error;
 }
 
-bool Window::rebuildSwapchainResources() {
+bool Window::resetFramesData() {
     // Image indices belong to one swapchain only, including same-size replacements.
     _currentImageIndex = 0;
     for (auto& data : _acquireImageDatas) {
@@ -393,10 +395,32 @@ bool Window::rebuildSwapchainResources() {
         }
     }
 
+    return buildCommandBuffers();
+}
+
+// Called with the device idle. Even an identical configuration has new image handles.
+bool Window::rebuildFrameResources(const SwapchainChanges& changes) {
     const auto& imageViews = _swapchain.getImagesViews();
-    if (!buildCommandBuffers() || (_isGuiInitialized && !_guiInstance.initFramebuffers(imageViews))) {
+    if (changes.imageCountChanged) {
+        if (!initFramesData()) {
+            return false;
+        }
+        for (auto& renderView : _renderViews) {
+            if (!static_cast<View&>(*renderView).initFrameData(imageViews.size())) {
+                return false;
+            }
+        }
+    } else if (!resetFramesData()) {
         return false;
     }
+    return !_isGuiInitialized || _guiInstance.initFramebuffers(imageViews);
+}
+
+bool Window::rebuildSwapchainResources(const SwapchainChanges& changes) {
+    if (!rebuildFrameResources(changes)) {
+        return false;
+    }
+    const auto& imageViews = _swapchain.getImagesViews();
     for (auto& renderView : _renderViews) {
         auto& view = static_cast<View&>(*renderView);
         view.update();
@@ -435,54 +459,38 @@ bool Window::buildSwapchain(const SwapchainConfig& config, API::Swapchain& next)
 }
 
 bool Window::initFramesData() {
-    uint32_t frameDataSize = (uint32_t)_swapchain.getImages().size();
-
-    if (_framesData.size() == frameDataSize) {
-        return true;
+    const auto count = _swapchain.getImages().size();
+    if (!count) {
+        return false;
     }
 
-    _framesData.resize(frameDataSize);
-    _acquireImageDatas.resize(frameDataSize + 1);
-
+    std::vector<FrameData> frames(count);
+    // Acquire needs one free semaphore before we know which image is recycled.
+    std::vector<AcquireImageData> acquisitions(count + 1);
     API::Builder::CommandBuffer commandBufferBuilder(_renderer.getDevice(), _commandPool);
     commandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
 
-    for (uint32_t i = 0; i < frameDataSize; ++i) {
-        {
-            VkResult result{VK_SUCCESS};
-            if (!semaphoreBuilder.build(_framesData[i].imageReadySemaphore, &result) ||
-                !semaphoreBuilder.build(_framesData[i].allDrawsFinishedSemaphore, &result)) {
-                LUG_LOG.error("Window::initFramesData: Can't create semaphore: {}", result);
-                return false;
-            }
+    VkResult result{VK_SUCCESS};
+    for (auto& frame : frames) {
+        frame.cmdBuffers.resize(2);
+        if (!semaphoreBuilder.build(frame.imageReadySemaphore, &result) ||
+            !semaphoreBuilder.build(frame.allDrawsFinishedSemaphore, &result) ||
+            !commandBufferBuilder.build(frame.cmdBuffers, &result)) {
+            LUG_LOG.error("Window::initFramesData: Can't create frame resources: {}", result);
+            return false;
         }
-
-        // Command buffers
-        {
-            VkResult result{VK_SUCCESS};
-            _framesData[i].cmdBuffers.resize(2); // The builder will build according to the array size.
-            if (!commandBufferBuilder.build(_framesData[i].cmdBuffers, &result)) {
-                LUG_LOG.error("Window::initFramesData: Can't create the command buffer: {}", result);
-                return false;
-            }
+    }
+    for (auto& acquisition : acquisitions) {
+        if (!semaphoreBuilder.build(acquisition.completeSemaphore, &result)) {
+            LUG_LOG.error("Window::initFramesData: Can't create acquire semaphore: {}", result);
+            return false;
         }
     }
 
-    for (uint32_t i = 0; i < frameDataSize + 1; ++i) {
-        // Acquire image semaphore
-        {
-            VkResult result{VK_SUCCESS};
-            if (!semaphoreBuilder.build(_acquireImageDatas[i].completeSemaphore, &result)) {
-                LUG_LOG.error("Window::initFramesData: Can't create semaphore: {}", result);
-                return false;
-            }
-
-            _acquireImageDatas[i].imageIdx = -1;
-        }
-    }
-
+    _framesData.swap(frames);
+    _acquireImageDatas.swap(acquisitions);
+    _currentImageIndex = 0;
     return buildCommandBuffers();
 }
 
@@ -663,14 +671,11 @@ void Window::destroyRender() {
         _isGuiInitialized = false;
     }
 
+    _framesData.clear();
+    _acquireImageDatas.clear();
+    _commandPool.destroy();
     _swapchain.destroy();
     _surface.destroy();
-
-    _framesData.clear();
-
-    _acquireImageDatas.clear();
-
-    _commandPool.destroy();
 }
 
 } // Render

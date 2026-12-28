@@ -29,7 +29,7 @@ Gui::~Gui() {
     destroy();
 }
 
-void Gui::destroy() {
+void Gui::destroyFrameData() {
     for (auto& frame : _framesData) {
         frame.vertices.unmap();
         frame.indices.unmap();
@@ -40,9 +40,13 @@ void Gui::destroy() {
     }
 
     _framesData.clear();
+    _depthRequests.clear();
+}
+
+void Gui::destroy() {
+    destroyFrameData();
     _texturesDescriptorSetCache.reset();
     _textures.clear();
-    _depthRequests.clear();
     _depthPipeline.destroy();
     _atlasSampler.destroy();
     _pipeline.destroy();
@@ -100,31 +104,8 @@ bool Gui::init(const std::vector<API::ImageView>& imageViews) {
         }
     }
 
-    API::Builder::CommandBuffer commandBufferBuilder(_renderer.getDevice(), _graphicQueueCommandPool);
-    commandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-
-    // Create command buffers (as a temporary vector first)
-    std::vector<Vulkan::API::CommandBuffer> commandBuffers(imageViews.size());
-
-    // Command buffers
-    {
-        VkResult result{VK_SUCCESS};
-        if (!commandBufferBuilder.build(commandBuffers, &result)) {
-            LUG_LOG.error("Gui::init: Can't create the command buffer: {}", result);
-            return false;
-        }
-    }
-
-    // Initialize FrameData's
-    _framesData.resize(imageViews.size());
-    for (uint32_t i = 0; i < imageViews.size(); ++i) {
-        _framesData[i].commandBuffer = std::move(commandBuffers[i]);
-    }
-    commandBuffers.clear(); // clear the array
-
     _texturesDescriptorSetCache = std::make_unique<Render::DescriptorSetCache::GuiTexture>(_renderer);
-
-    return initFrameData() && initPipeline(_pipeline, "gui.frag.spv") && initFramebuffers(imageViews);
+    return initPipeline(_pipeline, "gui.frag.spv") && initFramebuffers(imageViews);
 }
 
 bool Gui::initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShader) {
@@ -287,10 +268,10 @@ bool Gui::initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShad
 }
 
 bool Gui::initFramebuffers(const std::vector<API::ImageView>& imageViews) {
-    if (imageViews.size() != _framesData.size()) {
-        LUG_LOG.error("Gui::initFramebuffers: unexpected swapchain image count");
+    if (imageViews.empty() || (imageViews.size() != _framesData.size() && !initFrameData(imageViews.size()))) {
         return false;
     }
+    _depthRequests.clear();
     const API::RenderPass* renderPass = _pipeline.getRenderPass();
 
     for (size_t i = 0; i < imageViews.size(); ++i) {
@@ -569,35 +550,32 @@ bool Gui::updateBuffers(FrameData& frame) {
     return true;
 }
 
-bool Gui::initFrameData()
-{
-    API::Device& device = _renderer.getDevice();
+bool Gui::initFrameData(size_t count) {
+    auto& device = _renderer.getDevice();
+    API::Builder::CommandBuffer commandBufferBuilder(device, _graphicQueueCommandPool);
+    commandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+    std::vector<API::CommandBuffer> commandBuffers(count);
+    VkResult result{VK_SUCCESS};
+    if (!commandBufferBuilder.build(commandBuffers, &result)) {
+        LUG_LOG.error("Gui::initFrameData: Can't create command buffers: {}", result);
+        return false;
+    }
 
-    for (auto& frameData : _framesData) {
-        // Build semaphore
-        {
-            API::Builder::Semaphore semaphoreBuilder(device);
-
-            VkResult result{ VK_SUCCESS };
-            if (!semaphoreBuilder.build(frameData.semaphore, &result)) {
-                LUG_LOG.error("Gui::initFrameData: Can't create semaphore: {}", result);
-                return false;
-            }
-        }
-
-        // Build fence
-        {
-            API::Builder::Fence fenceBuilder(device);
-            fenceBuilder.setFlags(VK_FENCE_CREATE_SIGNALED_BIT); // Signaled state
-
-            VkResult result{ VK_SUCCESS };
-            if (!fenceBuilder.build(frameData.fence, &result)) {
-                LUG_LOG.error("Gui::initFrameData: Can't create fence: {}", result);
-                return false;
-            }
+    API::Builder::Semaphore semaphoreBuilder(device);
+    API::Builder::Fence fenceBuilder(device);
+    fenceBuilder.setFlags(VK_FENCE_CREATE_SIGNALED_BIT);
+    std::vector<FrameData> next(count);
+    for (size_t i = 0; i < count; ++i) {
+        next[i].commandBuffer = std::move(commandBuffers[i]);
+        if (!semaphoreBuilder.build(next[i].semaphore, &result) || !fenceBuilder.build(next[i].fence, &result)) {
+            LUG_LOG.error("Gui::initFrameData: Can't create synchronization objects: {}", result);
+            return false;
         }
     }
 
+    // Only per-image data expires. The context, pipelines and font textures stay alive.
+    destroyFrameData();
+    _framesData.swap(next);
     return true;
 }
 

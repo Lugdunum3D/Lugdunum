@@ -36,11 +36,14 @@ namespace Render {
         class DescriptorSet;
     };
     class Window;
+    struct SwapchainFrameTest;
 } // Render
 
 class Renderer;
 
 class LUG_GRAPHICS_API Gui {
+    friend struct Render::SwapchainFrameTest;
+
 private:
     // UI params are set via push constants
     struct PushConstBlock {
@@ -123,7 +126,8 @@ private:
     bool updateBuffers(FrameData& frame);
     bool updateTextures(FrameData& frame);
     bool createTexture(AtlasTexture& texture, uint32_t width, uint32_t height);
-    bool initFrameData();
+    bool initFrameData(size_t count);
+    void destroyFrameData();
     bool initPipeline(API::GraphicsPipeline& pipeline, const char* fragmentShader);
     bool releaseFrame(FrameData& frame);
 

@@ -26,6 +26,7 @@
 void testFrameStatus(Application& app);
 #if defined(LUG_SYSTEM_WINDOWS)
 void testSwapchainResources(Application& app, const char* title);
+bool testSwapchainFrameCount(Application& app);
 void testWindowMinimization(Application& app, HWND hwnd, bool msaa);
 #endif
 
@@ -177,6 +178,18 @@ int run(int argc, char* argv[]) {
     };
 
     const auto firstFrame = draw();
+#if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--image-count")) {
+        const auto* context = ImGui::GetCurrentContext();
+        const auto original = static_cast<VkSwapchainKHR>(window.getSwapchain());
+        const bool exercised = testSwapchainFrameCount(app);
+        CHECK(ImGui::GetCurrentContext() == context);
+        CHECK(static_cast<VkSwapchainKHR>(window.getSwapchain()) == original);
+        CHECK(draw(true) == firstFrame + 1);
+        std::cout << "Materials resumed with " << renderer.getRenderStats().frame.sceneDrawCalls << " draws and ImGui\n";
+        return exercised ? 0 : 77;
+    }
+#endif
     const auto& output = window.getSwapchain().getImages().front();
     CHECK(output.isSwapchainImage() && !output.getDeviceMemory());
     if (!enabled) {

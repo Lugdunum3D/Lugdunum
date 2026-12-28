@@ -32,21 +32,21 @@ bool View::init(
         return false;
     }
 
-    _drawCompleteSemaphores.resize(imageViews.size());
+    _presentQueue = presentQueue;
+    return initFrameData(imageViews.size());
+}
 
+bool View::initFrameData(size_t count) {
+    std::vector<API::Semaphore> next(count);
     API::Builder::Semaphore semaphoreBuilder(_renderer.getDevice());
-
-    // Work complete semaphores
-    for (uint32_t i = 0; i < imageViews.size(); ++i) {
+    for (auto& semaphore : next) {
         VkResult result{VK_SUCCESS};
-        if (!semaphoreBuilder.build(_drawCompleteSemaphores[i], &result)) {
-            LUG_LOG.error("View::init: Can't create semaphore: {}", result);
+        if (!semaphoreBuilder.build(semaphore, &result)) {
+            LUG_LOG.error("View::initFrameData: Can't create semaphore: {}", result);
             return false;
         }
     }
-
-    _presentQueue = presentQueue;
-
+    _drawCompleteSemaphores.swap(next);
     return true;
 }
 
@@ -69,6 +69,7 @@ bool View::render(::lug::Graphics::Render::FrameScenes& scenes, const API::Semap
 
 void View::destroy() {
     _renderTechnique.reset();
+    _drawCompleteSemaphores.clear();
 }
 
 bool View::endFrame() {

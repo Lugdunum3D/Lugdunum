@@ -342,6 +342,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/Pipeline.inl
     ${INCROOT}/Vulkan/Render/PipelineId.hpp
     ${INCROOT}/Vulkan/Render/GpuProfiler.hpp
+    ${INCROOT}/Vulkan/Render/SwapchainChanges.hpp
     ${INCROOT}/Vulkan/Render/SwapchainConfig.hpp
     ${INCROOT}/Vulkan/Render/SwapchainStatus.hpp
     ${INCROOT}/Vulkan/Render/ImageReadback.hpp

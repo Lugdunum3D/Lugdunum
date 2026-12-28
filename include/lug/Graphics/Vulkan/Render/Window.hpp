@@ -28,9 +28,12 @@ class Renderer;
 
 namespace Render {
 
+struct SwapchainChanges;
 struct SwapchainConfig;
 
 class LUG_GRAPHICS_API Window final : public ::lug::Graphics::Render::Window {
+    friend struct SwapchainFrameTest;
+
 private:
     struct AcquireImageData {
         API::Semaphore completeSemaphore;
@@ -97,8 +100,10 @@ private:
     bool initPresentQueue();
     bool buildSwapchain(const SwapchainConfig& config, API::Swapchain& next);
     FrameStatus recreateSwapchain();
-    bool rebuildSwapchainResources();
+    bool rebuildSwapchainResources(const SwapchainChanges& changes);
+    bool rebuildFrameResources(const SwapchainChanges& changes);
     bool initFramesData();
+    bool resetFramesData();
 
     bool buildBeginCommandBuffer();
     bool buildEndCommandBuffer();

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <lug/Graphics/Vulkan/Render/SwapchainChanges.hpp>
 #include <lug/Graphics/Vulkan/Render/SwapchainConfig.hpp>
 
 namespace lug {
@@ -6,6 +7,42 @@ namespace Graphics {
 namespace {
 
 using Vulkan::Render::SwapchainConfig;
+using Vulkan::Render::SwapchainChanges;
+
+TEST(SwapchainChanges, ClassifiesAllCombinationsAndKeepsForwardGuarded) {
+    const SwapchainChanges::Properties before{{1280, 720}, 3, {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
+    for (unsigned mask = 0; mask < 8; ++mask) {
+        SCOPED_TRACE(mask);
+        auto after = before;
+        if (mask & 1) { ++after.extent.width; }
+        if (mask & 2) { ++after.imageCount; }
+        if (mask & 4) { after.format.format = VK_FORMAT_R8G8B8A8_UNORM; }
+        const auto changes = SwapchainChanges::between(before, after);
+        EXPECT_EQ(bool(mask & 1), changes.extentChanged);
+        EXPECT_EQ(bool(mask & 2), changes.imageCountChanged);
+        EXPECT_EQ(bool(mask & 4), changes.formatChanged);
+        EXPECT_EQ(bool(mask & 6), changes.requiresRendererReinitialization());
+    }
+
+    auto after = before;
+    ++after.extent.height;
+    EXPECT_TRUE(SwapchainChanges::between(before, after).extentChanged);
+    after.format.colorSpace = VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT;
+    EXPECT_TRUE(SwapchainChanges::between(before, after).formatChanged);
+}
+
+TEST(SwapchainChanges, TracksSuccessiveImageCountsIndependentlyOfExtent) {
+    SwapchainChanges::Properties current{{640, 480}, 3, {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
+    for (auto count : {3u, 2u, 3u, 4u, 2u, 4u, 3u}) {
+        auto next = current;
+        next.imageCount = count;
+        const auto changes = SwapchainChanges::between(current, next);
+        EXPECT_EQ(current.imageCount != count, changes.imageCountChanged);
+        EXPECT_FALSE(changes.formatChanged);
+        EXPECT_FALSE(changes.extentChanged);
+        current = next;
+    }
+}
 
 VkSurfaceCapabilitiesKHR surface() {
     VkSurfaceCapabilitiesKHR caps{};

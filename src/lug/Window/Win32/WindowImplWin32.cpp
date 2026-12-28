@@ -39,9 +39,9 @@ WindowImpl::~WindowImpl() {
 
 bool WindowImpl::init(const Window::InitInfo& initInfo) {
 
-    // Register the window class at first call
+    // Each Vulkan surface needs the module handle, even when the class is already registered.
+    _hinstance = GetModuleHandleW(nullptr);
     if (_windowCount == 0) {
-        _hinstance = GetModuleHandleW(nullptr);
         registerWindow();
     }
 
@@ -94,7 +94,7 @@ bool WindowImpl::init(const Window::InitInfo& initInfo) {
         rectangle.bottom - rectangle.top,
         nullptr,
         nullptr,
-        GetModuleHandleW(nullptr),
+        _hinstance,
         this);
 
     // Switch to full-screen if requested
