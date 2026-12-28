@@ -1,0 +1,47 @@
+# PBR color reference
+
+[The CPU model](PbrColorReference.hpp) predicts one RGB channel of a fully covered pixel with bloom off. It starts at the output of lighting. It does not evaluate a BRDF or run a GPU shader.
+
+## Reproducing the checks
+
+With `BUILD_TESTS=ON` and `BUILD_SAMPLES=ON`, run the following from a configured build directory with the engine DLLs on the search path.
+
+```bat
+test\runGraphicsUnitTests.exe --gtest_filter=Pbr*:MaterialsReference.*
+```
+
+The color and chart tests also build with samples disabled. The tests for the Materials scene and its background require samples.
+
+## Reading the chart
+
+The [4 × 4 chart](PbrColorReference.hpp) is ordered left to right, starting at the top. Inputs are linear RGB. Read the center of each patch. The first 11 patches span black through 8, followed by red, green, blue and two mixed HDR colors. Keep the overlay, MSAA, sky and bloom off for a single-pixel comparison.
+
+- **Legacy** quantizes the scene to UNORM8, then reads it back normalized. Input 0.001 disappears and all inputs above 1 collapse to 1.
+- **HDR** keeps the input in double precision. This is the ideal reference before any half-float rounding.
+- Both paths multiply by 4.5 and by 2 raised to the compensation in stops. Zero stops matches [hdr.frag](../../resources/shaders/hdr.frag). They apply the Uncharted 2 curve normalized at 11.2, the historical 1/2.2 power and final UNORM8 conversion. The separate [sRGB transfer functions](https://www.w3.org/TR/css-color-4/#color-conversion-code) are for checking color conversion independently.
+
+| Input | Legacy at 0 EV | HDR at 0 EV | Legacy at −2 EV | HDR at −2 EV |
+|---:|---:|---:|---:|---:|
+| 0.001 | 0 | 14 | 0 | 8 |
+| 0.18 | 138 | 138 | 79 | 79 |
+| 1 | 224 | 224 | 155 | 155 |
+| 2 | 224 | 249 | 155 | 191 |
+| 4 | 224 | 255 | 155 | 224 |
+| 8 | 224 | 255 | 155 | 249 |
+
+Compare the stored values first. Values 4 and 8 can both reach display white while still being recoverable by lowering exposure. The −2 EV column is a CPU experiment. The current shader has fixed exposure. Allow a one-code rounding difference when comparing SDR readback to this model.
+
+## Materials baselines
+
+The two existing SDR images were committed in `f7596eb` and are unchanged in the reference tree `d259e97`. The hashes identify the PNG files. Compare rendered pixels separately from file encoding.
+
+| Scene | Startup | Camera position | PNG SHA-256 |
+|---|---|---|---|
+| [Grid](../../doc/materials-grid.png) | Default | (0, 0, 25) | `26c76551840716001e4c2abd7ddc4ba27a7740f3857bacc270b34bd89af43ec0` |
+| [Rusted iron](../../doc/materials-textured.png) | `--textured` | (0, 0, 3.4) | `4a3e1f78f1e6e67924cb597a40864d718c25d7e37995bc0a4c7b36abb5c7edc3` |
+
+Use the [sample settings](../../samples/materials/include/SceneSettings.hpp) at 1280 × 720. Start a fresh instance, hide the UI with F3 and keep auto orbit off. Both views look at the origin with Y up, a 45° vertical field of view, near 0.1 and far 100. Four white point lights at (±10, ±10, 10) each contribute 300 per channel before inverse-square attenuation. There is no IBL, bloom or MSAA. The grid has seven rows and columns at 2.5-unit spacing. The close-up uses all three texture maps.
+
+For a repeatable orbit, evaluate the initial orbit at absolute times 0, 0.5, 1, 1.5 and 2 seconds. This gives azimuths 0°, 10°, 20°, 30° and 40° at zero elevation. The CPU tests check these poses without using a live frame clock.
+
+The historical sky and scene clears both contribute to uncovered pixels. The top-left RGB in both PNGs is (46, 53, 65). Keep this observation in the legacy tests when the composition changes.

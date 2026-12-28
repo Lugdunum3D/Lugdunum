@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 #include "SphereMesh.hpp"
-#include "Orbit.hpp"
+#include "SceneSettings.hpp"
+#include "PbrColorReference.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace {
@@ -85,5 +87,59 @@ TEST(MaterialOrbit, AdvancesInDegreesPerSecondAndWraps) {
         orbit.advance(1.f / 60.f);
     }
     EXPECT_NEAR(orbit.azimuth, 45.f, 1e-4f);
+}
+
+namespace scene = materials::scene;
+
+TEST(MaterialsReference, ReproducesBothCameraPosesAndTheGrid) {
+    EXPECT_EQ(scene::width, 1280);
+    EXPECT_EQ(scene::height, 720);
+    EXPECT_FALSE(scene::bloomEnabled);
+    EXPECT_EQ(scene::gridSide, 7);
+    EXPECT_FLOAT_EQ(scene::spacing, 2.5f);
+    EXPECT_FLOAT_EQ(scene::fovY, 45.f);
+    EXPECT_FLOAT_EQ(scene::nearPlane, 0.1f);
+    using Iron = materials::RustedIron;
+    EXPECT_EQ(scene::initialMaps, unsigned(Iron::BaseColor | Iron::MetallicRoughness | Iron::Normal));
+
+    const float aspect = float(scene::width) / scene::height;
+    const materials::Orbit start;
+    EXPECT_EQ(scene::eye(false, start, aspect), (Vec3f{0.f, 0.f, 25.f}));
+    EXPECT_EQ(scene::eye(true, start, aspect), (Vec3f{0.f, 0.f, 3.4f}));
+}
+
+TEST(MaterialsReference, OrbitMatchesFixedTimePoses) {
+    const float aspect = float(scene::width) / scene::height;
+    // Sample absolute times from the initial pose, avoiding accumulated frame deltas.
+    for (int frame : {0, 30, 60, 90, 120}) {
+        materials::Orbit orbit;
+        orbit.advance(frame / 60.f);
+        const auto position = scene::eye(true, orbit, aspect);
+        const double yaw = (frame / 60.) * 20. * std::acos(-1.) / 180.;
+        EXPECT_NEAR(position.x(), 3.4 * std::sin(yaw), 1e-6);
+        EXPECT_NEAR(position.y(), 0., 1e-6);
+        EXPECT_NEAR(position.z(), 3.4 * std::cos(yaw), 1e-6);
+    }
+}
+
+TEST(MaterialsReference, FourLightsSupplyUnitRadianceAtTheOrigin) {
+    const auto lights = scene::lightPositions();
+    ASSERT_EQ(lights.size(), 4u);
+    EXPECT_EQ(scene::lightColor(), (Vec4f{300.f, 300.f, 300.f, 1.f}));
+    for (size_t i = 0; i < lights.size(); ++i) {
+        EXPECT_EQ(lights[i], (Vec3f{i < 2 ? -10.f : 10.f, i % 2 ? 10.f : -10.f, 10.f}));
+        EXPECT_FLOAT_EQ(scene::lightColor().x() / dot(lights[i], lights[i]), 1.f);
+    }
+}
+
+TEST(PbrLegacy, BothClearsExplainTheMaterialsBackground) {
+    const auto clear = scene::clearColor();
+    const double rgb[]{clear.x(), clear.y(), clear.z()};
+    const int expected[]{46, 53, 65};
+    for (size_t i = 0; i < 3; ++i) {
+        const auto value = pbr::evaluateLegacyPipeline(rgb[i]);
+        // The uncovered sky target is added to the post-processed scene.
+        EXPECT_EQ(pbr::quantizeUnorm8(value.stored + value.encoded), expected[i]);
+    }
 }
 } // namespace
