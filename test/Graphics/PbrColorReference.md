@@ -26,6 +26,21 @@ ctest --test-dir build -V -R graphics.image-readback
 
 The test checks native bytes, RGBA channel order, image layout restoration and reuse across sizes. A separate render pass clears a 1280 × 720 FP16 attachment to (8, 4, 0.125, 1). Every texel must match exactly. This checks the capture path before testing lighting or tone mapping.
 
+## Emissive chart in Forward
+
+With the same validation environment, a desktop session and both `BUILD_GPU_TESTS` and `BUILD_SAMPLES` enabled, run the [emissive chart](Vulkan/EmissiveChart.cpp) from the repository root.
+
+```bat
+cmake --build build --target lug-emissive-chart-tests
+ctest --test-dir build -V -R graphics.capture.emissive-chart
+```
+
+The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. A black ambient light activates one Forward light batch. The scene uses no textures, environment, shadows, MSAA, bloom or UI.
+
+For each 16 × 16 center region, the test reads three planes of the same frame at 0 EV. The destination must be black with zero alpha under the geometry. Its clear alpha of one would reveal a missing patch even for black emission. Scene RGB must match the nearest UNORM8 codes of the clamped emission, allowing either code at a half step. The final output must be within one code per channel of both the curve applied to the measured scene and the complete legacy prediction from the source. The log lists one center pixel per patch and maximum errors over all 4,096 pixels.
+
+These checks describe the current UNORM8 scene attachment. The HDR column [below](#reading-the-chart) remains a CPU prediction. A surface without transfer-source support skips this test.
+
 ## Captures in Materials
 
 With `BUILD_SAMPLES=ON` and `BUILD_GPU_TESTS=ON`, the [Materials integration tests](Vulkan/MaterialsCapture.cpp) run the sample scene in short-lived windows. Use the same validation environment as above and a desktop session.
@@ -33,7 +48,7 @@ With `BUILD_SAMPLES=ON` and `BUILD_GPU_TESTS=ON`, the [Materials integration tes
 ```bat
 cmake -S . -B build -DBUILD_SAMPLES=ON -DBUILD_GPU_TESTS=ON
 cmake --build build --target lug-materials-capture-tests
-ctest --test-dir build -V -L window
+ctest --test-dir build -V -R "graphics.capture.(disabled|grid|textured)"
 ```
 
 Set `Window::InitInfo::allowReadback` before creating the window. The default is off. On the render thread, obtain [ToneMappingCapture](../../include/lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp) from the Vulkan view's render technique. Check for a non-null pointer and `isSupported()`. Direct capture needs a readable swapchain, supported color formats and a full-size view.

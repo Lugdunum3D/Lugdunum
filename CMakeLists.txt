@@ -128,21 +128,27 @@ if(BUILD_GPU_TESTS)
             samples/common/RenderStatsOverlay.cpp
         )
         target_include_directories(lug-materials-capture-tests PRIVATE samples/materials/include samples/common)
-        target_link_libraries(lug-materials-capture-tests PRIVATE lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
-        add_dependencies(lug-materials-capture-tests materials)
-        set_target_properties(lug-materials-capture-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:materials>")
-        function(lug_test_materials_capture name)
-            add_test(NAME graphics.capture.${name} COMMAND lug-materials-capture-tests ${ARGN}
+        add_executable(lug-emissive-chart-tests test/Graphics/Vulkan/EmissiveChart.cpp)
+
+        # Both tests run against the same staged Forward shaders and runtime DLLs.
+        foreach(target IN ITEMS lug-materials-capture-tests lug-emissive-chart-tests)
+            target_link_libraries(${target} PRIVATE lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
+            add_dependencies(${target} materials)
+            set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:materials>")
+        endforeach()
+        function(lug_test_capture name target)
+            add_test(NAME graphics.capture.${name} COMMAND ${target} ${ARGN}
                      WORKING_DIRECTORY "$<TARGET_FILE_DIR:materials>")
             set_tests_properties(graphics.capture.${name} PROPERTIES
                 LABELS "gpu;vulkan;window" TIMEOUT 60 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                 FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
         endfunction()
-        lug_test_materials_capture(disabled --disabled)
-        lug_test_materials_capture(grid)
-        lug_test_materials_capture(grid-msaa --msaa)
-        lug_test_materials_capture(textured --textured)
-        lug_test_materials_capture(textured-msaa --textured --msaa)
+        lug_test_capture(disabled lug-materials-capture-tests --disabled)
+        lug_test_capture(grid lug-materials-capture-tests)
+        lug_test_capture(grid-msaa lug-materials-capture-tests --msaa)
+        lug_test_capture(textured lug-materials-capture-tests --textured)
+        lug_test_capture(textured-msaa lug-materials-capture-tests --textured --msaa)
+        lug_test_capture(emissive-chart lug-emissive-chart-tests)
     endif()
 endif()
 
