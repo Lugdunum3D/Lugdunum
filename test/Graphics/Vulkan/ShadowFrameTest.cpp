@@ -424,6 +424,9 @@ struct ShadowFrameTest {
 int main(int argc, char* argv[]) {
     LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
+        if (argc == 3 && (std::string(argv[1]) == "--endurance" || std::string(argv[1]) == "--endurance-quick")) {
+            return testSwapchainEndurance(argv, true);
+        }
         return lug::Graphics::Vulkan::Render::ShadowFrameTest::run(argc, argv);
     } catch (const std::exception& error) {
         std::cerr << "Sponza shadows failed at " << error.what() << '\n';

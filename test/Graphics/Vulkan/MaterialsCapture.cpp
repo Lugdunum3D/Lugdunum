@@ -567,6 +567,11 @@ int run(int argc, char* argv[]) {
 int main(int argc, char* argv[]) {
     LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
+#if defined(LUG_SYSTEM_WINDOWS)
+        if (argc == 3 && (std::string(argv[1]) == "--endurance" || std::string(argv[1]) == "--endurance-quick")) {
+            return testSwapchainEndurance(argv, false);
+        }
+#endif
         return run(argc, argv);
     } catch (const std::exception& error) {
         std::cerr << "Materials capture failed at " << error.what() << '\n';

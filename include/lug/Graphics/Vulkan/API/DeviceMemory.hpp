@@ -44,6 +44,15 @@ public:
 
     VkDeviceSize getSize() const;
 
+    // Process-wide explicit Vulkan allocations, including host-visible heaps.
+    // Sample at frame boundaries. Driver-owned allocations are not included.
+    struct Stats {
+        uint64_t allocations;
+        uint64_t live;
+        VkDeviceSize bytes;
+    };
+    static Stats getStats();
+
 private:
     explicit DeviceMemory(VkDeviceMemory deviceMemory, const Device* device, VkDeviceSize size);
 

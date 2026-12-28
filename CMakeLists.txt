@@ -159,6 +159,18 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
         if(WIN32)
+            # Keep the 1000-recreation runs opt-in via --endurance <csv>.
+            function(lug_test_swapchain_endurance scene target)
+                target_sources(${target} PRIVATE test/Graphics/Vulkan/SwapchainEndurance.cpp)
+                target_link_libraries(${target} PRIVATE dxgi psapi)
+                add_test(NAME graphics.swapchain.endurance-${scene} COMMAND ${target} --endurance-quick
+                    "${CMAKE_CURRENT_BINARY_DIR}/swapchain-${scene}-quick.csv"
+                    WORKING_DIRECTORY "$<TARGET_FILE_DIR:${scene}>")
+                set_tests_properties(graphics.swapchain.endurance-${scene} PROPERTIES
+                    LABELS "gpu;vulkan;window" TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                    FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
+            endfunction()
+            lug_test_swapchain_endurance(materials lug-materials-capture-tests)
             target_sources(lug-materials-capture-tests PRIVATE
                 test/Graphics/Vulkan/WindowMinimization.cpp
                 test/Graphics/Vulkan/MaterialsViews.cpp
@@ -202,6 +214,7 @@ if(BUILD_GPU_TESTS)
                 target_link_libraries(lug-shadow-frame-tests PRIVATE
                     lug-sample-benchmark lug-core lug-graphics lug-window lug-math lug-system Vulkan::Headers)
                 add_dependencies(lug-shadow-frame-tests sponza)
+                lug_test_swapchain_endurance(sponza lug-shadow-frame-tests)
                 set_target_properties(lug-shadow-frame-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
                 foreach(resolution IN ITEMS 1024 2048)
                     add_test(NAME graphics.shadow.image-count-${resolution} COMMAND lug-shadow-frame-tests ${resolution}

@@ -24,3 +24,4 @@ struct SwapchainStep {
 // Returns with one real image acquired, ready for the sample's normal endFrame.
 void beginSwapchainFrame(Application& app, const char* title, const SwapchainStep& step);
 void testSwapchainRebuildFailure(Application& app);
+int testSwapchainEndurance(char* argv[], bool sponza);
