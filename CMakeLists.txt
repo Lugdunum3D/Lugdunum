@@ -119,6 +119,30 @@ if(BUILD_GPU_TESTS)
         FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
 
     if(BUILD_SAMPLES)
+        add_executable(lug-hello-lighting-tests test/Graphics/Vulkan/HelloLighting.cpp
+            samples/hello/src/Application.cpp samples/common/LightingPreset.cpp)
+        target_include_directories(lug-hello-lighting-tests PRIVATE samples/hello/include)
+        target_link_libraries(lug-hello-lighting-tests PRIVATE
+            lug-core lug-graphics lug-window lug-math lug-system lug-sample-benchmark Vulkan::Headers)
+        add_dependencies(lug-hello-lighting-tests hello)
+        set_target_properties(lug-hello-lighting-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:hello>")
+        function(lug_test_hello name)
+            add_test(NAME graphics.hello.${name} COMMAND lug-hello-lighting-tests ${ARGN}
+                     WORKING_DIRECTORY "$<TARGET_FILE_DIR:hello>")
+            set_tests_properties(graphics.hello.${name} PROPERTIES
+                LABELS "gpu;vulkan;window" TIMEOUT 60 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+        endfunction()
+        lug_test_hello(default)
+        lug_test_hello(legacy --reference=legacy --no-msaa)
+        lug_test_hello(monument --reference=monument --no-msaa)
+        if(LUG_HELLO_REFERENCES)
+            lug_test_hello(workshop --reference=workshop --no-msaa)
+            lug_test_hello(khronos --reference=khronos --no-msaa)
+            lug_test_hello(pex --reference=pex --view=three-quarter)
+            lug_test_hello(visor --reference=pex --view=visor)
+        endif()
+
         # Exercise the real Materials scene and shaders with a deterministic frame loop.
         add_executable(lug-materials-capture-tests
             test/Graphics/Vulkan/MaterialsCapture.cpp

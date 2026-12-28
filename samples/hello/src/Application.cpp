@@ -3,11 +3,9 @@
 #include <fstream>
 #include <numeric>
 
-// TODO: Remove this when the ResourceManager is done
+#include "LightingPreset.hpp"
+#include "Reference.hpp"
 #include <lug/Graphics/Builder/Camera.hpp>
-#include <lug/Graphics/Builder/Light.hpp>
-#include <lug/Graphics/Builder/SkyBox.hpp>
-#include <lug/Graphics/Builder/Texture.hpp>
 #include <lug/Graphics/Renderer.hpp>
 #include <lug/Graphics/Scene/Node.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
@@ -28,28 +26,48 @@ Application::Application() : lug::Core::Application::Application{{"hello", {0, 1
     getGraphicsInfo().rendererInitInfo.antialiasing = ::lug::Graphics::Renderer::Antialiasing::MSAA4X;
 }
 
-void applyIBL(const lug::Graphics::Scene::Node* node, lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> irradianceMap, lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> prefilteredMap) {
-    const lug::Graphics::Scene::Node::MeshInstance* meshInstance = node->getMeshInstance();
-    if (meshInstance) {
-        for (auto& material: meshInstance->materials) {
-            material->setIrradianceMap(irradianceMap);
-            material->setPrefilteredMap(prefilteredMap);
+namespace {
+
+void collectBounds(const lug::Graphics::Scene::Node& node, lug::Math::Geometry::BoundingBoxf& bounds) {
+    if (const auto* instance = node.getMeshInstance()) {
+        for (const auto& box : instance->worldBounds) {
+            bounds.merge(box);
         }
     }
-
-    for (const auto& child : node->getChildren()) {
-        applyIBL(static_cast<const lug::Graphics::Scene::Node*>(child), irradianceMap, prefilteredMap);
+    for (const auto* child : node.getChildren()) {
+        collectBounds(*static_cast<const lug::Graphics::Scene::Node*>(child), bounds);
     }
 }
+
+} // namespace
 
 bool Application::init(int argc, char* argv[]) {
     if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
         return false;
     }
-    if (_benchmark) {
-        _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
+    hello::Reference reference;
+    if (!_benchmark && !reference.parse(argc, argv)) {
+        LUG_LOG.error("Expected --reference=legacy|monument|workshop|khronos|pex [--view=front|three-quarter|visor] [--no-msaa]");
+        return false;
+    }
+    if (reference.enabled()) {
+        auto& info = getGraphicsInfo().rendererInitInfo;
+        info.bloomEnabled = reference.presentation();
+        if (reference.presentation()) {
+            info.bloomOptions.blurThreshold = 1.f;
+        }
+        if (reference.noMsaa) {
+            info.antialiasing = lug::Graphics::Renderer::Antialiasing::NoAA;
+        }
+        getRenderWindowInfo().windowInitInfo.title = "Lugdunum / Hello - " + reference.name;
+        _showGui = false;
+    }
+    if (_benchmark || reference.enabled()) {
         getRenderWindowInfo().windowInitInfo.width = 1280;
         getRenderWindowInfo().windowInitInfo.height = 720;
+    }
+    if (_benchmark) {
+        _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
     }
     if (!beginInit(argc, argv)) {
         return false;
@@ -80,24 +98,52 @@ bool Application::init(int argc, char* argv[]) {
 
     // Load scene
     lug::Graphics::Renderer* renderer = _graphics.getRenderer();
-    lug::Graphics::Resource::SharedPtr<lug::Graphics::Resource> sceneResource = renderer->getResourceManager()->loadFile("models/DamagedHelmet/DamagedHelmet.gltf");
+    const auto preset = reference.lightingPreset();
+    const auto* model = reference.khronos() ? "lighting/helmet/DamagedHelmet.gltf" : "models/DamagedHelmet/DamagedHelmet.gltf";
+    for (const auto* file : {model, preset.environment, preset.background}) {
+        if (!std::ifstream{file}) {
+            LUG_LOG.error("Missing {}. For the optional references run cmake -P samples/common/LightingAssets.cmake, "
+                          "then reconfigure and rebuild Hello.", file);
+            return false;
+        }
+    }
+    auto sceneResource = renderer->getResourceManager()->loadFile(model);
     if (!sceneResource) {
+        LUG_LOG.error("Cannot load {}", model);
         return false;
     }
-
     _scene = lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene>::cast(sceneResource);
 
-    // Adjust the model
-    {
-        lug::Graphics::Scene::Node* node = _scene->getSceneNode("UnityGlTF_correctionMatrix");
-        node->rotate(lug::Math::Geometry::radians(270.0f), {0.0f, 1.0f, 0.0f}, lug::Graphics::Node::TransformSpace::World);
+    // Both files have one root. Align the model and camera together to keep
+    // the background and reflections in the same coordinate system.
+    // PEX's rotated panorama maps the front of the helmet to longitude 0.25
+    // (world -Z in Lugdunum). The legacy interactive view still faces +X.
+    const auto& roots = _scene->getRoot().getChildren();
+    if (roots.size() != 1) {
+        LUG_LOG.error("Expected a single model root in {}", model);
+        return false;
+    }
+    if (!reference.enabled() || reference.khronos()) {
+        roots.front()->rotate(lug::Math::Geometry::radians(reference.enabled() ? 180.f : 270.f),
+                              {0.f, 1.f, 0.f}, lug::Graphics::Node::TransformSpace::World);
+    }
+
+    hello::Pose pose;
+    if (reference.enabled()) {
+        lug::Math::Geometry::BoundingBoxf bounds;
+        collectBounds(_scene->getRoot(), bounds);
+        if (!reference.frame(bounds, pose)) {
+            LUG_LOG.error("Cannot frame the helmet with invalid bounds");
+            return false;
+        }
+        LUG_LOG.info("Hello: {} / {} / {} / {}", reference.name, preset.name, model, reference.view);
     }
 
     // Attach camera
     {
         lug::Graphics::Builder::Camera cameraBuilder(*renderer);
 
-        cameraBuilder.setFovY(45.0f);
+        cameraBuilder.setFovY(hello::fovY);
         cameraBuilder.setZNear(0.1f);
         cameraBuilder.setZFar(100.0f);
 
@@ -113,9 +159,9 @@ bool Application::init(int argc, char* argv[]) {
         node->attachCamera(camera);
 
         // Set initial position of the camera
-        node->setPosition({5.0f, 0.0f, 0.0f}, lug::Graphics::Node::TransformSpace::World);
+        node->setPosition(pose.eye, lug::Graphics::Node::TransformSpace::World);
         // Look at once
-        node->getCamera()->lookAt({0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, lug::Graphics::Node::TransformSpace::World);
+        node->getCamera()->lookAt(pose.target, {0.0f, 1.0f, 0.0f}, lug::Graphics::Node::TransformSpace::World);
 
         // Attach the camera node to the mover
         _cameraMover.setTargetNode(*node);
@@ -130,75 +176,11 @@ bool Application::init(int argc, char* argv[]) {
         }
     }
 
-    // Attach ambient light to the root node
-    {
-        lug::Graphics::Builder::Light lightBuilder(*renderer);
-
-        lightBuilder.setType(lug::Graphics::Render::Light::Type::Ambient);
-        lightBuilder.setColor({0.01f, 0.01f, 0.01f, 1.0f});
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> light = lightBuilder.build();
-        if (!light) {
-            LUG_LOG.error("Application: Can't create the ambient light");
-            return false;
-        }
-
-        _scene->getRoot().attachLight(light);
+    lighting::Lighting lighting;
+    if (!lighting.init(*renderer, *_scene, preset)) {
+        return false;
     }
-
-    // Attach directional light
-    {
-        lug::Graphics::Builder::Light lightBuilder(*renderer);
-
-        lightBuilder.setType(lug::Graphics::Render::Light::Type::Directional);
-        lightBuilder.setColor({2.0f, 2.0f, 2.0f, 1.0f});
-        lightBuilder.setDirection({-5.0f, -5.0f, -5.0f});
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> light = lightBuilder.build();
-        if (!light) {
-            LUG_LOG.error("Application: Can't create the directional light");
-            return false;
-        }
-
-        lug::Graphics::Scene::Node* node = _scene->createSceneNode("light");
-        _scene->getRoot().attachChild(*node);
-
-        node->attachLight(light);
-    }
-
-    // Attach skyBox
-    {
-        lug::Graphics::Builder::SkyBox skyBoxBuilder(*renderer);
-
-        skyBoxBuilder.setMagFilter(lug::Graphics::Render::Texture::Filter::Linear);
-        skyBoxBuilder.setMinFilter(lug::Graphics::Render::Texture::Filter::Linear);
-
-        skyBoxBuilder.setBackgroundFilename("textures/Road_to_MonumentValley/Background.jpg");
-        skyBoxBuilder.setEnvironnementFilename("textures/Road_to_MonumentValley/Environnement.hdr");
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> skyBox = skyBoxBuilder.build();
-        if (!skyBox) {
-            LUG_LOG.error("Application::init Can't create skyBox");
-            return false;
-        }
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> irradianceMap = skyBox->createIrradianceMap(*renderer);
-
-        if (!irradianceMap) {
-            LUG_LOG.error("Application::init Can't create irradiance map");
-            return false;
-        }
-
-        lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::SkyBox> prefilteredMap = skyBox->createPrefilteredMap(*renderer);
-
-        if (!prefilteredMap) {
-            LUG_LOG.error("Application::init Can't create prefiltered map");
-            return false;
-        }
-
-        _scene->setSkyBox(skyBox);
-        applyIBL(&_scene->getRoot(), irradianceMap, prefilteredMap);
-    }
+    lighting.apply(_scene->getRoot());
 
     if (_benchmark) {
         _benchmark->addPostProcessPair({"helmet", true, [] { return true; }});
