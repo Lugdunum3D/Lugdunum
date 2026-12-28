@@ -67,8 +67,9 @@ function graph(name, label, color) {
     chart.onpointerleave = () => { if (start === null) describe(g); };
 }
 graph('before','Entrée','#77e3c5');
-graph('after','Sortie GPU','#ffb88d');
-graph('error','Écart GPU / CPU','#80acff');
+graph('after','GPU · 0 EV','#ffb88d');
+graph('simulated','Simulation EV','#bfa4ff');
+graph('error','Écart · 0 EV','#80acff');
 
 function describe(g) {
     const end = g.bins[255];
@@ -208,6 +209,21 @@ function updateAnalysis() {
     add('Blanc en sortie',fmt(white));
     add('MAE',n ? fmt(mae,4) : '—');
     add('RMSE',n ? fmt(rmse,4) : '—');
+    const levels = document.createElement('span');
+    levels.id = 'simLevels';
+    figures.append(levels);
+    updateEVGraph();
+}
+
+function updateEVGraph() {
+    if (!metrics || !current || analysis.hidden) return;
+    const {m,planes} = current;
+    const {bins,white} = simulationStats(m,planes,planes.simulated,area,selection);
+    metrics.simulated = bins;
+    const g = graphs.simulated;
+    g.label = 'Sim. ' + evText();
+    g.panel.querySelector('b').textContent = g.label;
+    $('simLevels').textContent = 'Simulation · à 255 ' + fmt(bins.max[255]) + ' · blanc ' + fmt(white);
     refreshPlots();
 }
 

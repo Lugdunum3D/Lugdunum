@@ -3,7 +3,7 @@ const manifest = JSON.parse($('manifest').textContent);
 const fmt = (v, digits = 0) => v.toLocaleString('fr-FR', {maximumFractionDigits: digits, minimumFractionDigits: digits});
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const press = (id, value) => $(id).setAttribute('aria-pressed', String(value));
-const modes = {before:'Entrée', background:'Fond', after:'Sortie GPU', reference:'Référence CPU',
+const modes = {before:'Entrée', background:'Fond', after:'GPU · 0 EV', reference:'CPU · 0 EV', simulated:'Simulation EV',
                error:'Écart absolu', bands:'Classes d’écart', saturation:'Saturation'};
 const stage = $('stage'), canvas = $('view'), ctx = canvas.getContext('2d', {alpha: false});
 const lens = $('lens').getContext('2d');
@@ -13,12 +13,12 @@ let current, wanted, busy = false, timer, direction = 1;
 let zoom = 1, sx = 0, sy = 0, split = .5, x = 640, y = 360, locked = false;
 let drag, previousModes = ['before','after'];
 const textures = new Map();
-const rowNames = ['before', 'background', 'after', 'reference', 'delta'];
+const rowNames = ['before', 'background', 'after', 'reference', 'delta', 'simulated'];
 const rows = rowNames.map(name => {
     const row = $('numbers').insertRow();
     const th = document.createElement('th');
     th.scope = 'row';
-    th.append(document.createElement('i'), modes[name] || 'Écart absolu');
+    th.append(document.createElement('i'), modes[name] || 'Écart · 0 EV');
     row.append(th);
     for (let j = 0; j < 3; j++) row.insertCell();
     return row;
@@ -44,9 +44,10 @@ function probe() {
             if (floating) cell.title = String(rgb[c]);
         }
     });
+    pixelSteps();
     const d = planes.error[p];
     $('note').textContent = (d === 0 ? 'RVB identiques' : d <= 1 ? 'Dans la tolérance' : 'Hors tolérance') +
-        (saturation[p] ? ' · Entrée à 255' : '');
+        (saturation[p] ? ' · À 255, origine inconnue' : '');
     const px = (x + .5 - sx)*zoom/m.width, py = (y + .5 - sy)*zoom/m.height;
     $('target').hidden = !locked || px < 0 || px > 1 || py < 0 || py > 1;
     $('target').style.left = px*100 + '%';
@@ -140,6 +141,7 @@ function sources(a = $('left').value, b = $('right').value) {
     $('left').value = a;
     $('right').value = b;
     const has = mode => a === mode || b === mode;
+    press('pairEV',a === 'after' && b === 'simulated');
     press('compare', a === 'after' && b === 'reference');
     press('diff', has('bands'));
     $('amplitude').hidden = !has('error');
@@ -158,6 +160,7 @@ function sources(a = $('left').value, b = $('right').value) {
     if (has('bands')) ['Identique','1 · Toléré','2 à 4','5 à 15','16 ou plus'].forEach((s,i) => item(s,bands[i]));
     if (has('saturation')) item('Entrée à 255 sur au moins un canal',[255,108,62]);
     if (has('error')) item('Gris = écart RVB maximal × ' + $('gain').value);
+    if (has('simulated')) item('Simulation CPU à ' + evText() + ' · éclairage et bloom de la capture');
     if (has('background')) item('Fond mesuré avant la composition additive');
     if (has('before') && current?.planes.before instanceof Float32Array) item('Aperçu FP16 limité à [0, 1]');
     l.hidden = !l.childElementCount;
@@ -246,6 +249,7 @@ async function selectFrame() {
             $('x').max = width-1;
             $('y').max = height-1;
             textures.clear();
+            recomputeEV();
             setStats();
             updateAnalysis();
             sources();
@@ -289,7 +293,13 @@ function togglePlay() {
     selectFrame();
 }
 
-for (const name of ['grid','iron']) $(name).onclick = () => { scene = name; selectPose(-1); };
+for (const name of ['grid','iron']) $(name).onclick = () => {
+    const returning = lab && scene === name;
+    showLab(false);
+    if (returning) return;
+    scene = name;
+    selectPose(-1);
+};
 $('one').onclick = () => { samples = 1; selectFrame(); };
 $('four').onclick = () => { samples = 4; selectFrame(); };
 $('bloom').onchange = () => { bloom = $('bloom').checked; selectPose(-1); };
@@ -386,7 +396,7 @@ stage.addEventListener('wheel',e => {
 
 const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
 document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || $('guide').open || e.target.matches('input,select')) return;
+    if (lab || e.ctrlKey || e.metaKey || e.altKey || $('guide').open || e.target.matches('input,select')) return;
     const key = e.key.toLowerCase();
     if (e.target === $('divider') && ['ArrowLeft','ArrowRight','End','Home'].includes(e.key)) {
         split = key === 'home' ? 0 : key === 'end' ? 1 : clamp(split+arrows[e.key][0]*.01,0,1);
@@ -408,6 +418,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
 function startInspector() {
+    setupEV();
     sources(...previousModes);
     setZoom(1);
     selectFrame();

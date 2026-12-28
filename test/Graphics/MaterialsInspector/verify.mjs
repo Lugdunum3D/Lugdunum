@@ -1,7 +1,8 @@
 // Independent checks against the exported files. No browser or Vulkan device needed.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {distribution, measure, region, inputBin, OBJECT, EDGE, BACKGROUND} from './histograms.mjs';
+import {exposureModel, simulate} from './exposure.mjs';
+import {distribution, simulationStats, measure, region, inputBin, OBJECT, EDGE, BACKGROUND} from './histograms.mjs';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {inspect, unpack, preview, planeNames} from './pixels.mjs';
@@ -83,6 +84,20 @@ for (const [index,m] of list.entries()) {
     // files in their native order, separately from the inspector decoder.
     const gpu = preview(data,'after'), cpu = preview(data,'reference');
     const bgra = m.planes.after.vkFormat === 44;
+    const saved = planeNames.map(name => planes[name].slice());
+    const atZero = simulate(planes,exposureModel(0,m.toneMapping));
+    assert.ok(atZero.every((v,i) => v === planes.reference[i]),key + ' CPU reference differs at 0 EV');
+    const low = simulate(planes,exposureModel(-2,m.toneMapping));
+    const highEV = simulate(planes,exposureModel(2,m.toneMapping));
+    assert.ok(atZero.every((v,i) => low[i]<=v && v<=highEV[i]));
+    for (const rgb of [low, atZero, highEV]) {
+        const {bins,white} = simulationStats(m,planes,rgb);
+        const simulated = measure(m,{...planes,after:rgb});
+        assert.deepEqual(bins,simulated.after);
+        assert.equal(white,simulated.white);
+    }
+    assert.deepEqual(simulate(planes,exposureModel(0,m.toneMapping)),atZero);
+    planeNames.forEach((k,i) => assert.deepEqual(planes[k],saved[i]));
     const h = measure(m,planes);
     const histogram = () => new Uint32Array(256);
     const channels = () => ({r:histogram(),g:histogram(),b:histogram(),max:histogram()});
@@ -133,5 +148,5 @@ for (const [index,m] of list.entries()) {
     assert.equal(total,m.stats.sumAbsoluteError);
     pixels += n; exact += identical; over += high; partial += data.stats.partial; sum += total;
 }
-console.log('Verified all 18 manifests and 90 planes, including previews, histograms, errors, MAE and RMSE.');
+console.log('Verified all 18 manifests and 90 planes, including exposure, immutability, previews, histograms, errors, MAE and RMSE.');
 console.log({pixels, exact, over, partial, meanAbsoluteError: sum/(pixels*3)});

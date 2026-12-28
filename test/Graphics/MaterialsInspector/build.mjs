@@ -55,8 +55,11 @@ for (const scene of ['grid', 'iron']) {
 const html = template('inspector.html')
     .replace('/* PIXELS */', () => template('pixels.mjs'))
     .replace('/* HISTOGRAMS */', () => template('histograms.mjs'))
+    .replace('/* EXPOSURE STYLES */', () => template('exposure.css'))
+    .replace('/* EXPOSURE MODEL */', () => template('exposure.mjs'))
     .replace('/* UI */', () => template('inspector.js'))
-    .replace('/* PLOTS */', () => template('plots.js') + '\nstartInspector();')
+    .replace('/* PLOTS */', () => template('plots.js'))
+    .replace('/* EXPOSURE UI */', () => template('lab.js') + '\nstartInspector();')
     .replace('<!-- CAPTURES -->', () =>
         '<script type="application/json" id="manifest">' + JSON.stringify(manifest).replaceAll('<', '\\u003c') +
         '</script>\n' + payloads.join('\n'));

@@ -53,6 +53,26 @@ export function distribution(bins) {
             p95: rank(.95), p99: rank(.99), p999: rank(.999), max: rank(1)};
 }
 
+// Only the simulated output depends on EV. Keep all measured distributions
+// and GPU/reference errors invariant when the exposure slider moves.
+export function simulationStats(m, planes, rgb, roi = null, mask = ALL) {
+    const hist = () => new Uint32Array(256);
+    const bins = {r:hist(), g:hist(), b:hist(), max:hist()};
+    const {x0, y0, x1, y1} = roi || {x0:0, y0:0, x1:m.width-1, y1:m.height-1};
+    let white = 0;
+    for (let y=y0; y<=y1; y++) {
+        for (let p=y*m.width+x0, end=y*m.width+x1; p<=end; p++) {
+            const i = 3*p;
+            if (!(mask & coverage(planes.background,i))) continue;
+            const r = rgb[i], g = rgb[i+1], b = rgb[i+2];
+            bins.r[r]++; bins.g[g]++; bins.b[b]++;
+            bins.max[Math.max(r,g,b)]++;
+            white += r === 255 && g === 255 && b === 255;
+        }
+    }
+    return {bins, white};
+}
+
 export function measure(m, planes, roi = null, mask = ALL) {
     const {before, background, after, reference, error} = planes;
     const fp = before instanceof Float32Array;

@@ -221,6 +221,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
 }
 @media(max-width:960px){.analyzing #series{grid-row:5}}
 @media(max-width:620px){.analyzing #series{grid-row:auto}}
+/* EXPOSURE STYLES */
 </style>
 </head>
 <body>
@@ -249,9 +250,11 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   </header>
   <div class="toolbar">
     <div class="group" aria-label="Scène" role="group">
+      <button id="chart"><svg viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="12" rx="2"/><path d="M8 2v12M4.5 2v12M11.5 2v12"/></svg>Mire HDR</button>
       <button id="grid"><svg><use href="#gridIcon"/></svg>Grille 7 × 7</button>
       <button id="iron"><svg><use href="#ironIcon"/></svg>Fer rouillé</button>
     </div>
+    <span id="labHint" hidden>Deux simulations CPU · Uncharted 2 · blanc 11,2 · gamma 2,2</span>
     <div class="setting">MSAA<div class="group" role="group" aria-label="Échantillonnage">
       <button id="one">1×</button><button id="four">4×</button>
     </div></div>
@@ -267,6 +270,41 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
       <small id="availability"></small>
     </div>
   </div>
+  <div id="evBar">
+    <div class="evReadout">
+      <label for="ev">Exposition CPU</label><output id="evValue" for="ev">0,0 EV</output>
+    </div>
+    <div class="evRange"><span>−6</span><input type="range" id="ev" min="-6" max="6" step="0.1" value="0"><span>+6</span></div>
+    <div class="group" id="evPresets" role="group" aria-label="Expositions en EV"></div>
+    <span id="effective"></span>
+    <button id="pairEV" aria-pressed="false" title="Comparer le rendu GPU mesuré et la simulation à l’exposition choisie">GPU / EV</button>
+  </div>
+  <section id="chartScene" hidden aria-label="Mire de référence HDR simulée sur CPU">
+    <div class="chartCard">
+      <div class="wipe">
+        <strong>A · UNORM8</strong>
+        <input type="range" id="patchSplit" min="0" max="100" value="50" aria-label="Part UNORM8 dans chaque plage">
+        <strong>B · HDR idéal</strong>
+      </div>
+      <div id="patches"></div>
+      <div class="chartCaption"><span>Entrée linéaire en haut · sorties SDR en bas</span><span>Glisser sur une plage pour déplacer la séparation.</span></div>
+    </div>
+    <section class="chartCard" id="chartInfo">
+      <div class="chartCaption"><h2 id="patchTitle"></h2><span>Simulation CPU</span></div>
+      <div class="chartCaption">RVB d’origine <b id="original"></b></div>
+      <div id="channel" class="group" aria-label="Canal de calcul" role="group"></div>
+      <table id="steps"><thead><tr><th>Calcul</th><th>UNORM8</th><th>HDR idéal</th></tr></thead>
+        <tbody id="stepRows"></tbody>
+      </table>
+      <div id="stairHeader">Intensités et sorties SDR</div>
+      <div id="staircase"></div>
+      <small>À −2 EV, comparez les intensités 1, 2, 4 et 8. La simulation HDR conserve les entrées en double précision.</small>
+    </section>
+    <div class="chartCard" id="patchHist">
+      <div class="chartCaption"><b>Sorties SDR · 16 plages</b><span>Maximum RVB · nombre de plages par code</span></div>
+      <div id="chartBins"></div>
+    </div>
+  </section>
   <div class="layout">
     <section class="viewer" aria-label="Comparaison synchronisée">
       <div class="sources">
@@ -320,6 +358,11 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
           <tbody id="numbers"></tbody>
         </table>
         <small id="note"></small>
+        <details id="pixelSteps">
+          <summary>Étapes du calcul CPU</summary>
+          <table><thead><tr><th>Simulation</th><th>R</th><th>V</th><th>B</th></tr></thead><tbody id="pixelRows"></tbody></table>
+          <small>Intensité avant stockage inconnue. Le fond mesuré est ajouté après le gamma.</small>
+        </details>
       </div>
       <div class="landmarks">
         <small>Aller à un pixel</small>
@@ -344,7 +387,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
     </div>
     <div id="plots"></div>
     <div id="band">
-      <label>Surligner<select id="plane"><option value="before">Entrée</option><option value="after">Sortie GPU</option><option value="error">Écart</option></select></label>
+      <label>Surligner<select id="plane"><option value="before">Entrée</option><option value="after">Sortie GPU</option><option value="simulated">Simulation EV</option><option value="error">Écart à 0 EV</option></select></label>
       <label>De <input type="number" id="low" min="0" max="255" value="240"></label>
       <label>à <input type="number" id="high" min="0" max="255" value="255"></label>
       <button id="mark">Appliquer</button><button id="limit">Entrée à 255</button><button id="clearBand" disabled>Effacer</button>
@@ -369,14 +412,18 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   <p><kbd>A</kbd> <kbd>B</kbd> isoler un côté · <kbd>C</kbd> centrer la séparation · <kbd>D</kbd> écarts · <kbd>+</kbd> <kbd>−</kbd> zoom · <kbd>R</kbd> réinitialiser le cadrage · <kbd>Espace</kbd> lecture / pause · <kbd>Échap</kbd> reprendre le suivi.</p>
   <p>Dans Histogrammes, Maj + glisser sélectionne une zone dans l’image. Décochez Fond pour isoler le premier plan. Les contours sont les pixels partiellement couverts par le MSAA. Choisissez les canaux indépendamment ou tracez une plage sur un graphe. Les pixels jaunes correspondent à la plage inclusive. La loupe conserve les valeurs originales.</p>
   <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
+  <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Le fond est ajouté après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
+  <p>Sur la mire, le séparateur agit dans chaque plage. La gauche simule le stockage UNORM8 et la droite conserve l’intensité originale sans quantification intermédiaire. Cliquez sur une plage pour en suivre les étapes sur le canal choisi.</p>
   <p id="details"></p>
 </dialog>
 <!-- CAPTURES -->
 <script type="module">
 /* PIXELS */
 /* HISTOGRAMS */
+/* EXPOSURE MODEL */
 /* UI */
 /* PLOTS */
+/* EXPOSURE UI */
 </script>
 </body>
 </html>

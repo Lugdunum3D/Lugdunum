@@ -104,6 +104,24 @@ node test\Graphics\MaterialsInspector\analyze.mjs build\samples\materials\captur
 - `captures.csv` reports each capture over the full image, foreground including edges, fully covered object, edges alone and background. Empty subsets have no percentiles or error means.
 - `bloom.csv` compares the four matched fixed pairs. It counts pixels entering, leaving or staying at the input limit and measures absolute RGB changes in the final GPU output. A pixel can brighten on one channel and darken on another. Peak coordinates identify the first largest change. The ten orbital captures have no bloom counterpart.
 
+## CPU exposure preview and HDR chart
+
+The **Exposition CPU** control spans −6 to +6 EV in 0.1 EV increments. Adjusting it selects the simulated output alongside the measured GPU capture when neither side already shows the simulation. The input, resolved background, original CPU reference, GPU output and error map stay at their captured exposure of 0 EV. The additional histogram follows the simulated output over the current spatial selection. Under **Étapes du calcul CPU**, the probe shows the intermediate channels for the pinned or hovered pixel.
+
+The preview multiplies the stored sample by the historical gain and 2 raised to the compensation in stops. It uses the curve, white point and gamma from the capture, then adds the recorded destination and quantizes once. This leaves bloom and lighting fixed. A captured value of 255 cannot reveal the intensity that existed before storage. The simulation cannot recover clipped detail.
+
+**Mire HDR** compares two CPU models of the same 16 known inputs. The shared separator controls the fraction of each patch shown with UNORM8 storage. The other side uses double precision for the ideal HDR input, without FP16 rounding. The two models use the same exposure and a black destination. The chart histograms count the maximum SDR channel of each patch once. This mode requires no extra GPU captures.
+
+To check JavaScript against the existing C++ model, run the following from the repository root in an x64 developer command prompt with an existing build directory. This optional check uses the standalone MSVC compiler and Node.js, without altering the runtime build.
+
+```bat
+cl /nologo /std:c++14 /EHsc /O2 /fp:precise test\Graphics\MaterialsInspector\reference.cpp /Fobuild\reference.obj /Febuild\reference.exe
+build\reference.exe build\exposure.csv
+node test\Graphics\MaterialsInspector\verify-exposure.mjs build\exposure.csv
+```
+
+The check covers all 121 exposure settings, 256 UNORM codes, both chart models on every RGB channel and the maximum finite FP16 value. It compares intermediate results with a scaled tolerance of 1e−12 and requires identical final byte codes. The offline report verifier above checks all 18 captures at 0 EV against the exported CPU bytes and tests monotonicity, histogram consistency and retention of the five original planes at −2, 0 and +2 EV.
+
 ## Reading the chart
 
 The [4 × 4 chart](PbrColorReference.hpp) is ordered left to right, starting at the top. Inputs are linear RGB. Read the center of each patch. The first 11 patches span black through 8, followed by red, green, blue and two mixed HDR colors. Keep the overlay, MSAA, sky and bloom off for a single-pixel comparison.

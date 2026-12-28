@@ -1,0 +1,97 @@
+/* The same EV drives the measured-input preview and the numerical chart. */
+#evBar,.evReadout,.evRange,.wipe,.chartCaption,#chartBins,.binRow{display:flex;align-items:center;gap:10px}
+#evBar{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel);gap:15px;margin-bottom:12px;flex-wrap:wrap}
+.evReadout{font-weight:600;font-size:13px}
+#evValue,#effective,#original,#steps td,.patch b,.patch small,#staircase button span,#chartBins small{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#evValue{color:var(--teal);width:68px;font-size:15px;text-align:right}
+#effective{color:var(--muted);font-size:12px;min-width:102px}
+.evRange{flex:1;min-width:145px;font:12px var(--mono);color:var(--muted)}
+#ev,#patchSplit{accent-color:var(--teal);min-width:0;max-width:100%;width:100%;margin:0;cursor:ew-resize}
+#evPresets button{min-width:36px}
+#pairEV[aria-pressed=true]{border-color:#737098;background:#38354f;color:#e2dcff}
+#plots{grid-template-columns:repeat(4,minmax(0,1fr))}
+#simulatedPlot{color:#baabff}
+#numbers tr:last-child{color:#c2b5ff}
+#numbers tr:nth-child(5){color:var(--teal)}
+#numbers td,#numbers th{padding-block:5px}
+#numbers td{font-size:12px}
+#note{overflow-wrap:anywhere}
+body.lab main{max-width:clamp(1080px,146vh,1460px)}
+body.lab .layout,body.lab #analysis,body.lab footer,body.lab .toolbar>.setting,body.lab #motion,body.lab #pairEV{display:none}
+body.lab #info,body.lab #details{display:none}
+#labHint{margin-left:auto;color:var(--muted);font-size:13px}
+#chartScene{display:grid;grid-template-columns:minmax(0,1fr) clamp(315px,28%,390px);gap:14px}
+.chartCard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+#chartScene>.chartCard:first-child{display:flex;flex-direction:column;gap:12px}
+.wipe{justify-content:space-between;gap:18px;white-space:nowrap}
+.wipe strong{font-weight:600;font-size:14px}
+.wipe strong:first-child,#steps thead th:nth-child(2),#staircase button span:first-child,.binRow:first-child b{color:var(--teal)}
+.wipe strong:last-child,#steps thead th:nth-child(3),#staircase button span:last-child,.binRow:last-child b{color:var(--amber)}
+#patchSplit{flex:1}
+#patches{display:grid;flex:1;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,1fr);gap:7px;min-height:clamp(350px,49vh,610px)}
+.patch{position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:7px;overflow:hidden;touch-action:none;user-select:none;border:1px solid #7a899240;background:linear-gradient(90deg,var(--a) var(--split),var(--b) var(--split))}
+.patch:hover:not(:disabled),.patch[aria-pressed=true],.patch[aria-pressed=true]:hover:not(:disabled){background:linear-gradient(90deg,var(--a) var(--split),var(--b) var(--split))}
+.patch::after{content:"";position:absolute;top:0;bottom:0;left:var(--split);width:1px;background:#ffffff90;box-shadow:0 0 2px #111;cursor:ew-resize}
+.patch[aria-pressed=true]{outline:2px solid var(--teal);outline-offset:1px}
+.patch b,.patch small{padding:2px 5px;background:#11171fed;z-index:1;border-radius:4px;font-weight:500;font-size:12px;letter-spacing:-.02em}
+.patch b{color:#f0f5fa}
+.patch small{color:var(--teal);align-self:stretch;display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.patch small span:last-child{color:var(--amber);margin-left:auto}
+.chartCaption{justify-content:space-between;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.chartCaption h2,#original,.chartCaption b{color:var(--text)}
+#chartInfo{display:flex;flex-direction:column;gap:12px}
+#chartInfo .chartCaption:first-child span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--amber)}
+#channel button{flex:auto}
+#steps th:first-child{width:40%}
+#steps tbody tr:last-child{color:var(--text);font-size:16px}
+#steps tbody tr:last-child th{font-size:13px}
+#steps td,#steps th{padding:6px 0}
+#steps td{overflow-wrap:anywhere}
+#stairHeader{font-size:13px;font-weight:600}
+#staircase{display:grid;gap:4px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#staircase button{display:flex;flex-direction:column;gap:5px;font-size:13px;padding:6px 2px}
+#staircase button>div{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;font-size:12px}
+#patchHist{grid-column:1/-1}
+#chartBins{margin-top:10px;gap:24px}
+.binRow{flex:1;min-width:0;font-size:12px}
+.binRow canvas{min-width:0;flex:1;width:100%;height:62px}
+.binRow small{width:68px}
+@media(max-width:1200px){
+ .toolbar{column-gap:10px}#angles button{padding-inline:5px}
+ #plots{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .group button{padding-inline:8px}
+ .plotTop{gap:4px}
+}
+@media(max-width:960px){
+ #chartScene{grid-template-columns:minmax(0,1fr)}#patchHist{grid-column:1}
+ #labHint{margin:0}#chartBins{flex-direction:column;gap:8px}
+ .binRow{width:100%}#effective{min-width:0}
+ #chartInfo{gap:8px}
+ #evBar{gap:8px}
+ #staircase button>div{gap:8px}
+}
+@media(max-width:620px){
+ #plots{grid-template-columns:1fr}
+ #evBar{padding:8px}#evPresets button{min-width:0}
+ .evRange{flex-basis:100%;order:3}.evReadout{flex:1}
+ .toolbar>.group{flex-wrap:wrap}
+ .chartCard{padding:9px}.patch{padding:3px}
+ .patch b,.patch small{font-size:10px;white-space:normal;padding:2px;text-align:left}
+ #patches{gap:5px;min-height:345px}
+ .wipe{gap:6px}.wipe strong{font-size:11px}
+ .patch small{flex-direction:column;gap:0}
+ #chartInfo{padding:12px}
+ .binRow b{width:62px}.binRow small{font-size:11px}
+}
+.binRow small{width:88px;white-space:nowrap}
+#pixelSteps{border-top:1px solid var(--line);padding-top:7px;font-size:12px;margin-top:7px}
+#pixelSteps summary{color:#cfc3ff;cursor:pointer}
+#pixelSteps table{font:12px var(--mono)}
+#pixelSteps th:first-child{width:34%}
+#pixelSteps th,#pixelSteps td{padding:4px 0}
+#pixelSteps small{display:block;font-size:11.5px;color:var(--muted)}
+@media(min-width:1101px) and (max-height:870px){
+ body:not(.analyzing):not(.lab) main{max-width:clamp(1040px,calc(177.78vh - 367px),1530px)}
+ #lens{width:154px}
+}
+@media(max-width:430px){.binRow small{width:69px;white-space:normal}}
