@@ -1,11 +1,13 @@
 #include "Application.hpp"
 #include "MaterialsCaptureReport.hpp"
 #include "CaptureWindow.hpp"
+#include "GpuProfilerProbe.hpp"
 #include "SwapchainFrameTest.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -133,8 +135,7 @@ int run(int argc, char* argv[]) {
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
     if (option("--bloom-image-count")) {
-        // The profiler's per-image query pool still has a fixed size.
-        app.getGraphicsInfo().rendererInitInfo.gpuProfiling = false;
+        app.getGraphicsInfo().rendererInitInfo.gpuProfiling = option("--profile");
     }
     CHECK(app.init(argc, argv));
 
@@ -156,6 +157,15 @@ int run(int argc, char* argv[]) {
     auto* probe = view.getRenderTechnique()->getToneMappingCapture();
     CHECK(probe);
     auto& capture = *probe;
+    std::unique_ptr<GpuProfilerProbe> timings;
+    if (option("--bloom-image-count")) {
+        CHECK(renderer.getInfo().gpuProfiling == option("--profile"));
+        if (option("--profile") && !GpuProfilerProbe::supported(renderer)) {
+            std::cout << "SKIP graphics timestamps unavailable\n";
+            return 77;
+        }
+        timings = std::make_unique<GpuProfilerProbe>(renderer, window);
+    }
     constexpr auto full = Capture::Mode::WithBackground;
     std::cout << "Materials " << (textured ? "textured" : "grid") << " MSAA=" << (msaa ? 4 : 1)
               << " on " << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
@@ -172,7 +182,9 @@ int run(int argc, char* argv[]) {
             app.onFrame(elapsed);
             ImGui::GetForegroundDrawList()->AddRectFilled({0, 0}, {160, 160}, IM_COL32(255, 0, 255, 255));
         }
+        const bool capturing = capture.getState() == State::Requested;
         CHECK(renderer.endFrame() == FrameStatus::Ready);
+        if (timings) timings->presented(capturing);
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == (textured ? 1u : 49u));
         if (overlay) {
@@ -353,6 +365,7 @@ int run(int argc, char* argv[]) {
                 CHECK(capture.getState() == step.pending);
                 const auto last = renderer.getRenderStats().frame.frameNumber;
                 const bool supported = replaceBloomSwapchain(app, step.minimum);
+                if (supported) timings->recreated();
                 if (step.pending != State::Requested) {
                     if (supported) CHECK(capture.getState() == State::Ready);
                     before = take(id, bloom);
@@ -362,11 +375,19 @@ int run(int argc, char* argv[]) {
                 const auto resumed = draw();
                 if (supported) CHECK(resumed == last + 1);
                 const auto& stats = renderer.getRenderStats().frame;
-                CHECK(stats.shadowLayers == 0 && !stats.gpu.frameNumber);
+                CHECK(stats.shadowLayers == 0);
                 CHECK(bloom ? stats.postProcessDrawCalls > 1 : stats.postProcessDrawCalls == 1);
                 const auto after = take(resumed, bloom);
                 checkIdenticalCaptures(before, after);
                 draw(true);
+                if (renderer.getInfo().gpuProfiling) {
+                    // The resumed frame is a capture. Wait for a later ordinary
+                    // frame to come back, without forcing any queue to idle.
+                    for (int i = 0; !renderer.getRenderStats().frame.gpu.frameNumber; ++i) {
+                        CHECK(i < 12);
+                        draw();
+                    }
+                }
                 if (!supported) continue;
                 changes += window.getSwapchain().getImages().size() != count;
                 const char* state = step.pending == State::Submitted ? "submitted" :
@@ -375,6 +396,7 @@ int run(int argc, char* argv[]) {
                           << after.after.width * after.after.height << " planes=3\n";
             }
         }
+        timings->report();
         std::cout << "PASS Bloom count changes=" << changes << " with live Materials and ImGui\n";
         return changes ? 0 : 77;
     }

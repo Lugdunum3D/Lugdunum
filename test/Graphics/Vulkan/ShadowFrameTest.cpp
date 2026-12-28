@@ -1,6 +1,7 @@
 #include "Application.hpp"
 #include "AllocationProbe.hpp"
 #include "CaptureWindow.hpp"
+#include "GpuProfilerProbe.hpp"
 #include "SwapchainFrameTest.hpp"
 
 #include <algorithm>
@@ -184,13 +185,14 @@ struct ShadowFrameTest {
     }
 
     static int run(int argc, char* argv[]) {
-        CHECK(argc == 2);
+        const bool profile = argc == 3 && std::string(argv[2]) == "--profile";
+        CHECK(argc == 2 || profile);
         const auto resolution = static_cast<uint32_t>(std::stoul(argv[1]));
         Application app;
         constexpr char title[] = "Sponza shadow targets";
         app.getRenderWindowInfo().windowInitInfo.title = title;
         app.getRenderWindowInfo().allowReadback = true;
-        app.getGraphicsInfo().rendererInitInfo.gpuProfiling = false;
+        app.getGraphicsInfo().rendererInitInfo.gpuProfiling = profile;
         CHECK(app.init(1, argv));
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
@@ -198,7 +200,12 @@ struct ShadowFrameTest {
         auto& window = static_cast<Window&>(*app.getWindow());
         auto& view = static_cast<View&>(*window.getRenderViews().front());
         auto& forward = static_cast<Forward&>(*view.getRenderTechnique());
-        CHECK(!renderer.getInfo().gpuProfiling && window.getRenderViews().size() == 1);
+        CHECK(renderer.getInfo().gpuProfiling == profile && window.getRenderViews().size() == 1);
+        if (profile && !GpuProfilerProbe::supported(renderer)) {
+            std::cout << "SKIP graphics timestamps unavailable\n";
+            return 77;
+        }
+        GpuProfilerProbe timings(renderer, window);
         if (!ImageReadback::supports(window.getSwapchain().getImages().front())) {
             std::cout << "SKIP presentation images cannot be copied\n";
             return 77;
@@ -219,7 +226,9 @@ struct ShadowFrameTest {
             app.getInput().beginFrame();
             ::lug::Window::Event event;
             while (window.pollEvent(event)) CHECK(event.type != ::lug::Window::Event::Type::Close);
+            const bool recreating = window._swapchainStatus.needsRecreation();
             CHECK(renderer.beginFrame(::lug::System::Time{16667}) == FrameStatus::Ready);
+            if (recreating) timings.recreated();
             const auto layers = settings.enabled ? settings.cascadeCount : 0u;
             if (show) {
                 // Use the real inspector before retirement. For byte comparisons
@@ -247,7 +256,10 @@ struct ShadowFrameTest {
                 CHECK(renderer.endFrame() == FrameStatus::Ready);
             }
             const auto& stats = renderer.getRenderStats().frame;
-            CHECK(stats.sceneDrawCalls && !stats.gpu.frameNumber && stats.shadowLayers == layers);
+            // Inspector readback follows the last timestamp. Unlike a tone
+            // mapping capture it does not invalidate this submission.
+            timings.presented();
+            CHECK(stats.sceneDrawCalls && stats.shadowLayers == layers);
             CHECK((stats.shadowDrawCalls > 0) == settings.enabled);
             CHECK(frame.sampledDepth == (show && layers != 0));
             const auto* pass = forward._shadowMapPass.get();
@@ -272,17 +284,29 @@ struct ShadowFrameTest {
             draw(show, false); // Leave a normal frame in flight, including any inspector reads.
             const auto last = renderer.getRenderStats().frame.frameNumber;
             if (!replace(window, view, forward, settings, minimum)) return;
+            timings.recreated();
             const auto after = draw(show, true);
             CHECK(renderer.getRenderStats().frame.frameNumber == last + 1);
             CHECK(before.width == after.width && before.height == after.height && before.format == after.format);
             CHECK(!before.bytes.empty() && before.bytes == after.bytes);
+            if (profile) {
+                for (int i = 0; !renderer.getRenderStats().frame.gpu.frameNumber; ++i) {
+                    CHECK(i < 12);
+                    draw(show, false);
+                }
+            }
             changes += count != window.getSwapchain().getImages().size();
             std::cout << "Exact filter=" << static_cast<int>(settings.filter) << " inspector=" << show
                       << " pixels=" << after.width * after.height << '\n';
         };
 
         constexpr Filter filters[]{Filter::Hard, Filter::PCF2x2, Filter::PCF3x3};
+        using AA = ::lug::Graphics::Renderer::Antialiasing;
         for (uint8_t layers = 1; layers <= 4; ++layers) {
+            if (profile && (layers == 2 || layers == 3)) {
+                renderer.setAntialiasing(layers == 2 ? AA::MSAA4X : AA::NoAA);
+                window._swapchainStatus.requestRecreation();
+            }
             settings.cascadeCount = layers;
             sun->setDirectionalShadowSettings(settings);
             draw(false, false);
@@ -291,6 +315,7 @@ struct ShadowFrameTest {
             for (bool show : {false, true}) {
                 unsigned step = 0;
                 for (uint32_t minimum : {3u, 2u, 3u, 4u, 2u, 4u, 3u}) {
+                    if (profile) renderer.isBloomEnabled(step % 2 != 0);
                     settings.filter = renderer.usesShadowComparison() ? filters[step % 3] : Filter::Hard;
                     sun->setDirectionalShadowSettings(settings);
                     transition(minimum, show);
@@ -314,7 +339,6 @@ struct ShadowFrameTest {
         };
         captureTest::resizeWindow(title, 960, 540);
         checkTargets(960);
-        using AA = ::lug::Graphics::Renderer::Antialiasing;
         for (const auto aa : {AA::MSAA4X, AA::NoAA}) {
             renderer.setAntialiasing(aa);
             window._swapchainStatus.requestRecreation();
@@ -336,6 +360,7 @@ struct ShadowFrameTest {
         sun->setDirectionalShadowSettings(settings);
         draw(true, true);
         inspect(*forward._shadowMapPass, window.getSwapchain().getImages().size(), settings);
+        timings.report();
         std::cout << "PASS Sponza changes=" << changes << " inspectorFrames=" << inspectorFrames
                   << " resize, MSAA, disable, re-enable and change resolution\n";
         return changes ? 0 : 77;

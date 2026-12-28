@@ -11,6 +11,8 @@ namespace Render {
 
 /// One graphics queue and one query range per swapchain image, owned by a Forward view.
 class LUG_GRAPHICS_API GpuProfiler {
+    friend struct GpuProfilerTest;
+
 public:
     struct LUG_GRAPHICS_API Clock {
         uint32_t validBits{0};
@@ -36,6 +38,7 @@ public:
         void accumulate(const Clock& clock, const uint64_t* ticks, RenderStats::Gpu& sample) const;
     };
 
+    // Replaces the pool. Previous submissions must have retired.
     void init(const API::Device& device, uint32_t queueFamily, uint32_t imageCount);
     void destroy();
     // Keep the query pool when replacing an equal number of images.

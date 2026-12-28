@@ -64,7 +64,7 @@ struct BloomFrameTest {
     }
 
     static bool replace(Renderer& renderer, Window& window, uint32_t minimum) {
-        CHECK(!renderer.getInfo().gpuProfiling && window.getRenderViews().size() == 1);
+        CHECK(window.getRenderViews().size() == 1);
         auto& view = static_cast<View&>(*window.getRenderViews().front());
         auto& forward = static_cast<Technique::Forward&>(*view.getRenderTechnique());
         CHECK(!forward._shadowMapPass && !view.getShadowCascades().layout.count);

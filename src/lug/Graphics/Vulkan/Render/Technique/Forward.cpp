@@ -845,9 +845,6 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
         }
     }
 
-    if (_renderer.getInfo().gpuProfiling) {
-        _gpuProfiler.init(_renderer.getDevice(), _graphicsQueue->getQueueFamily()->getIdx(), static_cast<uint32_t>(imageViews.size()));
-    }
     _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
     return _bloomPass->init() && rebuildFrameResources(imageViews, true) && _bloomPass->onSwapchainRecreated(true);
 }
@@ -956,7 +953,7 @@ void Forward::destroyFrameData() {
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
-    // Profiling still assumes its original image count.
+    // Keep the public guard until the window can coordinate a change across all views.
     if (imageViews.empty() || imageViews.size() != _framesData.size()) {
         return false;
     }
@@ -969,7 +966,6 @@ bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews
         first.depthBuffer.image.getExtent().width != static_cast<uint32_t>(extent.width) ||
         first.depthBuffer.image.getExtent().height != static_cast<uint32_t>(extent.height);
 
-    _gpuProfiler.discardPendingSamples();
     return _bloomPass->releaseSwapchainResources(rebuildOffscreen) &&
            rebuildFrameResources(imageViews, rebuildOffscreen) &&
            _bloomPass->onSwapchainRecreated(rebuildOffscreen);
@@ -984,7 +980,16 @@ bool Forward::rebuildFrameResources(const std::vector<API::ImageView>& imageView
         if (!initFrameData(imageViews.size())) {
             return false;
         }
+        // Initial setup and count changes both retire the old command buffers
+        // before replacing their timestamp storage. Bloom keeps the same profiler.
+        if (_renderer.getInfo().gpuProfiling) {
+            _gpuProfiler.init(_renderer.getDevice(), _graphicsQueue->getQueueFamily()->getIdx(),
+                              static_cast<uint32_t>(imageViews.size()));
+        }
         rebuildOffscreen = true;
+    } else {
+        // Indices now refer to new images, even when the pool still fits.
+        _gpuProfiler.discardPendingSamples();
     }
     for (size_t i = 0; i < imageViews.size(); ++i) {
         auto& frame = _framesData[i];

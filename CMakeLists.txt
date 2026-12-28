@@ -176,6 +176,10 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(bloom-image-count-msaa lug-materials-capture-tests --bloom-image-count --msaa)
             lug_test_capture(bloom-image-count-textured lug-materials-capture-tests --bloom-image-count --textured)
             lug_test_capture(bloom-image-count-textured-msaa lug-materials-capture-tests --bloom-image-count --textured --msaa)
+            lug_test_capture(profiler-image-count lug-materials-capture-tests --bloom-image-count --profile)
+            lug_test_capture(profiler-image-count-msaa lug-materials-capture-tests --bloom-image-count --profile --msaa)
+            lug_test_capture(profiler-image-count-textured lug-materials-capture-tests --bloom-image-count --profile --textured)
+            lug_test_capture(profiler-image-count-textured-msaa lug-materials-capture-tests --bloom-image-count --profile --textured --msaa)
             lug_test_capture(swapchain-resources lug-materials-capture-tests --swapchain-resources)
             lug_test_capture(swapchain-resources-msaa lug-materials-capture-tests --swapchain-resources --msaa)
             lug_test_capture(minimize lug-materials-capture-tests --minimize)
@@ -194,7 +198,9 @@ if(BUILD_GPU_TESTS)
                 foreach(resolution IN ITEMS 1024 2048)
                     add_test(NAME graphics.shadow.image-count-${resolution} COMMAND lug-shadow-frame-tests ${resolution}
                         WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
-                    set_tests_properties(graphics.shadow.image-count-${resolution} PROPERTIES
+                    add_test(NAME graphics.shadow.profiler-image-count-${resolution}
+                        COMMAND lug-shadow-frame-tests ${resolution} --profile WORKING_DIRECTORY "$<TARGET_FILE_DIR:sponza>")
+                    set_tests_properties(graphics.shadow.image-count-${resolution} graphics.shadow.profiler-image-count-${resolution} PROPERTIES
                         LABELS "gpu;vulkan;window" TIMEOUT 150 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                         FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
                 endforeach()
@@ -205,6 +211,8 @@ if(BUILD_GPU_TESTS)
                 graphics.capture.forward-image-count-textured graphics.capture.forward-image-count-textured-msaa
                 graphics.capture.bloom-image-count graphics.capture.bloom-image-count-msaa
                 graphics.capture.bloom-image-count-textured graphics.capture.bloom-image-count-textured-msaa
+                graphics.capture.profiler-image-count graphics.capture.profiler-image-count-msaa
+                graphics.capture.profiler-image-count-textured graphics.capture.profiler-image-count-textured-msaa
                 graphics.capture.swapchain-resources graphics.capture.swapchain-resources-msaa PROPERTIES
                 TIMEOUT 90 FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
         endif()

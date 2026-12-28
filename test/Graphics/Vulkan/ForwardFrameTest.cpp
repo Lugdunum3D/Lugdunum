@@ -93,7 +93,6 @@ struct ForwardFrameTest {
 
         // Suspend the unchanged dependent passes. No scene submission can use an
         // intermediate image index until all of these passes support variable counts.
-        forward._gpuProfiler.discardPendingSamples();
         CHECK(forward._bloomPass->releaseSwapchainResources(true));
         const auto& allocator = renderer.getDescriptorSetAllocator();
         const bool changed = testSwapchainFrameCount(app, [&](const API::Swapchain& chain) {
