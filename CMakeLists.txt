@@ -149,6 +149,7 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(textured lug-materials-capture-tests --textured)
         lug_test_capture(textured-msaa lug-materials-capture-tests --textured --msaa)
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
+        lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
     endif()
 endif()
 

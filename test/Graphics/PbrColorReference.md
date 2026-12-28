@@ -35,9 +35,15 @@ cmake --build build --target lug-emissive-chart-tests
 ctest --test-dir build -V -R graphics.capture.emissive-chart
 ```
 
-The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. A black ambient light activates one Forward light batch. The scene uses no textures, environment, shadows, MSAA, bloom or UI.
+The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. A black ambient light activates one Forward light batch. The scene uses no textures, environment, shadows, bloom or UI. CTest runs `graphics.capture.emissive-chart` with single sampling and `graphics.capture.emissive-chart-msaa` with `--msaa` for MSAA 4×.
 
-For each 16 × 16 center region, the test reads three planes of the same frame at 0 EV. The destination must be black with zero alpha under the geometry. Its clear alpha of one would reveal a missing patch even for black emission. Scene RGB must match the nearest UNORM8 codes of the clamped emission, allowing either code at a half step. The final output must be within one code per channel of both the curve applied to the measured scene and the complete legacy prediction from the source. The log lists one center pixel per patch and maximum errors over all 4,096 pixels.
+For each 16 × 16 center region, the test reads three planes of the same frame at 0 EV. The destination must be black with zero alpha under the geometry. Its clear alpha of one would reveal a missing patch even for black emission. Scene RGB must match the nearest UNORM8 codes of the clamped emission, allowing either code at a half step. The final output must be within one code per channel of both the curve applied to the measured scene and the complete legacy prediction from the source. The log lists the first frame's center values and the maximum errors over 4,096 pixels per capture.
+
+Each mode checks ten successive capture requests at 1280 × 720. Frame numbers must advance and match their requests. The three full images (scene, background and output) must match the first capture byte for byte, including alpha. Additional frames may be drawn while waiting for a readback fence.
+
+On Windows the test also keeps a 1280 × 720 result unread across a resize to 960 × 540, verifies its original dimensions and data, then checks fresh captures at 960 × 540, 800 × 600, 962 × 540 and 1280 × 720. The last capture must match the first one exactly.
+
+At 962 × 540 the green and blue patches meet halfway through pixel column 240. The test probes 16 rows there and in both neighboring columns. With single sampling the center pixel must be pure green or pure blue. With [standard 4× sample positions](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-multisampling), two samples lie on each side. The test expects an equal-weight resolve into UNORM8 before tone mapping, allowing either nearest code at half steps. This is an engine regression check. Vulkan leaves the [normalized resolve mode](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdResolveImage.html) up to the implementation. For nonstandard sample positions the test checks color conservation and the tone curve without assuming a 50/50 mix.
 
 These checks describe the current UNORM8 scene attachment. The HDR column [below](#reading-the-chart) remains a CPU prediction. A surface without transfer-source support skips this test.
 

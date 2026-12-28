@@ -1,5 +1,6 @@
 #include "Application.hpp"
 #include "MaterialsCaptureReport.hpp"
+#include "CaptureWindow.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -96,27 +97,6 @@ void checkCenters(const Capture::Frame& frame, vk::Render::View& view, bool text
     CHECK(maxError <= 1);
 }
 
-#if defined(LUG_SYSTEM_WINDOWS)
-BOOL CALLBACK findTestWindow(HWND handle, LPARAM user) {
-    wchar_t title[64]{};
-    GetWindowTextW(handle, title, 64);
-    if (std::wstring{title} == L"Lugdunum Materials capture test") {
-        *reinterpret_cast<HWND*>(user) = handle;
-        return FALSE;
-    }
-    return TRUE;
-}
-
-void resizeWindow(int width, int height) {
-    HWND handle = nullptr;
-    EnumThreadWindows(GetCurrentThreadId(), findTestWindow, reinterpret_cast<LPARAM>(&handle));
-    RECT client{}, outer{};
-    CHECK(handle && GetClientRect(handle, &client) && GetWindowRect(handle, &outer));
-    CHECK(SetWindowPos(handle, nullptr, 0, 0, width + outer.right - outer.left - client.right,
-                       height + outer.bottom - outer.top - client.bottom, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
-}
-#endif
-
 int run(int argc, char* argv[]) {
     const auto option = [&](const std::string& name) {
         return std::find(argv + 1, argv + argc, name) != argv + argc;
@@ -134,7 +114,8 @@ int run(int argc, char* argv[]) {
     }
     Application app;
     app.getRenderWindowInfo().allowReadback = enabled;
-    app.getRenderWindowInfo().windowInitInfo.title = "Lugdunum Materials capture test";
+    constexpr char title[] = "Lugdunum Materials capture test";
+    app.getRenderWindowInfo().windowInitInfo.title = title;
     using AA = lug::Graphics::Renderer::Antialiasing;
     app.getGraphicsInfo().rendererInitInfo.antialiasing = msaa ? AA::MSAA4X : AA::NoAA;
     CHECK(app.init(argc, argv));
@@ -299,13 +280,13 @@ int run(int argc, char* argv[]) {
 #if defined(LUG_SYSTEM_WINDOWS)
     CHECK(capture.request(full));
     const auto old = draw();
-    resizeWindow(960, 540);
+    captureTest::resizeWindow(title, 960, 540);
     draw();
     CHECK(capture.getState() == State::Ready);
     checkFull(take(old, false));
     CHECK(capture.request(full));
     checkFull(take(draw(), false, 960, 540));
-    resizeWindow(1280, 720);
+    captureTest::resizeWindow(title, 1280, 720);
     CHECK(capture.request(full));
     checkFull(take(draw(), false));
     std::cout << "PASS unread result across resize and return to 1280x720\n";
