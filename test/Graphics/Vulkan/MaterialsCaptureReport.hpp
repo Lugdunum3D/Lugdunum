@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../PbrColorReference.hpp"
+#include "CaptureExport.hpp"
 #include "SceneSettings.hpp"
 
 #include <algorithm>
@@ -110,15 +111,6 @@ inline Report analyze(const Frame& frame) {
     return result;
 }
 
-inline void writeBytes(const std::string& path, const std::vector<uint8_t>& bytes) {
-    std::ofstream stream(path, std::ios::binary);
-    stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    stream.close();
-    if (!stream) {
-        throw std::runtime_error("Cannot export " + path);
-    }
-}
-
 // The directory is supplied explicitly by the test runner. Only fixed labels
 // and numbers enter JSON. A manifest is written after its five planes.
 inline void exportFrame(const std::string& directory, const Frame& frame, const Report& result,
@@ -127,11 +119,11 @@ inline void exportFrame(const std::string& directory, const Frame& frame, const 
     const std::string pose = azimuth < 0 ? "home" : "orbit-" + std::to_string(azimuth);
     const auto name = subject + (msaa ? "-4x-" : "-1x-") + (frame.bloomEnabled ? "bloom-" : "plain-") + pose;
     const auto prefix = directory + "/" + name;
-    writeBytes(prefix + ".before.raw", frame.before.bytes);
-    writeBytes(prefix + ".background.raw", frame.background.bytes);
-    writeBytes(prefix + ".after.raw", frame.after.bytes);
-    writeBytes(prefix + ".reference.rgb8", result.reference);
-    writeBytes(prefix + ".error.r8", result.difference);
+    captureTest::writeBytes(prefix + ".before.raw", frame.before.bytes);
+    captureTest::writeBytes(prefix + ".background.raw", frame.background.bytes);
+    captureTest::writeBytes(prefix + ".after.raw", frame.after.bytes);
+    captureTest::writeBytes(prefix + ".reference.rgb8", result.reference);
+    captureTest::writeBytes(prefix + ".error.r8", result.difference);
 
     std::ofstream json(prefix + ".json");
     json.imbue(std::locale::classic());
@@ -146,12 +138,9 @@ inline void exportFrame(const std::string& directory, const Frame& frame, const 
          << "  \"width\": " << frame.after.width << ", \"height\": " << frame.after.height
          << ", \"origin\": \"top-left\", \"packed\": true,\n"
          << "  \"azimuthDegrees\": " << std::max(azimuth, 0) << ", \"fovYDegrees\": " << scene::fovY
-         << ", \"samples\": " << (msaa ? 4 : 1) << ", \"bloom\": " << frame.bloomEnabled << ",\n"
-         << "  \"gpu\": {\"vendorId\": " << gpu.vendorID << ", \"deviceId\": " << gpu.deviceID
-         << ", \"driverVersion\": " << gpu.driverVersion << "},\n"
-         << "  \"toneMapping\": {\"curve\": \"Uncharted2\", \"gain\": " << pbr::toneMappingGain
-         << ", \"white\": " << pbr::whitePoint << ", \"gamma\": " << pbr::outputGamma << ", \"ev\": 0},\n"
-         << "  \"planes\": {\n";
+         << ", \"samples\": " << (msaa ? 4 : 1) << ", \"bloom\": " << frame.bloomEnabled << ",\n";
+    captureTest::writeDeviceAndCurve(json, gpu);
+    json << "  \"planes\": {\n";
     native("before", frame.before);
     native("background", frame.background);
     native("after", frame.after);

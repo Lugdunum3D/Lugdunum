@@ -1,10 +1,12 @@
 // Shared by the offline page and the generator. RGB is always top-left, tightly
 // packed and in logical channel order. Native alpha is never applied to a preview.
-export const planeNames = ['before', 'background', 'after', 'reference', 'error'];
+export const nativePlaneNames = ['before', 'background', 'after'];
+export const planeNames = [...nativePlaneNames, 'reference', 'error'];
+const namesFor = m => m.scene === 'emissive-chart' ? nativePlaneNames : planeNames;
 
 export function planeSizes(m) {
     const n = m.width * m.height;
-    return planeNames.map(name => {
+    return namesFor(m).map(name => {
         const p = m.planes[name];
         if (name === 'reference' && p.channels === 'RGB') return 3 * n;
         if (name === 'error' && p.channels === 'maxAbsRGB') return n;
@@ -27,7 +29,7 @@ export function unpack(m, bytes) {
     if (sizes.reduce((a,b) => a + b) !== bytes.length) throw Error('Invalid capture length');
     const planes = {};
     let offset = 0;
-    planeNames.forEach((name, index) => {
+    namesFor(m).forEach((name, index) => {
         const src = bytes.subarray(offset, offset + sizes[index]);
         offset += sizes[index];
         if (name === 'reference' || name === 'error') {
@@ -52,6 +54,14 @@ export function unpack(m, bytes) {
         }
     });
     return planes;
+}
+
+// Shared by the offline reader and the export verification tests.
+export async function decodePayload(m, compressed) {
+    const packed = Uint8Array.fromBase64 ? Uint8Array.fromBase64(compressed) :
+        Uint8Array.from(atob(compressed), c => c.charCodeAt(0));
+    const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return unpack(m, new Uint8Array(await new Response(stream).arrayBuffer()));
 }
 
 export function inspect({before, background, after, reference, error}) {

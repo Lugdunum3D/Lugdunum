@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const manifest = JSON.parse($('manifest').textContent);
+const chartManifest = JSON.parse($('chart-manifest')?.textContent ?? '[]');
 const fmt = (v, digits = 0) => v.toLocaleString('fr-FR', {maximumFractionDigits: digits, minimumFractionDigits: digits});
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const press = (id, value) => $(id).setAttribute('aria-pressed', String(value));
@@ -210,13 +211,15 @@ function controls() {
 }
 
 async function decode(index) {
-    const compressed = $('data-'+index).textContent;
-    const packed = Uint8Array.fromBase64 ? Uint8Array.fromBase64(compressed) :
-        Uint8Array.from(atob(compressed), c => c.charCodeAt(0));
-    const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
     const m = manifest[index];
-    const planes = unpack(m, new Uint8Array(await new Response(stream).arrayBuffer()));
+    const planes = await decodePayload(m, $('data-'+index).textContent);
     return {m, planes, ...inspect(planes)};
+}
+
+async function decodeChart(index) {
+    const m = chartManifest[index];
+    if (!m) throw Error('Missing Vulkan chart ' + index);
+    return {m, planes:await decodePayload(m, $('chart-data-'+index).textContent)};
 }
 
 // Serialize decompression and discard stale results on rapid input. Keep only

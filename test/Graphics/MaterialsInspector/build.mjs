@@ -1,17 +1,41 @@
-// node build.mjs <directory containing all Materials exports> <report.html>
+// node build.mjs <Materials exports> <report.html> [--charts <emissive exports>]
 import {readFileSync, writeFileSync, realpathSync} from 'node:fs';
 import {join, resolve, extname} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {inspect, planeNames, planeSizes, unpack} from './pixels.mjs';
 
-const [, , source, output] = process.argv;
-if (!source || !output || extname(output).toLowerCase() !== '.html') {
-    throw Error('Usage: node build.mjs <captures> <report.html>');
+const [, , source, output, option, charts] = process.argv;
+if (!source || !output || extname(output).toLowerCase() !== '.html' ||
+    !(process.argv.length === 4 || (process.argv.length === 6 && option === '--charts' && charts))) {
+    throw Error('Usage: node build.mjs <captures> <report.html> [--charts <directory>]');
 }
 const directory = realpathSync(source);
 const template = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const manifest = [], payloads = [];
 const suffixes = ['before.raw', 'background.raw', 'after.raw', 'reference.rgb8', 'error.r8'];
+
+function embed(id, bytes) {
+    const compressed = gzipSync(bytes, {level: 6});
+    payloads.push('<script type="application/octet-stream" id="' + id + '">' +
+        compressed.toString('base64') + '</script>');
+}
+
+function jsonBlock(id, data) {
+    return '<script type="application/json" id="' + id + '">' +
+        JSON.stringify(data).replaceAll('<', '\\u003c') + '</script>\n';
+}
+
+// The chart has three native planes and its own manifest. Materials keeps its 18 indices.
+const chartManifest = [];
+if (charts) {
+    const {loadCharts} = await import('./chart-import.mjs');
+    const root = realpathSync(charts);
+    for (const {entry, bytes, stats} of loadCharts(file => readFileSync(join(root, file)))) {
+        embed('chart-data-' + chartManifest.length, bytes);
+        chartManifest.push(entry);
+        console.log(entry.key, stats.exact, 'exact RGB, maximum error', stats.maxError);
+    }
+}
 
 function add(scene, samples, bloom, pose, angle) {
     const key = [scene, samples + 'x', bloom ? 'bloom' : 'plain', pose].join('-');
@@ -34,9 +58,7 @@ function add(scene, samples, bloom, pose, angle) {
     for (const [field, value] of Object.entries(stats)) {
         if (m.stats[field] !== value) throw Error(key + ' statistics mismatch for ' + field);
     }
-    const compressed = gzipSync(bytes, {level: 6});
-    payloads.push('<script type="application/octet-stream" id="data-' + manifest.length + '">' +
-        compressed.toString('base64') + '</script>');
+    embed('data-' + manifest.length, bytes);
     manifest.push({...m, key, clipped});
     console.log(key, stats.exact, 'exact RGB,', stats.overOne, 'over one,', clipped, 'at 255');
 }
@@ -60,8 +82,7 @@ const html = template('inspector.html')
     .replace('/* UI */', () => template('inspector.js'))
     .replace('/* PLOTS */', () => template('plots.js'))
     .replace('/* EXPOSURE UI */', () => template('lab.js') + '\nstartInspector();')
-    .replace('<!-- CAPTURES -->', () =>
-        '<script type="application/json" id="manifest">' + JSON.stringify(manifest).replaceAll('<', '\\u003c') +
-        '</script>\n' + payloads.join('\n'));
+    .replace('<!-- CAPTURES -->', () => jsonBlock('manifest', manifest) +
+        (charts ? jsonBlock('chart-manifest', chartManifest) : '') + payloads.join('\n'));
 writeFileSync(resolve(output), html);
-console.log(manifest.length, 'captures written to', resolve(output));
+console.log(manifest.length, 'Materials captures and', chartManifest.length, 'Vulkan charts written to', resolve(output));

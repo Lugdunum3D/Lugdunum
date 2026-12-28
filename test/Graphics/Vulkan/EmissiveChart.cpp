@@ -1,13 +1,18 @@
 #include "../PbrColorReference.hpp"
 #include "CaptureWindow.hpp"
+#include "CaptureExport.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <iostream>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <lug/Core/Application.hpp>
 #include <lug/Graphics/Builder/Camera.hpp>
@@ -268,11 +273,82 @@ void checkEdge(const Capture::Frame& frame, bool msaa, bool standardLocations) {
               << " end-to-end=" << errors.pipeline;
     printSample(frame, x, cy);
 }
+
+// Detect damaged or stale raw planes, including changes outside the probes.
+uint32_t crc32(const std::vector<uint8_t>& bytes) {
+    uint32_t crc = 0xffffffffu;
+    for (uint8_t byte : bytes) {
+        crc ^= byte;
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0u);
+        }
+    }
+    return ~crc;
+}
+
+void exportChart(const std::string& directory, const Capture::Frame& frame, bool msaa,
+                 const VkPhysicalDeviceProperties& gpu) {
+    const auto name = std::string{msaa ? "chart-4x-" : "chart-1x-"} + std::to_string(frame.before.width)
+                    + "x" + std::to_string(frame.before.height);
+    std::ostringstream json;
+    json.imbue(std::locale::classic());
+    json << std::boolalpha << std::setprecision(10)
+         << "{\n  \"version\": 1, \"scene\": \"emissive-chart\", \"frame\": " << frame.frameNumber
+         << ",\n  \"width\": " << frame.before.width << ", \"height\": " << frame.before.height
+         << ", \"origin\": \"top-left\", \"packed\": true,\n"
+         << "  \"samples\": " << (msaa ? 4 : 1) << ", \"bloom\": " << frame.bloomEnabled
+         << ", \"standardSampleLocations\": " << (gpu.limits.standardSampleLocations == VK_TRUE) << ",\n";
+    captureTest::writeDeviceAndCurve(json, gpu);
+    json << "  \"inputs\": [";
+    for (size_t i = 0; i < pbr::chart.size(); ++i) {
+        const auto& rgb = pbr::chart[i];
+        json << (i ? ", " : "") << "[" << rgb[0] << ", " << rgb[1] << ", " << rgb[2] << "]";
+    }
+    json << "],\n  \"planes\": {";
+    const auto write = [&](const char* label, const vk::Render::ImageReadback::Pixels& plane) {
+        const auto file = name + "." + label + ".raw";
+        captureTest::writeBytes(directory + "/" + file, plane.bytes);
+        json << "\n    \"" << label << "\": {\"file\": \"" << file << "\", \"vkFormat\": "
+             << static_cast<int>(plane.format) << ", \"bytes\": " << plane.bytes.size()
+             << ", \"crc32\": " << crc32(plane.bytes) << "}";
+    };
+    write("before", frame.before);
+    json << ",";
+    write("background", frame.background);
+    json << ",";
+    write("after", frame.after);
+    json << "\n  }\n}\n";
+
+    const auto path = directory + "/" + name + ".json";
+    std::ofstream manifest(path);
+    manifest << json.str();
+    manifest.close();
+    if (!manifest) {
+        throw std::runtime_error("Cannot export " + path);
+    }
+    std::cout << "Exported " << path << " from frame " << frame.frameNumber << '\n';
+}
 #endif
 
 int run(int argc, char* argv[]) {
-    const bool msaa = argc == 2 && std::string{argv[1]} == "--msaa";
-    CHECK(argc == 1 || msaa);
+    bool msaa = false;
+    std::string directory;
+    for (int i = 1; i < argc; ++i) {
+        const std::string option{argv[i]};
+        if (option == "--msaa" && !msaa) {
+            msaa = true;
+        } else if (option == "--export" && directory.empty() && i + 1 < argc) {
+            directory = argv[++i];
+            CHECK(!directory.empty() && directory.find("--") != 0);
+        } else {
+            throw std::runtime_error("Usage: lug-emissive-chart-tests [--msaa] [--export directory]");
+        }
+    }
+#if !defined(LUG_SYSTEM_WINDOWS)
+    if (!directory.empty()) {
+        throw std::runtime_error("Chart export requires the Windows resize test");
+    }
+#endif
     ChartApp app{msaa};
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
@@ -352,11 +428,16 @@ int run(int argc, char* argv[]) {
     take(request(), fourThirds);
     constexpr VkExtent2D fractional{962, 540};
     resize(fractional);
-    checkEdge(take(request(), fractional), msaa, device.properties.limits.standardSampleLocations == VK_TRUE);
+    const auto edge = take(request(), fractional);
+    checkEdge(edge, msaa, device.properties.limits.standardSampleLocations == VK_TRUE);
 
     resize(initialSize);
     checkIdentical(reference, take(request(), initialSize));
     std::cout << "PASS identical capture after four swapchain recreations\n";
+    if (!directory.empty()) {
+        exportChart(directory, reference, msaa, device.properties);
+        exportChart(directory, edge, msaa, device.properties);
+    }
 #endif
     return 0;
 }

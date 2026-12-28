@@ -5,7 +5,7 @@ import {exposureModel, simulate} from './exposure.mjs';
 import {distribution, simulationStats, measure, region, inputBin, OBJECT, EDGE, BACKGROUND} from './histograms.mjs';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
-import {inspect, unpack, preview, planeNames} from './pixels.mjs';
+import {decodePayload, inspect, unpack, preview, planeNames} from './pixels.mjs';
 
 const [, , directory, report] = process.argv;
 if (!directory || !report) throw Error('Usage: node verify.mjs <captures> <report.html>');
@@ -75,7 +75,7 @@ for (const [index,m] of list.entries()) {
         return readFileSync(join(directory,file));
     });
     assert.ok(packed.equals(Buffer.concat(files)), key + ' native bytes differ');
-    const planes = unpack(m, new Uint8Array(packed.buffer,packed.byteOffset,packed.byteLength));
+    const planes = await decodePayload(m, text);
     const data = {planes, ...inspect(planes)};
     const n = m.width*m.height;
     assert.equal(clipped,data.clipped);

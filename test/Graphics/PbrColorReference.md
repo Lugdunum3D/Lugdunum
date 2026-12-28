@@ -108,6 +108,25 @@ Open `build/Materials.html` in a browser supporting gzip decompression through `
 - Click to pin a pixel, use the arrow keys to step and press Escape to resume tracking. The 11 × 11 loupe always samples the stored GPU result. The three jump buttons target a partial MSAA pixel, a maximum error and an input at code 255 when available.
 - Error views always compare the final GPU result to the CPU reference. Gain only affects the absolute error preview. The mean absolute error uses all three channels in UNORM8 units. The saturation overlay marks any input RGB channel at code 255. It cannot measure intensity above that limit.
 
+### Optional Vulkan chart exports
+
+On Windows, the resize test can export two verified frames per mode. From the repository root use the same validation environment and library paths as above. Use a fresh directory for the chart files. Normal CTest runs do not write any captures.
+
+```bat
+cd build\samples\materials
+mkdir charts
+lug-emissive-chart-tests.exe --export charts
+lug-emissive-chart-tests.exe --msaa --export charts
+cd ..\..\..
+node test\Graphics\MaterialsInspector\build.mjs build\samples\materials\captures build\Materials.html --charts build\samples\materials\charts
+node test\Graphics\MaterialsInspector\verify-charts.mjs build\samples\materials\charts build\Materials.html
+node test\Graphics\MaterialsInspector\verify.mjs build\samples\materials\captures build\Materials.html
+```
+
+Each `chart-{1x,4x}-{1280x720,962x540}.json` records the frame number, source RGB values in row-major order, sample count, standard sample location flag, GPU and driver IDs, fixed 0 EV curve, extent and native plane descriptions. The three tightly packed files contain the scene, background and final color in that order. All retain alpha and start at the top left. Version 1 accepts UNORM8 RGBA or BGRA (Vulkan formats 37 and 44).
+
+The optional `--charts` argument requires all four captures from one device and driver. The importer checks lengths and CRC32, verifies the scene colors against the chart including fractional boundaries, checks coverage and recomputes the tone curve at every pixel with a one-code tolerance. The HTML embeds a separate `chart-manifest` and four gzip streams for lazy decoding. The original 18 Materials entries retain their indices. The visible HDR chart still shows the two CPU simulations. Run both verifiers to check all 102 planes.
+
 ## Histograms, regions and bloom analysis
 
 Open **Histogrammes** in the offline inspector. The input histogram uses the stored scene without bloom or the composite with bloom. The output samples the final GPU image before ImGui. Error is the largest absolute RGB difference against the CPU result at each pixel. Pick a channel or max RGB, drag over a graph or enter inclusive bounds. Yellow marks matching pixels on both views. The probe and loupe always show the original values. Heights use the selected pixel count as the upper bound with linear or log(1 + count) scaling.
