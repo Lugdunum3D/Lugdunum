@@ -569,7 +569,7 @@ bool Forward::render(
 
             {
                 Pipeline::Id::Skybox::ExtraPart extraPart;
-                extraPart.antialiasing = static_cast<uint32_t>(_renderer.getAntialiasing());
+                extraPart.antialiasing = static_cast<uint32_t>(frameData.framebuffer.antialiasing);
 
                 pipelineId = Pipeline::Id::createSkybox(extraPart);
             }
@@ -1010,7 +1010,17 @@ bool Forward::rebuildFrameResources(const std::vector<API::ImageView>& imageView
 }
 
 bool Forward::initAttachments(FrameData& frameData) {
+    const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
     const auto& viewport = _renderView.getViewport();
+    const VkExtent3D extent{static_cast<uint32_t>(viewport.extent.width), static_cast<uint32_t>(viewport.extent.height), 1};
+    const auto aa = _renderer.getAntialiasing();
+    const auto samples = ForwardTargets::sampleCount(aa);
+    if (!targets.supports(extent, samples)) {
+        LUG_LOG.error("Forward::initAttachments: unsupported {}x{} at {}x MSAA", extent.width, extent.height,
+                      static_cast<uint32_t>(samples));
+        return false;
+    }
+
     auto& fb = frameData.framebuffer;
     fb.framebuffer.destroy();
     for (auto* attachment : {&fb.depthBuffer, &fb.skyboxImage, &fb.sceneImage, &fb.glowImage,
@@ -1019,25 +1029,10 @@ bool Forward::initAttachments(FrameData& frameData) {
         attachment->image.destroy();
     }
     fb.memory.destroy();
-    fb.antialiasing = _renderer.getAntialiasing();
+    fb.antialiasing = aa;
 
     // Build images
     {
-        const VkSampleCountFlagBits nbSamples = [](Renderer::Antialiasing antialiasing) {
-            switch (antialiasing) {
-                case Renderer::Antialiasing::MSAA2X:
-                    return VK_SAMPLE_COUNT_2_BIT;
-                case Renderer::Antialiasing::MSAA4X:
-                    return VK_SAMPLE_COUNT_4_BIT;
-                case Renderer::Antialiasing::MSAA8X:
-                    return VK_SAMPLE_COUNT_8_BIT;
-                case Renderer::Antialiasing::MSAA16X:
-                    return VK_SAMPLE_COUNT_16_BIT;
-                default:
-                    return VK_SAMPLE_COUNT_1_BIT;
-            };
-        }(frameData.framebuffer.antialiasing);
-
         API::Builder::DeviceMemory deviceMemoryBuilder(_renderer.getDevice());
         deviceMemoryBuilder.setMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
@@ -1045,33 +1040,29 @@ bool Forward::initAttachments(FrameData& frameData) {
         {
             API::Builder::Image imageBuilder(_renderer.getDevice());
 
-            imageBuilder.setUsage(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-            //imageBuilder.setPreferedFormats({VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT});
-            imageBuilder.setPreferedFormats({_renderer.getRenderWindow()->getSwapchain().getFormat().format}); // TODO: Render in HDR
+            imageBuilder.setUsage(ForwardTargets::colorUsage);
             imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT);
-            imageBuilder.setSampleCount(nbSamples);
-
-            // Build at the size of the render view
-            imageBuilder.setExtent({
-                /* width */ static_cast<uint32_t>(viewport.extent.width),
-                /* height */ static_cast<uint32_t>(viewport.extent.height),
-                /* depth */ 1
-            });
+            imageBuilder.setExtent(extent);
 
             VkResult result{VK_SUCCESS};
-            if (!imageBuilder.build(frameData.framebuffer.skyboxImage.image, &result) ||
-                !imageBuilder.build(frameData.framebuffer.sceneImage.image, &result) ||
-                !imageBuilder.build(frameData.framebuffer.glowImage.image, &result)) {
-                LUG_LOG.error("Forward::initFramedata: Can't create render image: {}", result);
+            const auto buildColor = [&](API::Image& image, VkFormat format) {
+                imageBuilder.setPreferedFormats({format});
+                return imageBuilder.build(image, &result);
+            };
+
+            imageBuilder.setSampleCount(samples);
+            if (!buildColor(fb.skyboxImage.image, targets.presentation) ||
+                !buildColor(fb.sceneImage.image, targets.scene) ||
+                !buildColor(fb.glowImage.image, targets.bloom)) {
+                LUG_LOG.error("Forward::initAttachments: Can't create render image: {}", result);
                 return false;
             }
 
             imageBuilder.setSampleCount(VK_SAMPLE_COUNT_1_BIT);
-            result = VK_SUCCESS;
-            if (!imageBuilder.build(frameData.framebuffer.sampledSkyboxImage.image, &result) ||
-                !imageBuilder.build(frameData.framebuffer.sampledSceneImage.image, &result) ||
-                !imageBuilder.build(frameData.framebuffer.sampledGlowImage.image, &result)) {
-                LUG_LOG.error("Forward::initFramedata: Can't create render image: {}", result);
+            if (!buildColor(fb.sampledSkyboxImage.image, targets.presentation) ||
+                !buildColor(fb.sampledSceneImage.image, targets.scene) ||
+                !buildColor(fb.sampledGlowImage.image, targets.bloom)) {
+                LUG_LOG.error("Forward::initAttachments: Can't create sampled image: {}", result);
                 return false;
             }
         }
@@ -1091,17 +1082,11 @@ bool Forward::initAttachments(FrameData& frameData) {
         {
             API::Builder::Image imageBuilder(_renderer.getDevice());
 
-            imageBuilder.setUsage(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
-            imageBuilder.setPreferedFormats({VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT});
+            imageBuilder.setUsage(ForwardTargets::depthUsage);
+            imageBuilder.setPreferedFormats({targets.depth});
             imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
-            imageBuilder.setSampleCount(nbSamples);
-
-            // Build at the size of the render view
-            imageBuilder.setExtent({
-                /* width */ static_cast<uint32_t>(viewport.extent.width),
-                /* height */ static_cast<uint32_t>(viewport.extent.height),
-                /* depth */ 1
-            });
+            imageBuilder.setSampleCount(samples);
+            imageBuilder.setExtent(extent);
 
             VkResult result{VK_SUCCESS};
             if (!imageBuilder.build(frameData.framebuffer.depthBuffer.image, &result)) {

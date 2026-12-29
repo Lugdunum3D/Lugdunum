@@ -33,6 +33,9 @@ struct BloomFrameTest {
         std::set<VkSemaphore> signals;
         std::set<VkCommandBuffer> commands;
         const auto checkImage = [&](const API::Image& image, const API::ImageView& view, uint32_t scale) {
+            CHECK(image.getFormat() == pass._window.getForwardTargets().bloom);
+            CHECK(image.getSampleCount() == VK_SAMPLE_COUNT_1_BIT);
+            CHECK(image.getUsage() == ForwardTargets::colorUsage);
             CHECK(static_cast<VkImage>(image) && images.insert(static_cast<VkImage>(image)).second);
             CHECK(static_cast<VkImageView>(view) && view.getImage() == &image);
             CHECK(image.getDeviceMemory() == &pass._offscreenImagesMemory);

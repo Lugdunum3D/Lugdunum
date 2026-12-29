@@ -641,7 +641,8 @@ bool Window::init(Window::InitInfo& initInfo) {
 bool Window::initRender() {
     SwapchainConfig config;
     if (!initSurface() || prepareSwapchain(config) != FrameStatus::Ready || !initPresentQueue() ||
-        !buildSwapchain(config, _swapchain) || !initFramesData()) {
+        !buildSwapchain(config, _swapchain) || !_forwardTargets.init(_renderer.getDevice(), _swapchain.getFormat().format) ||
+        !initFramesData()) {
         return false;
     }
 

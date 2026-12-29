@@ -10,7 +10,7 @@ The [emissive chart](Vulkan/EmissiveChart.cpp) feeds known linear colors through
 | Vulkan | Resolved scene read back from the GPU | Swapchain RGB codes after composition, before ImGui |
 | Ideal HDR | Original linear RGB in double precision | CPU prediction with the same curve and no intermediate UNORM8 conversion |
 
-For the chart, the path is emission → UNORM8 storage per sample → resolve when MSAA is active → tone mapping and gamma → SDR output. Values above one are lost at storage. For example, 1 and 4 both produce code 224 on the Legacy path, while the ideal model predicts 224 and 255. The FP16 readback test exercises a separate attachment. The chart still uses UNORM8.
+The chart stores linear emission in RGBA16F per sample. With MSAA, Forward resolves the scene into a single-sample RGBA16F image. The bloom composite uses the same format. The final pass applies the historical tone curve and gamma, then adds the measured background on the SDR swapchain. Intensities 1 and 4 now survive until tone mapping and produce codes 224 and 255. Both produced 224 in the [UNORM8 baseline](PbrColorBaseline.md).
 
 ## Run the validation campaign
 
@@ -82,7 +82,7 @@ This independent step opens both reports. It checks chart histograms, A/B contro
 - **CPU** — Compare 42,713 reference rows across 121 exposures. Require identical final byte codes and scaled intermediate error at most 1e−12.
 - **GPU** — Require confirmed synchronization validation in all eight runs. Validation errors, `VUID-` and `SYNC-HAZARD` fail the campaign. Warnings remain in the logs for review.
 - **Replay** — Verify 18 Materials captures and four charts from the same GPU and driver using the fixed 0 EV curve. A difference greater than one code in any RGB channel fails even if it agrees with the exported error count. Check `verify.log` and `verify-charts.log` for pixel counts and errors.
-- **MSAA** — Compare stored bytes with neighboring colors first. Check the tone curve separately from the measured resolve. Either nearest code is accepted at a half step. Tie counts are observations for the current device. Unknown sample positions disable the 50/50 prediction.
+- **MSAA** — Check the resolve against neighboring stored colors before applying the tone curve. Allow either adjacent binary16 value when a mean requires rounding. The legacy UNORM8 replay accepts either code at a half step. Unknown sample positions disable the 50/50 prediction.
 
 The following sections describe the individual checks and manual commands for isolating failures.
 
@@ -119,17 +119,17 @@ cmake --build build --target lug-emissive-chart-tests
 ctest --test-dir build -V -R graphics.capture.emissive-chart
 ```
 
-The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. A black ambient light activates one Forward light batch. The scene uses no textures, environment, shadows, bloom or UI. CTest runs `graphics.capture.emissive-chart` with single sampling and `graphics.capture.emissive-chart-msaa` with `--msaa` for MSAA 4×.
+The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. A black ambient light activates one Forward light batch. The exported frames contain no textures, environment, shadows, bloom or UI. CTest runs `graphics.capture.emissive-chart` with single sampling and `graphics.capture.emissive-chart-msaa` with `--msaa` for MSAA 4×.
 
-For each 16 × 16 center region, the test reads three planes of the same frame at 0 EV. The destination must be black with zero alpha under the geometry. Its clear alpha of one would reveal a missing patch even for black emission. Scene RGB must match the nearest UNORM8 codes of the clamped emission, allowing either code at a half step. The final output must be within one code per channel of both the curve applied to the measured scene and the complete legacy prediction from the source. The log lists the first frame's center values and the maximum errors over 4,096 pixels per capture.
+For each 16 × 16 center region, the test reads three planes of the same frame at 0 EV. The destination must be black with zero alpha under the geometry. Its clear alpha of one would reveal a missing patch even for black emission. Scene RGB must equal the emission when exactly representable in binary16. Otherwise either adjacent binary16 value is valid. The final output must be within one code per channel of both the curve applied to the measured scene and the ideal HDR prediction from the source. The log lists the first frame's center values and the maximum errors over 4,096 pixels per capture.
 
-Each mode checks ten successive capture requests at 1280 × 720. Frame numbers must advance and match their requests. The three full images (scene, background and output) must match the first capture byte for byte, including alpha. Additional frames may be drawn while waiting for a readback fence.
+Each mode checks ten successive capture requests at 1280 × 720. Frame numbers must advance and match their requests. The three full images (scene, background and output) must match the first capture byte for byte, including alpha. Additional frames may be drawn while waiting for a readback fence. A separate bloom capture checks that the 8.0 patch exceeds 16 after adding both blur levels. Disabling bloom must restore all three planes exactly.
 
 On Windows the test also keeps a 1280 × 720 result unread across a resize to 960 × 540, verifies its original dimensions and data, then checks fresh captures at 960 × 540, 800 × 600, 962 × 540 and 1280 × 720. The last capture must match the first one exactly.
 
-At 962 × 540 the green and blue patches meet halfway through pixel column 240. The test probes 16 rows there and in both neighboring columns. With single sampling the center pixel must be pure green or pure blue. With [standard 4× sample positions](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-multisampling), two samples lie on each side. The test expects an equal-weight resolve into UNORM8 before tone mapping, allowing either nearest code at half steps. This is an engine regression check. Vulkan leaves the [normalized resolve mode](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdResolveImage.html) up to the implementation. For nonstandard sample positions the test checks color conservation and the tone curve without assuming a 50/50 mix.
+At 962 × 540 the green and blue patches meet halfway through pixel column 240. The test probes 16 rows there and in both neighboring columns. With single sampling the center pixel must be pure green or pure blue. With [standard 4× sample positions](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-multisampling), two samples lie on each side. The expected linear result is (0, 0.5, 0.5). At column 721, the gray 8 and red patches must resolve to (4.5, 4, 4). For nonstandard sample positions the test checks color conservation without assuming a 50/50 mix.
 
-These checks describe the current UNORM8 scene attachment. The HDR column [below](#reading-the-chart) remains a CPU prediction. A surface without transfer-source support skips this test.
+The ideal HDR column remains a double-precision CPU prediction. The measured Vulkan column includes FP16 storage and resolve rounding. A surface without transfer-source support skips this test.
 
 ## Captures in Materials
 
@@ -147,7 +147,7 @@ Call `request()` once before rendering the desired frame. Poll `tryTake(frame)` 
 
 - `before` holds the resolved scene with bloom off, or the bloom composite with bloom on. Both are sampled by [hdr.frag](../../resources/shaders/hdr.frag).
 - `after` holds the stored swapchain values after additive composition and before ImGui. The historical background contributes to uncovered pixels.
-- The CPU check evaluates the measured input at 0 EV over a 16 × 16 patch at each sphere center, allowing one UNORM8 code per channel. A separate full-image check compares the output to a frame with no capture request. The count of pixels at code 255 measures how often the input reaches the storage limit. It cannot recover the original lighting intensity.
+- The CPU check evaluates the measured input at 0 EV over a 16 × 16 patch at each sphere center, allowing one UNORM8 code per channel. A separate full-image check compares the output to a frame with no capture request.
 
 The tests cover the grid and textured sphere with bloom on and off, single sampling and MSAA 4×, camera motion, ImGui exclusion and shutdown with a pending capture. Windows also exercises resizing with an unread result.
 
@@ -207,7 +207,7 @@ node test\Graphics\MaterialsInspector\verify-charts.mjs build\samples\materials\
 node test\Graphics\MaterialsInspector\verify.mjs build\samples\materials\captures build\Materials.html
 ```
 
-Each `chart-{1x,4x}-{1280x720,962x540}.json` records the frame number, source RGB values in row-major order, sample count, standard sample location flag, GPU and driver IDs, fixed 0 EV curve, extent and native plane descriptions. The three tightly packed files contain the scene, background and final color in that order. All retain alpha and start at the top left. Version 1 accepts UNORM8 RGBA or BGRA (Vulkan formats 37 and 44).
+Each `chart-{1x,4x}-{1280x720,962x540}.json` records the frame number, source RGB values in row-major order, sample count, standard sample location flag, GPU and driver IDs, fixed 0 EV curve, extent and native plane descriptions. The three tightly packed files contain the scene, background and final color in that order. All retain alpha and start at the top left. The scene uses RGBA16F (Vulkan format 97, eight bytes per pixel). Background and final color use UNORM8 RGBA or BGRA (formats 37 and 44, four bytes per pixel). Older version 1 exports with an UNORM8 scene remain readable.
 
 The optional `--charts` argument requires all four captures from the same device and driver as the Materials exports. The importer checks lengths and CRC32, verifies the scene colors against the chart including fractional boundaries, checks coverage and recomputes the tone curve at every pixel with a one-code tolerance. The HTML embeds a separate `chart-manifest` and four gzip streams for lazy decoding. The original 18 Materials entries retain their indices. Run both verifiers to check all 102 planes.
 
@@ -223,17 +223,17 @@ All three histograms use the same vertical scale and 64 bins. Before tone mappin
 
 The response plot samples both CPU models from 0 to 8 in steps of 1/256. Only the eleven gray patches contribute measured points. The vertical marker follows the input of the selected patch and channel. The curves always describe the final SDR response, even while inspecting storage.
 
-The four counts apply to the selected channel and can overlap. Quantization counts changes caused by rounding inputs in [0, 1] to UNORM8. Clipping counts inputs above 1. Display white counts ideal HDR outputs that reach code 255 after conversion to SDR. The GPU counter includes any stored or final code differing from Legacy, even by one. This diagnostic is independent of the one-code tolerance in the export verifier.
+The four counts apply to the selected channel and can overlap. Quantization counts changes caused by rounding inputs in [0, 1] to UNORM8. Clipping counts inputs above 1. Display white counts ideal HDR outputs that reach code 255 after conversion to SDR. The GPU counter includes any difference from Legacy in stored linear intensity or final SDR code. This diagnostic is independent of the one-code tolerance in the export verifier.
 
 ### MSAA boundaries and resolve
 
-Open **Mire HDR → Frontières MSAA** or append `#msaa` to the report URL. The tab lazily decodes the 962 × 540 single-sample and 4× exports. Two vertical boundaries cross pixel centers at x = 240 and 721. Each contains four 135-pixel segments. The central control at x = 481 lies between columns 480 and 481. Coordinates start at the top left. The four magnifiers show raw RGB codes before and after tone mapping. Click to pin, use arrow keys to move and Escape to release. The profile follows the selected row. Its legend toggles series.
+Open **Mire HDR → Frontières MSAA** or append `#msaa` to the report URL. The tab lazily decodes the 962 × 540 single-sample and 4× exports. Two vertical boundaries cross pixel centers at x = 240 and 721. Each contains four 135-pixel segments. The central control at x = 481 lies between columns 480 and 481. Coordinates start at the top left. The magnifiers preview FP16 inputs on a 0–8 scale and report native values at the cursor. SDR output uses byte codes. Click to pin, use arrow keys to move and Escape to release. The profile follows the selected row. Its legend toggles series.
 
 The sample diagram is theoretical. It uses [Vulkan's standard 4× locations](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-multisampling) when advertised. The exports contain resolved pixels only. With unknown positions the partial coverage and its predictions stay blank. A manual left coverage of 0, 25, 50, 75 or 100 percent changes the diagram and CPU table only. The measured crops and profile retain the captured geometry.
 
 The Legacy reference quantizes each side to UNORM8, averages its four stored samples with equal weights and rounds the result to an integer code before tone mapping at 0 EV. Half codes round up in the CPU model. [Vulkan leaves the resolve of normalized formats implementation-dependent](https://docs.vulkan.org/spec/latest/chapters/copies.html#copies-resolve). The verifier checks both neighboring codes, permits either direction at half steps and separately evaluates tone mapping from the actual resolved bytes. HDR averages the original linear values in double precision. The alternate order averages the individually tone-mapped Legacy SDR codes. It is a CPU experiment.
 
-For the active channel the inspector shows the unrounded mean in codes, stored GPU and CPU codes and the signed SDR difference (GPU minus Legacy). Clipping is the linear intensity lost before mixing, rounding is the stored CPU code minus the unrounded mean, and order is Legacy SDR minus the alternate mix. On the green/blue seam, 127.5 rounds to 128 and produces 191 in the Legacy model. Averaging the two SDR endpoints gives 112 instead.
+The inspector compares GPU results with the ideal HDR model for FP16 captures and with Legacy for UNORM8 captures. The following diagnostics describe the legacy model. Clipping is the linear intensity lost before mixing, rounding is the stored CPU code minus the unrounded mean, and order is Legacy SDR minus the alternate mix. On the green/blue seam, 127.5 rounds to 128 and produces 191 in the Legacy model. Averaging the two SDR endpoints gives 112 instead.
 
 ## Histograms, regions and bloom analysis
 
@@ -241,9 +241,9 @@ Open **Histogrammes** in the offline inspector. The input histogram uses the sto
 
 Use Shift + drag to select a rectangle, including both endpoints. Its coordinates stay fixed in the native image as the camera moves or the view is magnified. Combine the object, edge and background checkboxes to change the population. These masks are specific to the Materials destination. Covered pixels have RGB (0, 0, 0), uncovered pixels (3, 4, 6) and partially covered pixels an intermediate value. A histogram brush highlights a subset without changing the statistical population. The small bloom and orbit charts always refer to the whole image.
 
-Histograms use 256 bins for UNORM8. Linear Y uses the nearest code to 0.2126 R + 0.7152 G + 0.0722 B on input only. Percentiles use the nearest-rank rule, including the lower median. MAE and RMSE use all RGB channel differences in output codes. Input saturation counts any channel at 255 separately from all three at 255. For future nonnegative FP16 input, bins 0 and 1 indicate zero and the range below −16 EV. The remaining 254 bins cover −16 to +16 EV relative to 1. FP16 summaries use bin indices.
+Histograms use 256 bins for UNORM8. Linear Y uses the nearest code to 0.2126 R + 0.7152 G + 0.0722 B on input only. Percentiles use the nearest-rank rule, including the lower median. MAE and RMSE use all RGB channel differences in output codes. Input saturation counts any channel at 255 separately from all three at 255. For nonnegative FP16 input, bins 0 and 1 indicate zero and the range below −16 EV. The remaining 254 bins cover −16 to +16 EV relative to 1. FP16 summaries use bin indices.
 
-To reproduce the UNORM8 analysis after generating the four sets of captures, run the following from the repository root. The destination must already exist.
+The following saturation study requires archived UNORM8 Materials exports. It counts clipped byte codes and cannot analyze FP16 inputs. Provide an existing destination directory.
 
 ```bat
 node test\Graphics\MaterialsInspector\analyze.mjs build\samples\materials\captures build

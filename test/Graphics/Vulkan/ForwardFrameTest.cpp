@@ -37,6 +37,8 @@ struct ForwardFrameTest {
 
     static VkDeviceSize inspect(const Forward& forward, const API::Swapchain& chain) {
         CHECK(forward._framesData.size() == chain.getImages().size());
+        const auto& targets = forward._renderer.getRenderWindow()->getForwardTargets();
+        CHECK(targets.presentation == chain.getFormat().format);
         std::set<VkImage> images;
         std::set<VkCommandBuffer> commands;
         std::set<VkSemaphore> semaphores;
@@ -61,12 +63,20 @@ struct ForwardFrameTest {
             CHECK(memory && allocations.insert(memory).second);
             total += fb.memory.getSize();
             const auto samples = fb.antialiasing == Renderer::Antialiasing::NoAA ? VK_SAMPLE_COUNT_1_BIT : VK_SAMPLE_COUNT_4_BIT;
+            CHECK(fb.skyboxImage.image.getFormat() == targets.presentation);
+            CHECK(fb.sampledSkyboxImage.image.getFormat() == targets.presentation);
+            CHECK(fb.sceneImage.image.getFormat() == targets.scene);
+            CHECK(fb.sampledSceneImage.image.getFormat() == targets.scene);
+            CHECK(fb.glowImage.image.getFormat() == targets.bloom);
+            CHECK(fb.sampledGlowImage.image.getFormat() == targets.bloom);
+            CHECK(fb.depthBuffer.image.getFormat() == targets.depth);
             for (const auto* attachment : {&fb.skyboxImage, &fb.sceneImage, &fb.glowImage, &fb.depthBuffer,
                                            &fb.sampledSkyboxImage, &fb.sampledSceneImage, &fb.sampledGlowImage}) {
                 const auto& image = attachment->image;
                 const bool resolved = attachment == &fb.sampledSkyboxImage || attachment == &fb.sampledSceneImage ||
                                       attachment == &fb.sampledGlowImage;
                 CHECK(image.getSampleCount() == (resolved ? VK_SAMPLE_COUNT_1_BIT : samples));
+                CHECK(image.getUsage() == (attachment == &fb.depthBuffer ? ForwardTargets::depthUsage : ForwardTargets::colorUsage));
                 CHECK(static_cast<VkImage>(image) && images.insert(static_cast<VkImage>(image)).second);
                 CHECK(static_cast<VkImageView>(attachment->imageView) && attachment->imageView.getImage() == &image);
                 CHECK(image.getDeviceMemory() == &fb.memory);

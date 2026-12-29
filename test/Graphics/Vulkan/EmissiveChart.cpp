@@ -126,7 +126,7 @@ gfx::Resource::SharedPtr<gfx::Scene::Scene> createChart(gfx::Renderer& renderer,
 }
 
 struct MaxErrors {
-    int storage{0};
+    double storage{0.};
     int mapping{0};
     int pipeline{0};
 };
@@ -141,10 +141,10 @@ void checkPixel(const Capture::Frame& frame, const pbr::Rgb& rgb, uint32_t x, ui
         throw std::runtime_error("missing geometry");
     }
     for (size_t c = 0; c < 3; ++c) {
-        const int stored = pbr::quantizeUnorm8(input[c]);
+        const double stored = input[c];
         const int finalCode = pbr::quantizeUnorm8(output[c]);
-        const auto expected = pbr::evaluateLegacyPipeline(rgb[c]);
-        const int storageError = std::abs(stored - pbr::quantizeUnorm8(rgb[c]));
+        const auto expected = pbr::evaluateHdrPipeline(rgb[c]);
+        const double storageError = std::abs(stored - rgb[c]);
         // Evaluate the pass from the measured input independently of the material.
         const int mapped = pbr::compositeUnorm8(pbr::evaluateOutput(input[c], 0.), background[c]);
         const int mappingError = std::abs(finalCode - mapped);
@@ -152,11 +152,10 @@ void checkPixel(const Capture::Frame& frame, const pbr::Rgb& rgb, uint32_t x, ui
         errors.storage = std::max(errors.storage, storageError);
         errors.mapping = std::max(errors.mapping, mappingError);
         errors.pipeline = std::max(errors.pipeline, pipelineError);
-        // Accept either nearest code at a half step, never 254 for a saturated source.
-        if (background[c] != 0.f || std::abs(stored - std::min(1., rgb[c]) * 255.) > 0.5 ||
+        if (background[c] != 0.f || !pbr::matchesFp16Storage(rgb[c], stored) ||
             mappingError > 1 || pipelineError > 1) {
             std::cerr << "Mismatch at (" << x << "," << y << ") channel " << "RGB"[c]
-                      << " source=" << rgb[c] << " stored=" << stored << " expected=" << expected.stored * 255.
+                      << " source=" << rgb[c] << " stored=" << stored
                       << " background=" << background[c] << " output=" << finalCode << " mapped=" << mapped
                       << " end-to-end=" << int(expected.sdr) << '\n';
             throw std::runtime_error("emissive chart mismatch");
@@ -170,17 +169,14 @@ uint32_t centerPixel(uint32_t cell, uint32_t extent) {
 }
 
 void printSample(const Capture::Frame& frame, uint32_t x, uint32_t y) {
-    for (const auto* plane : {&frame.before, &frame.after}) {
-        std::array<float, 4> pixel{};
-        CHECK(plane->rgba(x, y, pixel));
-        std::cout << " -> " << int(pbr::quantizeUnorm8(pixel[0])) << "," << int(pbr::quantizeUnorm8(pixel[1]))
-                  << "," << int(pbr::quantizeUnorm8(pixel[2]));
-    }
-    std::cout << '\n';
+    std::array<float, 4> input{}, output{};
+    CHECK(frame.before.rgba(x, y, input) && frame.after.rgba(x, y, output));
+    std::cout << std::setprecision(9) << " -> " << input[0] << "," << input[1] << "," << input[2]
+              << " -> " << int(pbr::quantizeUnorm8(output[0])) << "," << int(pbr::quantizeUnorm8(output[1]))
+              << "," << int(pbr::quantizeUnorm8(output[2])) << '\n';
 }
 
 void checkChart(const Capture::Frame& frame, VkExtent2D expected, bool verbose) {
-    CHECK(!frame.bloomEnabled);
     const auto width = frame.before.width;
     const auto height = frame.before.height;
     if (width != expected.width || height != expected.height) {
@@ -189,16 +185,31 @@ void checkChart(const Capture::Frame& frame, VkExtent2D expected, bool verbose) 
         throw std::runtime_error("wrong capture extent");
     }
     CHECK(std::min(width, height) > 2 * radius * pbr::chartSide);
-    for (const auto* plane : {&frame.before, &frame.background, &frame.after}) {
+    CHECK(frame.before.format == VK_FORMAT_R16G16B16A16_SFLOAT && frame.before.bytes.size() == width * height * 8);
+    CHECK(frame.background.format == frame.after.format);
+    for (const auto* plane : {&frame.background, &frame.after}) {
         CHECK(plane->width == width && plane->height == height && plane->bytes.size() == width * height * 4);
         CHECK(plane->format == VK_FORMAT_B8G8R8A8_UNORM || plane->format == VK_FORMAT_R8G8B8A8_UNORM);
     }
 
     MaxErrors errors;
+    if (frame.bloomEnabled) {
+        // The middle of the 8.0 patch receives the scene and both blur levels.
+        // A clipped glow or composite cannot preserve that energy.
+        const auto x = centerPixel(2, width), y = centerPixel(2, height);
+        std::array<float, 4> input{};
+        CHECK(frame.before.rgba(x, y, input));
+        for (size_t c = 0; c < 3; ++c) {
+            CHECK(std::isfinite(input[c]) && input[c] > 16.f);
+        }
+        std::cout << "Bloom composite at 8,8,8";
+        printSample(frame, x, y);
+        return;
+    }
     size_t pixels = 0;
     if (verbose) {
         std::cout << "VkFormat=" << frame.before.format << " -> " << frame.after.format << " at 0 EV\n"
-                  << "Patch  linear RGB -> stored RGB8 -> output RGB8\n";
+                  << "Patch  linear RGB -> stored RGB16F -> output RGB8\n";
     }
     for (uint32_t patch = 0; patch < pbr::chart.size(); ++patch) {
         const auto& rgb = pbr::chart[patch];
@@ -227,8 +238,9 @@ void checkIdentical(const Capture::Frame& reference, const Capture::Frame& frame
         const auto mismatch = std::mismatch(a.bytes.begin(), a.bytes.end(), b.bytes.begin());
         if (mismatch.first != a.bytes.end()) {
             const auto offset = static_cast<size_t>(mismatch.first - a.bytes.begin());
+            const size_t stride = a.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
             std::cerr << name << " differs between frames " << reference.frameNumber << " and " << frame.frameNumber
-                      << " at (" << (offset / 4) % a.width << "," << (offset / 4) / a.width << ") byte " << offset % 4
+                      << " at (" << (offset / stride) % a.width << "," << (offset / stride) / a.width << ") byte " << offset % stride
                       << ": " << int(*mismatch.first) << " vs " << int(*mismatch.second) << '\n';
             throw std::runtime_error("unstable capture");
         }
@@ -242,7 +254,7 @@ void checkIdentical(const Capture::Frame& reference, const Capture::Frame& frame
 void checkEdge(const Capture::Frame& frame, bool msaa, bool standardLocations) {
     // At width 962 the green/blue boundary crosses x=240.5. Standard 4x
     // locations put two samples on each side. Test the engine's equal-weight
-    // UNORM resolve expectation separately from the uniform patch centers.
+    // FP16 resolve expectation separately from the uniform patch centers.
     static_assert(pbr::chartSide == 4, "The last row starts with green and blue");
     CHECK(frame.before.width == 962);
     const auto x = frame.before.width / pbr::chartSide;
@@ -263,8 +275,8 @@ void checkEdge(const Capture::Frame& frame, bool msaa, bool standardLocations) {
             checkPixel(frame, half, x, y, errors);
         } else {
             // Coverage is unknown. Any mix of the two primaries has no red
-            // and G + B = 1, within one code of UNORM rounding.
-            CHECK(std::abs(sample[1] + sample[2] - 1.f) * 255.f < 1.01f);
+            // and G + B = 1. Quarter steps are exact in FP16.
+            CHECK(sample[1] + sample[2] == 1.f);
             checkPixel(frame, {{0., sample[1], sample[2]}}, x, y, errors);
         }
     }
@@ -272,6 +284,15 @@ void checkEdge(const Capture::Frame& frame, bool msaa, bool standardLocations) {
               << " max errors: storage=" << errors.storage << " mapping=" << errors.mapping
               << " end-to-end=" << errors.pipeline;
     printSample(frame, x, cy);
+    if (msaa && standardLocations) {
+        // The 8.0 gray and red patches at x=721.5 must resolve before tone mapping.
+        const auto row = centerPixel(2, frame.before.height);
+        for (uint32_t y = row - radius; y < row + radius; ++y) {
+            checkPixel(frame, {{4.5, 4., 4.}}, 721, y, errors);
+        }
+        std::cout << "HDR edge x=721";
+        printSample(frame, 721, row);
+    }
 }
 
 // Detect damaged or stale raw planes, including changes outside the probes.
@@ -373,7 +394,7 @@ int run(int argc, char* argv[]) {
         const auto& stats = renderer.getRenderStats().frame;
         CHECK(stats.sceneDrawCalls == pbr::chart.size() && stats.triangles == 2 * pbr::chart.size());
         CHECK(!stats.guiDrawCalls && !stats.shadowDrawCalls && !stats.skyBoxDrawCalls);
-        CHECK(stats.postProcessDrawCalls == 1);
+        CHECK(renderer.isBloomEnabled() ? stats.postProcessDrawCalls > 1 : stats.postProcessDrawCalls == 1);
         return stats.frameNumber;
     };
 
@@ -395,6 +416,7 @@ int run(int argc, char* argv[]) {
             draw();
         }
         CHECK(frame.frameNumber == number && capture->getState() == Capture::State::Idle);
+        CHECK(frame.bloomEnabled == renderer.isBloomEnabled());
         checkChart(frame, expected, verbose);
         return frame;
     };
@@ -404,6 +426,10 @@ int run(int argc, char* argv[]) {
         checkIdentical(reference, take(request(), initialSize));
     }
     std::cout << "PASS 10 identical captures across all three planes\n";
+    renderer.isBloomEnabled(true);
+    take(request(), initialSize);
+    renderer.isBloomEnabled(false);
+    checkIdentical(reference, take(request(), initialSize));
 
 #if defined(LUG_SYSTEM_WINDOWS)
     const auto resize = [&](VkExtent2D size) {

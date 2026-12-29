@@ -32,7 +32,7 @@ export function chartBoundaries(m) {
     return boundaries;
 }
 
-// Both planes contain resolved RGB byte codes, including on fractional edges.
+// Keep native units here. The scene can contain linear FP16 values or UNORM8 codes.
 export function chartPixel({m,planes}, x, y) {
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= m.width || y >= m.height) {
         throw RangeError('Pixel outside chart');
@@ -51,7 +51,7 @@ export function chartComparison(frame, predictions) {
         const {before,after} = chartPixel(frame,x,y);
         return {
             input, x, y, legacy:cpu(legacy), ideal:cpu(ideal),
-            vulkan:{before:before.map(v => v / 255), after}
+            vulkan:{before:frame.planes.before instanceof Float32Array ? before : before.map(v => v / 255), after}
         };
     });
 }

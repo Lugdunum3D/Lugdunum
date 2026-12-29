@@ -158,7 +158,7 @@ function setupChartView() {
             if (ticket !== request) return;
             const m = chartManifest[index];
             const hex = n => n.toString(16).toUpperCase().padStart(4,'0');
-            const format = v => v === 44 ? 'BGRA8' : 'RGBA8';
+            const format = v => v === 97 ? 'RGBA16F' : v === 44 ? 'BGRA8' : 'RGBA8';
             $('gpuFormat').textContent = format(m.planes.before.vkFormat) + ' → ' + format(m.planes.after.vkFormat);
             $('chartOrigin').title = m.key + ' · pilote ' + m.gpu.driverVersion;
             $('chartContent').dataset.capture = m.key;

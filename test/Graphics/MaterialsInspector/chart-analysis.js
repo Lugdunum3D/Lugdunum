@@ -8,7 +8,7 @@ function setupChartMetrics(names, select, preview) {
         quantized:'Entrées de 0 à 1 modifiées par l’arrondi UNORM8',
         clipped:'Entrées supérieures à 1 ramenées à 1 par le stockage UNORM8',
         white:'Sorties HDR idéales à 255 après conversion SDR, quelle que soit la valeur stockée',
-        mismatch:'Écart d’au moins un code entre Vulkan et Legacy au stockage ou en sortie'
+        mismatch:'Différence entre Vulkan et Legacy en intensité linéaire ou en sortie SDR'
     };
     const note = () => stage === 'before'
         ? 'Aperçu 0–8, gamma 2,2 · Survolez une barre ou un diagnostic pour repérer les plages.'
@@ -119,7 +119,7 @@ function setupChartMetrics(names, select, preview) {
             button.classList.toggle('affected',analysis.losses[button.dataset.loss].includes(i));
         }
         $('traceHeading').textContent = 'Plage '+(i+1)+' · '+channelName();
-        $('traceSummary').textContent = 'Vulkan − Legacy en codes · stockage '+row.storageError+' · SDR '+row.outputError;
+        $('traceSummary').textContent = 'Vulkan − Legacy · intensité '+numeric(row.storageError)+' · codes SDR '+row.outputError;
         for (const tr of $('traceBody').rows) {
             const step = tr.dataset.step;
             tr.classList.toggle('inspected',step === (stage === 'after' ? 'sdr' : 'stored'));

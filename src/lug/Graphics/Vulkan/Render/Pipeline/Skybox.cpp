@@ -6,8 +6,8 @@
 #include <lug/Graphics/Vulkan/API/Builder/DescriptorSetLayout.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/GraphicsPipeline.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/PipelineLayout.hpp>
-#include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/ShaderModule.hpp>
+#include <lug/Graphics/Vulkan/Render/ForwardTargets.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/System/Exception.hpp>
 
@@ -162,88 +162,10 @@ bool Pipeline::initSkybox() {
         graphicsPipelineBuilder.setPipelineLayout(std::move(pipelineLayout));
     }
 
-    const VkSampleCountFlagBits nbSamples = [](Renderer::Antialiasing antialiasing) {
-        switch (antialiasing) {
-            case Renderer::Antialiasing::MSAA2X:
-                return VK_SAMPLE_COUNT_2_BIT;
-            case Renderer::Antialiasing::MSAA4X:
-                return VK_SAMPLE_COUNT_4_BIT;
-            case Renderer::Antialiasing::MSAA8X:
-                return VK_SAMPLE_COUNT_8_BIT;
-            case Renderer::Antialiasing::MSAA16X:
-                return VK_SAMPLE_COUNT_16_BIT;
-            default:
-                return VK_SAMPLE_COUNT_1_BIT;
-        };
-    }(static_cast<Renderer::Antialiasing>(extraPart.antialiasing));
-
-    auto multisampleState = graphicsPipelineBuilder.getMultisampleState();
-    multisampleState.setRasterizationSamples(nbSamples);
-
-    // Set render pass
-    {
-        API::Builder::RenderPass renderPassBuilder(_renderer.getDevice());
-
-        const VkAttachmentDescription colorAttachment{
-            /* colorAttachment.flags */ 0,
-            /* colorAttachment.format */ _renderer.getRenderWindow()->getSwapchain().getFormat().format,
-            /* colorAttachment.samples */ nbSamples,
-            /* colorAttachment.loadOp */ VK_ATTACHMENT_LOAD_OP_CLEAR,
-            /* colorAttachment.storeOp */ VK_ATTACHMENT_STORE_OP_STORE,
-            /* colorAttachment.stencilLoadOp */ VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-            /* colorAttachment.stencilStoreOp */ VK_ATTACHMENT_STORE_OP_DONT_CARE,
-            /* colorAttachment.initialLayout */ VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            /* colorAttachment.finalLayout */ VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-        };
-
-        auto skyboxColorAttachmentIndex = renderPassBuilder.addAttachment(colorAttachment);
-        auto sceneColorAttachmentIndex = renderPassBuilder.addAttachment(colorAttachment);
-        auto glowColorAttachmentIndex = renderPassBuilder.addAttachment(colorAttachment);
-
-        const VkFormat depthFormat = API::Image::findSupportedFormat(
-            _renderer.getDevice(),
-            {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT},
-            VK_IMAGE_TILING_OPTIMAL,
-            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT
-        );
-
-        const VkAttachmentDescription depthAttachment{
-            /* depthAttachment.flags */ 0,
-            /* depthAttachment.format */ depthFormat,
-            /* depthAttachment.samples */ nbSamples,
-            /* depthAttachment.loadOp */ VK_ATTACHMENT_LOAD_OP_CLEAR,
-            /* depthAttachment.storeOp */ VK_ATTACHMENT_STORE_OP_STORE,
-            /* depthAttachment.stencilLoadOp */ VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-            /* depthAttachment.stencilStoreOp */ VK_ATTACHMENT_STORE_OP_DONT_CARE,
-            /* depthAttachment.initialLayout */ VK_IMAGE_LAYOUT_UNDEFINED,
-            /* depthAttachment.finalLayout */ VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-        };
-
-        auto depthAttachmentIndex = renderPassBuilder.addAttachment(depthAttachment);
-
-        const API::Builder::RenderPass::SubpassDescription subpassDescription{
-            /* subpassDescription.pipelineBindPoint */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-            /* subpassDescription.inputAttachments */ {},
-            /* subpassDescription.colorAttachments */ {
-            {skyboxColorAttachmentIndex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
-            {sceneColorAttachmentIndex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
-            {glowColorAttachmentIndex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}
-            },
-            /* subpassDescription.resolveAttachments */ {},
-            /* subpassDescription.depthStencilAttachment */ {depthAttachmentIndex, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
-            /* subpassDescription.preserveAttachments */ {},
-        };
-
-        renderPassBuilder.addSubpass(subpassDescription);
-
-        VkResult result{VK_SUCCESS};
-        API::RenderPass renderPass;
-        if (!renderPassBuilder.build(renderPass, &result)) {
-            LUG_LOG.error("Vulkan::Render::Pipeline: Can't create render pass: {}", result);
-            return false;
-        }
-
-        graphicsPipelineBuilder.setRenderPass(std::move(renderPass), 0);
+    const auto aa = static_cast<Renderer::Antialiasing>(extraPart.antialiasing);
+    const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
+    if (!targets.configurePipeline(_renderer.getDevice(), graphicsPipelineBuilder, aa, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)) {
+        return false;
     }
 
     VkResult result{VK_SUCCESS};

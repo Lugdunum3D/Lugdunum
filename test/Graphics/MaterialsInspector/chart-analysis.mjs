@@ -22,7 +22,7 @@ export function chartAnalysis(patches, component, plane) {
             };
         };
         const legacy = source('legacy'), vulkan = source('vulkan'), ideal = source('ideal');
-        const storageError = Math.round(255 * (vulkan.stored - legacy.stored));
+        const storageError = vulkan.stored - legacy.stored;
         const outputError = vulkan.sdr - legacy.sdr;
         if (legacy.input <= 1 && legacy.input !== legacy.stored) losses.quantized.push(i);
         if (legacy.input > 1) losses.clipped.push(i);
