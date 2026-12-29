@@ -39,10 +39,16 @@ export function checkResolveModels() {
 }
 
 // Check each fractional pixel against its two measured neighbors. The
-// fixture's UNORM8 policy allows either tie direction. Independently test
+// fixture allows either FP16 neighbor or UNORM8 tie direction. Independently test
 // the tone map from the actual resolve to avoid compounding roundoff.
 export function verifyResolve(frame) {
     const {m} = frame;
+    function assertHalf(value, expected) {
+        if (Math.f16round(expected) === expected) assert.equal(value,expected);
+        else assert.ok(Math.abs(value-expected) < 2 ** Math.max(-24,Math.floor(Math.log2(expected))-10));
+    }
+    const hdr = m.planes.before.vkFormat === 97;
+    const tone = v => encode(hdr ? v : v/255);
     const batch = chartBoundaries(m);
     assert.equal(batch.length,12);
     assert.deepEqual([...new Set(batch.map(b => b.line))],[240.5,721.5,481]);
@@ -51,9 +57,12 @@ export function verifyResolve(frame) {
     const delta = (a,b) => Math.max(...a.map((v,i) => Math.abs(v-b[i])));
     function uniform(x,y,input) {
         const pixel = chartPixel(frame,x,y);
-        const expected = input.map(v => 255*Math.min(v,1));
-        assert.ok(delta(pixel.before,expected) <= 0.5);
-        assert.ok(delta(pixel.after,pixel.before.map(v => encode(v/255))) <= 1);
+        if (hdr) {
+            for (let c=0;c<3;c++) assertHalf(pixel.before[c], input[c]);
+        } else {
+            assert.ok(delta(pixel.before,input.map(v => 255*Math.min(v,1))) <= 0.5);
+        }
+        assert.ok(delta(pixel.after,pixel.before.map(tone)) <= 1);
         return pixel.before;
     }
     for (const edge of batch) {
@@ -71,19 +80,29 @@ export function verifyResolve(frame) {
             } else if (m.standardSampleLocations) {
                 const n = leftSamples(edge.line,x,true);
                 assert.equal(n,2);
-                const ref = resolveModels(edge,n,encode);
-                for (let c=0;c<3;c++) {
-                    const mean = (left[c]+right[c])/2;
-                    assert.ok(Math.abs(p.before[c]-mean) <= 0.5,label);
-                    assert.ok(Math.abs(ref.legacy.before[c]-p.before[c]) <= 1,label);
+                if (hdr) {
+                    // Resolve the measured left/right samples before applying the curve.
+                    const mean = left.map((v,c) => (v+right[c])/2);
+                    for (let c=0;c<3;c++) assertHalf(p.before[c],mean[c]);
+                    const rounded = mean.map(Math.f16round);
+                    const expected = rounded.map(tone);
+                    if (!delta(p.before,rounded) && !delta(p.after,expected)) exact++;
+                    maxSDR = Math.max(maxSDR,delta(p.after,expected));
+                } else {
+                    const ref = resolveModels(edge,n,encode);
+                    for (let c=0;c<3;c++) {
+                        const mean = (left[c]+right[c])/2;
+                        assert.ok(Math.abs(p.before[c]-mean) <= 0.5,label);
+                        assert.ok(Math.abs(ref.legacy.before[c]-p.before[c]) <= 1,label);
+                    }
+                    if (!delta(p.before,ref.legacy.before) && !delta(p.after,ref.legacy.after)) exact++;
+                    else if (delta(p.before,ref.legacy.before) && p.before.every((v,c) =>
+                        Math.abs(v-ref.mean[c]) <= 0.5) && !delta(p.after,p.before.map(tone))) {
+                        alternateTies++;
+                    }
+                    maxSDR = Math.max(maxSDR,delta(p.after,ref.legacy.after));
                 }
                 compared++;
-                if (!delta(p.before,ref.legacy.before) && !delta(p.after,ref.legacy.after)) exact++;
-                else if (delta(p.before,ref.legacy.before) && p.before.every((v,c) =>
-                    Math.abs(v-ref.mean[c]) <= 0.5) && !delta(p.after,p.before.map(v => encode(v/255)))) {
-                    alternateTies++;
-                }
-                maxSDR = Math.max(maxSDR,delta(p.after,ref.legacy.after));
             } else {
                 assert.equal(leftSamples(edge.line,x,false),null);
                 for (let c=0;c<3;c++) {
@@ -91,7 +110,7 @@ export function verifyResolve(frame) {
                               p.before[c] <= Math.max(left[c],right[c])+1,label);
                 }
             }
-            const toneError = delta(p.after,p.before.map(v => encode(v/255)));
+            const toneError = delta(p.after,p.before.map(tone));
             assert.ok(toneError <= 1,label);
             if (!toneError) toneExact++;
             fractional++;

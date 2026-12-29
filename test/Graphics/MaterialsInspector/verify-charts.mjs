@@ -63,7 +63,7 @@ function checkAnalysis(patches) {
         assert.ok(a.losses.mismatch.includes(i));
         assert.equal(a.rows[i][field],difference);
     };
-    check(1,0,'storageError',1);
+    check(1,0,'storageError',1/255);
     check(2,1,'outputError',2);
     assert.ok(!chartAnalysis(copy,0,'before').losses.mismatch.includes(0));
 }
@@ -122,7 +122,8 @@ for (const [index, m] of entries.entries()) {
     const planes = await decodePayload(m, encoded);
     // Verify raw alpha and byte order independently of the page decoder.
     const count = m.width * m.height;
-    assert.equal(native.length, 12 * count);
+    const hdr = m.planes.before.vkFormat === 97;
+    assert.equal(native.length, (hdr ? 16 : 12) * count);
     let offset = 0;
     for (const name of ['before', 'background', 'after']) {
         const file = read(key + '.' + name + '.raw');
@@ -130,6 +131,17 @@ for (const [index, m] of entries.entries()) {
         offset += file.length;
         const rgb = planes[name], r = m.planes[name].vkFormat === 44 ? 2 : 0;
         assert.equal(rgb.length, count * 3);
+        if (name === 'before' && hdr) {
+            // Decode independently of pixels.mjs, including alpha on the fully covered chart.
+            const view = new DataView(file.buffer,file.byteOffset,file.byteLength);
+            for (let p = 0; p < count; p++) {
+                if (view.getFloat16(8*p+6,true) !== 1) throw Error('Invalid scene alpha at '+p);
+                for (let c=0;c<3;c++) {
+                    if (view.getFloat16(8*p+2*c,true) !== rgb[3*p+c]) throw Error('FP16 mismatch at '+p);
+                }
+            }
+            continue;
+        }
         for (let p = 0; p < count; p++) {
             if (rgb[3*p] !== file[4*p+r] || rgb[3*p+1] !== file[4*p+1] || rgb[3*p+2] !== file[4*p+2-r]) {
                 throw Error('RGB mismatch in ' + key + ' ' + name + ' at pixel ' + p);
@@ -153,10 +165,16 @@ for (const [index, m] of entries.entries()) {
             const x = 160 + 320 * (i % 4), y = 90 + 180 * Math.floor(i / 4);
             assert.deepEqual([p.x, p.y, p.input], [x, y, m.inputs[i]]);
             for (const name of ['before', 'after']) {
-                const start = 4 * (y * m.width + x) + (name === 'before' ? 0 : 8 * count);
-                const raw = Array.from(native.subarray(start, start + 3));
-                if (m.planes[name].vkFormat === 44) raw.reverse();
-                assert.deepEqual(p.vulkan[name], name === 'after' ? raw : raw.map(v => v / 255));
+                const pixel = y * m.width + x;
+                if (hdr && name === 'before') {
+                    const view = new DataView(native.buffer,native.byteOffset + 8*pixel,8);
+                    assert.deepEqual(p.vulkan.before,[0,2,4].map(offset => view.getFloat16(offset,true)));
+                } else {
+                    const start = 4 * pixel + (name === 'before' ? 0 : (hdr ? 12 : 8) * count);
+                    const raw = Array.from(native.subarray(start, start + 3));
+                    if (m.planes[name].vkFormat === 44) raw.reverse();
+                    assert.deepEqual(p.vulkan[name], name === 'after' ? raw : raw.map(v => v / 255));
+                }
                 for (const source of [p.legacy, p.vulkan, p.ideal]) {
                     const expected = name === 'after' ? source.after :
                         source.before.map(v => Math.round(255 * Math.pow(v / 8, 1 / 2.2)));
@@ -204,9 +222,9 @@ reject(m => m.samples = 4, /metadata/);
 reject(m => m.toneMapping.ev = 1, /metadata/);
 reject(m => m.inputs[0][0] = 1, /metadata/);
 reject(m => m.planes.before.file = '../wrong.raw', /plane description/);
-reject(m => m.planes.after.vkFormat = 97, /plane description/);
+reject(m => m.planes.after.vkFormat = 97, /Invalid capture plane/);
 reject(m => m.planes.background.vkFormat = m.planes.after.vkFormat === 44 ? 37 : 44, /Destination format/);
-reject(m => m.planes.background.bytes--, /plane description/);
+reject(m => m.planes.background.bytes--, /Invalid capture plane/);
 reject(m => m.gpu.deviceId = (m.gpu.deviceId ^ 1) >>> 0, /Inconsistent GPU/);
 reject(m => m.frame = 1, /frame order/, keys[1]);
 reject((m, files) => files.set(m.planes.after.file, Buffer.alloc(0)), /Damaged plane/);
@@ -223,5 +241,18 @@ corrupt('after', 3, /Damaged plane/, false);
 corrupt('background', 3, /Unexpected background/);
 corrupt('before', 1, /scene color/);
 corrupt('after', 1, /tone mapping/);
-corrupt('before', 4 * (472 * 962 + 240) + 1, /scene color/, true, keys[3]);
+const stride = entries[3].planes.before.vkFormat === 97 ? 8 : 4;
+corrupt('before', stride * (472 * 962 + 240) + 1, /scene color/, true, keys[3]);
+if (stride === 8) {
+    for (const value of [1, Infinity, NaN]) {
+        reject((m, files) => {
+            const plane = m.planes.before;
+            const bytes = read(plane.file);
+            // Simulate clipping or a non-finite value on the 8.0 patch.
+            new DataView(bytes.buffer,bytes.byteOffset).setFloat16(8*(450*1280+800),value,true);
+            plane.crc32 = crc32(bytes);
+            files.set(plane.file,bytes);
+        }, /scene color|Non-finite/);
+    }
+}
 console.log('Rejected', failures, 'corrupted exports.');

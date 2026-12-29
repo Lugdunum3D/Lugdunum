@@ -1,5 +1,6 @@
 #include "PbrColorReference.hpp"
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
 using namespace pbr;
@@ -111,6 +112,21 @@ TEST(PbrLegacy, ChartReproducesTheSceneCeilingAndShadowLoss) {
         EXPECT_EQ(evaluateLegacyPipeline(x).stored, 1.);
         EXPECT_EQ(evaluateLegacyPipeline(x, -2.).sdr, 155);
     }
+}
+
+TEST(PbrHdr, ChecksBinary16StorageWithoutClippingOrAllowingAnExtraStep) {
+    for (double value : {0., std::ldexp(1., -24), std::ldexp(1., -14), 0.5, 1., 2., 4., 8., 65504.}) {
+        EXPECT_TRUE(matchesFp16Storage(value, value));
+    }
+    EXPECT_TRUE(matchesFp16Storage(0.18, 0.179931640625));
+    EXPECT_TRUE(matchesFp16Storage(0.18, 0.1800537109375));
+    EXPECT_FALSE(matchesFp16Storage(0.18, 0.18));
+    EXPECT_FALSE(matchesFp16Storage(0.18, 0.18017578125));
+    EXPECT_FALSE(matchesFp16Storage(0.001, 0.));
+    EXPECT_FALSE(matchesFp16Storage(1., 1. - 1. / 2048));
+    EXPECT_FALSE(matchesFp16Storage(8., 1.));
+    EXPECT_FALSE(matchesFp16Storage(8., std::numeric_limits<double>::infinity()));
+    EXPECT_FALSE(matchesFp16Storage(0., std::numeric_limits<double>::quiet_NaN()));
 }
 
 TEST(PbrHdr, ChartRetainsHighlightsUntilPresentation) {

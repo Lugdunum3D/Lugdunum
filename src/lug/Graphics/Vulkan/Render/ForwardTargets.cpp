@@ -17,8 +17,9 @@ namespace Render {
 bool ForwardTargets::init(const API::Device& device, VkFormat swapchainFormat) {
     // The skybox renders directly to the swapchain at 1x and resolves into it with MSAA.
     presentation = swapchainFormat;
-    scene = swapchainFormat;
-    bloom = swapchainFormat;
+    // Both paths feed the same tone mapper, including the additive bloom composite.
+    scene = VK_FORMAT_R16G16B16A16_SFLOAT;
+    bloom = VK_FORMAT_R16G16B16A16_SFLOAT;
     depth = API::Image::findSupportedFormat(device,
         {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT},
         VK_IMAGE_TILING_OPTIMAL, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
@@ -55,8 +56,12 @@ bool ForwardTargets::init(const API::Device& device, VkFormat swapchainFormat) {
         if (format == bloom) {
             features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
         }
-        if (API::Image::findSupportedFormat(device, {format}, VK_IMAGE_TILING_OPTIMAL, features) == VK_FORMAT_UNDEFINED ||
-            !includeLimits(format, colorUsage)) {
+        if (API::Image::findSupportedFormat(device, {format}, VK_IMAGE_TILING_OPTIMAL, features) == VK_FORMAT_UNDEFINED) {
+            LUG_LOG.error("ForwardTargets: missing required {} features (mask {:#x})",
+                          format == scene ? "RGBA16F" : "presentation format", features);
+            return false;
+        }
+        if (!includeLimits(format, colorUsage)) {
             return false;
         }
     }

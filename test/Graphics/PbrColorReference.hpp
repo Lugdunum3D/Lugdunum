@@ -6,8 +6,7 @@
 
 namespace pbr {
 
-// Linear RGB, row-major from the top left. Keep the same input for both
-// pipelines so a future GPU readback can sample the center of each patch.
+// Linear RGB, row-major from the top left. Shared by the CPU and GPU charts.
 using Rgb = std::array<double, 3>;
 constexpr unsigned chartSide = 4;
 constexpr std::array<Rgb, chartSide * chartSide> chart{{
@@ -80,6 +79,18 @@ inline std::uint8_t compositeUnorm8(const Channel& source, double background) {
 
 inline Channel evaluateLegacyPipeline(double linear, double compensationEv = 0.) {
     return evaluateOutput(quantizeUnorm8(linear) / 255., compensationEv);
+}
+
+// Accept either adjacent binary16 value when storage rounds a non-negative
+// linear input. Exactly representable inputs must survive unchanged.
+inline bool matchesFp16Storage(double linear, double stored) {
+    if (!(linear >= 0. && linear <= 65504.)) {
+        return false;
+    }
+    int exponent;
+    std::frexp(linear, &exponent);
+    const double step = std::ldexp(1., exponent < -13 ? -24 : exponent - 11);
+    return stored == std::floor(linear / step) * step || stored == std::ceil(linear / step) * step;
 }
 
 // Ideal floating-point storage. Keep the historical exposure and transfer

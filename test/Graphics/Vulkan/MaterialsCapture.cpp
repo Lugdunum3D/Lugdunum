@@ -358,7 +358,7 @@ int run(int argc, char* argv[]) {
         CHECK(result.frameNumber == number && result.bloomEnabled == bloom);
         CHECK(result.before.width == width && result.after.width == width);
         CHECK(result.before.height == height && result.after.height == height);
-        CHECK(result.before.format == window.getSwapchain().getFormat().format);
+        CHECK(result.before.format == VK_FORMAT_R16G16B16A16_SFLOAT);
         CHECK(result.after.format == window.getSwapchain().getFormat().format);
         checkCenters(result, view, app);
         return result;
@@ -379,13 +379,15 @@ int run(int argc, char* argv[]) {
         CHECK(report.withoutBackgroundOverTolerance > 0);
         CHECK((report.partial > 0) == msaa);
         if (app.subject() == materials::Subject::Grid && !frame.bloomEnabled) {
-            std::array<float, 4> background{}, output{};
-            CHECK(frame.background.rgba(0, 0, background) && frame.after.rgba(0, 0, output));
-            const int clear[] = {3, 4, 6};
-            const int composed[] = {46, 53, 65};
+            std::array<float, 4> input{}, background{}, output{};
+            CHECK(frame.before.rgba(0, 0, input) && frame.background.rgba(0, 0, background) && frame.after.rgba(0, 0, output));
+            const auto color = materials::scene::clearColor();
+            const pbr::Rgb clear{{color.r(), color.g(), color.b()}};
             for (size_t i = 0; i < 3; ++i) {
-                CHECK(pbr::quantizeUnorm8(background[i]) == clear[i]);
-                CHECK(std::abs(pbr::quantizeUnorm8(output[i]) - composed[i]) <= 1);
+                CHECK(pbr::matchesFp16Storage(clear[i], input[i]));
+                CHECK(pbr::quantizeUnorm8(background[i]) == pbr::quantizeUnorm8(clear[i]));
+                const int composed = pbr::compositeUnorm8(pbr::evaluateHdrPipeline(clear[i]), background[i]);
+                CHECK(std::abs(pbr::quantizeUnorm8(output[i]) - composed) <= 1);
             }
         }
     };
@@ -717,14 +719,6 @@ int run(int argc, char* argv[]) {
         CHECK(clean.after.bytes == plain.bytes);
         checkFull(clean, true);
         CHECK(clean.before.bytes != clean.after.bytes);
-        if (clean.before.format == VK_FORMAT_R8G8B8A8_UNORM || clean.before.format == VK_FORMAT_B8G8R8A8_UNORM) {
-            size_t atLimit = 0;
-            const auto& bytes = clean.before.bytes;
-            for (size_t i = 0; i < bytes.size(); i += 4) {
-                atLimit += bytes[i] == 255 || bytes[i + 1] == 255 || bytes[i + 2] == 255;
-            }
-            std::cout << "Input pixels with at least one RGB channel at 255: " << atLimit << '\n';
-        }
         CHECK(capture.request(full));
         const auto marked = take(draw(true), bloom);
         checkFull(marked);

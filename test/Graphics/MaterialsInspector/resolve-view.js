@@ -12,7 +12,7 @@ function setupResolveView() {
         '('+values.map(numeric).join(' / ')+')';
     const ink = v => 'rgb('+v.map(n => Math.round(255*Math.min(1,n))).join(',')+')';
     const curve = $('edgeGraph');
-    let frames, boundaries, edge, loading, standard, graphBounds;
+    let frames, boundaries, edge, loading, standard, graphBounds, hdr;
     let point, center, locked = false, zoom = 32, count = null, channelIndex = 1, phase = 'after';
     const sampleCount = x => leftSamples(edge.line,x,standard);
     const read = (source,x,y) => chartPixel(frames[source],x,y);
@@ -42,8 +42,7 @@ function setupResolveView() {
         place(Math.floor(edge.line), edge.y, false, true);
     }
 
-    // Snap each native pixel to a block of CSS pixels. The RGB planes are
-    // already in display order. Neither gamma nor the source alpha is applied.
+    // Display FP16 inputs on the same 0..8 scale as the chart. Keep native probe values.
     function drawCrop({canvas,field,source,stage}) {
         const w = canvas.width = canvas.clientWidth, h = canvas.height = canvas.clientHeight;
         if (!w || !h) return;
@@ -51,6 +50,7 @@ function setupResolveView() {
         const x0 = Math.floor((w-zoom)/2), y0 = Math.floor((h-zoom)/2);
         const {width,height} = frames[source].m;
         const plane = frames[source].planes[stage];
+        const code = plane instanceof Float32Array ? v => Math.round(255*Math.pow(v/8,1/2.2)) : v => v;
         c.fillStyle = '#10151b';
         c.fillRect(0,0,w,h);
         for (let py=y0%zoom-zoom; py<h; py+=zoom) {
@@ -59,7 +59,7 @@ function setupResolveView() {
             for (let px=x0%zoom-zoom; px<w; px+=zoom) {
                 const x = center.x + (px-x0)/zoom;
                 const p = 3*(y*width+x);
-                c.fillStyle = 'rgb('+plane[p]+','+plane[p+1]+','+plane[p+2]+')';
+                c.fillStyle = 'rgb('+code(plane[p])+','+code(plane[p+1])+','+code(plane[p+2])+')';
                 c.fillRect(px,py,zoom,zoom);
                 if ($('edgeGrid').checked) {
                     c.strokeStyle = 'rgba(12,16,23,.36)';
@@ -140,7 +140,7 @@ function setupResolveView() {
         for (const key of keys) {
             const {before,after} = values[key] || {};
             const cells = $('resolve-'+key).cells;
-            const linear = key === 'ideal' ? before : before?.map(v => v/255);
+            const linear = key === 'legacy' || (!hdr && key !== 'ideal') ? before?.map(v => v/255) : before;
             cells[1].textContent = linear ? rgb(linear.map(v => Math.round(v*1000)/1000)) : '—';
             cells[1].title = linear ? linear.join(' · ') : 'Aucune valeur linéaire disponible';
             cells[2].textContent = after ? rgb(after) : '—';
@@ -153,11 +153,12 @@ function setupResolveView() {
         const {legacy,ideal,late,mean,clipped} = result;
         const c = channelIndex;
         const delta = legacy.after[c]-late[c];
-        const error = gpu.after[c]-legacy.after[c];
+        const error = gpu.after[c]-(hdr ? ideal : legacy).after[c];
         const signed = v => (v>0 ? '+' : '')+numeric(v);
         const channel = ['Rouge','Vert','Bleu'][c];
         $('edgeDiff').textContent = count === null
-            ? channel+' · Moyenne '+numeric(mean[c])+' → GPU '+gpu.before[c]+' / CPU '+legacy.before[c]+' · Δ SDR '+signed(error)
+            ? channel+' · GPU '+numeric(gpu.before[c])+(hdr ? ' / HDR idéal '+numeric(ideal.before[c])
+                : ' / CPU '+legacy.before[c]+' · Moyenne '+numeric(mean[c]))+' · Δ SDR '+signed(error)
             : channel+' · Simulation SDR · '+legacy.after[c]+' contre '+late[c];
         $('edgeReason').textContent = 'Écrêtage linéaire '+numeric(ideal.before[c]-clipped[c])+
             ' · Arrondi CPU '+signed(legacy.before[c]-mean[c])+' · Effet de l’ordre '+signed(delta)+' codes';
@@ -178,10 +179,10 @@ function setupResolveView() {
         const samples = Array.from({length:2*half+1},(_,i) => {
             const x = start+i;
             const ref = resolveModels(edge,sampleCount(x),encode);
-            const value = v => v[phase][channelIndex]/(phase === 'before' ? 255 : 1);
+            const value = (v, unorm) => v[phase][channelIndex]/(phase === 'before' && unorm ? 255 : 1);
             return {
-                single:value(read('single',x,point.y)), msaa:value(read('msaa',x,point.y)),
-                legacy:ref && value(ref.legacy), ideal:ref && ref.ideal[phase][channelIndex],
+                single:value(read('single',x,point.y),!hdr), msaa:value(read('msaa',x,point.y),!hdr),
+                legacy:ref && value(ref.legacy,true), ideal:ref && ref.ideal[phase][channelIndex],
                 late:phase === 'after' && ref ? ref.late[channelIndex] : null
             };
         });
@@ -325,6 +326,7 @@ function setupResolveView() {
             return {m,planes:{before,after}};
         };
         const [single,msaa] = await Promise.all([load(1),load(4)]);
+        hdr = msaa.planes.before instanceof Float32Array;
         standard = msaa.m.standardSampleLocations;
         boundaries = chartBoundaries(msaa.m);
         for (const [i,b] of boundaries.entries()) {
