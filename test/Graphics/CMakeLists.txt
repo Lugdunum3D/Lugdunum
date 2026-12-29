@@ -12,6 +12,8 @@ set(SRC
     ${SRC_ROOT}/FrustumCulling.cpp
     ${SRC_ROOT}/PbrColorReference.cpp
     ${SRC_ROOT}/PbrColorReference.hpp
+    ${SRC_ROOT}/PbrLightingReference.cpp
+    ${SRC_ROOT}/PbrLightingReference.hpp
     ${SRC_ROOT}/PrimitiveBounds.cpp
     ${SRC_ROOT}/RenderScene.cpp
     ${SRC_ROOT}/SceneTest.hpp

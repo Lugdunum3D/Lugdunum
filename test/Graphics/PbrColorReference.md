@@ -12,6 +12,26 @@ The [emissive chart](Vulkan/EmissiveChart.cpp) feeds known linear colors through
 
 The chart stores linear emission in RGBA16F per sample. With MSAA, Forward resolves the scene into a single-sample RGBA16F image. The bloom composite uses the same format. The final pass applies the historical tone curve and gamma, then adds the measured background on the SDR swapchain. Intensities 1 and 4 now survive until tone mapping and produce codes 224 and 255. Both produced 224 in the [UNORM8 baseline](PbrColorBaseline.md).
 
+## Lighting reference and acceptance criteria
+
+[Lighting tests](PbrLightingReference.cpp) exercise a [double-precision reference](PbrLightingReference.hpp) before storage. Run `runGraphicsUnitTests --gtest_filter=PbrLighting.*` from the test binary directory with the runtime libraries on the search path. These tests run without Vulkan. They define targets for shader comparisons and cannot establish shader correctness on their own.
+
+- Use unit directions, linear radiance and perceptual roughness `r`. Apply the material's roughness floor before calling the reference. GGX uses `alpha = r²` and `alpha² = r⁴`. The Smith factors use `k = (1 + r)² / 8` for direct light and `k = r² / 2` for the environment.
+- Test direct lighting at fixed `N·V = N·L = 0.5` with two light azimuths. For a dielectric with albedo 0.5 and roughness 0.5, the two unoccluded responses to unit radiance are 0.076808 and 0.182592. The reference omits the shader's denominator epsilon.
+- The split-sum lookup uses `(N·V, r)` and returns scale A and bias B. Reconstruct the specular response as `F0 * A + B`. Compare the CPU half-vector integral with nine independent light-space integrals to within 0.00001 absolute error per coefficient. This is a CPU quadrature tolerance. Account separately for the GPU sample sequence, texel centers, interpolation and half precision when comparing the actual LUT.
+
+### Comparing the HDR baseline
+
+Use 1280 × 720, fixed camera, no UI, no bloom, and the original tone curve at 0 EV. Capture once without MSAA and once with MSAA 4×. Keep the resolved linear scene, the background before composition and the final SDR image together. Repeat the same frame on the same device to establish reproducibility before changing any equations.
+
+| Scene | Conditions | Control |
+|---|---|---|
+| Materials | Classic grid and textured iron, plus the same grid in Artist Workshop | Separate direct lighting, normal maps and environment lighting |
+| Hello | Khronos helmet in Artist Workshop, front with and without a white directional light, plus the visor without direct light | Use direction (−1, −1, 1) and RGB intensity (2, 2, 2). The front pair must share the same background and coverage |
+| Sponza | Initial atrium view with the sample's three shadow cascades | Inspect masked foliage, double-sided surfaces and stone |
+
+Require finite non-negative HDR radiance, report any half-float maximum, and allow at most one SDR code of error per channel against the CPU tone curve plus the captured background. Require synchronization validation to be active and reject validation warnings or errors. Keep the emissive chart as a lighting-independent control. Compare lighting changes in linear space before judging their visible impact. The original lighting may contain errors, so its highlights are observations rather than expected physical values.
+
 ## Run the validation campaign
 
 See the [Radeon 740M baseline](PbrColorBaseline.md) for measured values and examples of how to compare a new renderer against the historical pipeline.
