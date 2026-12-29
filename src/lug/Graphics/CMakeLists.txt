@@ -332,7 +332,6 @@ set(INC
     ${INCROOT}/Vulkan/Render/DescriptorSetCache/SkyBox.hpp
     ${INCROOT}/Vulkan/Render/Material.hpp
     ${INCROOT}/Vulkan/Render/SkyBox.hpp
-    ${INCROOT}/Vulkan/Render/SkyBox.inl
 
     ${INCROOT}/Vulkan/Gui.hpp
 

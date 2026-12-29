@@ -16,6 +16,8 @@
 #include <lug/Graphics/Vulkan/API/Builder/RenderPass.hpp>
 #include <lug/Graphics/Vulkan/Render/ImageReadback.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
+#include <lug/System/Logger/Logger.hpp>
+#include <lug/System/Logger/OstreamHandler.hpp>
 
 namespace {
 
@@ -290,6 +292,7 @@ void checkGuards(const API::Device& device, const API::CommandPool& pool) {
 } // namespace
 
 int main() {
+    LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
         lug::Graphics::Graphics graphics{"ImageReadback", {1, 0, 0}};
         lug::Graphics::Graphics::InitInfo info{};

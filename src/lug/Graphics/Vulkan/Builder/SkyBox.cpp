@@ -383,14 +383,17 @@ Resource::SharedPtr<::lug::Graphics::Render::SkyBox> build(const ::lug::Graphics
         }
     }
 
-    // Init the skyBox pipeline and mesh only one time
-    ++Render::SkyBox::_skyBoxCount;
-    if (Render::SkyBox::_skyBoxCount == 1) {
-        if (!initBrdfLut(renderer, Render::SkyBox::_brdfLut) ||
-            !initMesh(renderer, Render::SkyBox::_mesh)) {
-            LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::build Can't init skybox pipeline/mesh resources");
+    if (!renderer.getSkyBoxMesh()) {
+        Resource::SharedPtr<::lug::Graphics::Render::Texture> brdfLut;
+        Resource::SharedPtr<::lug::Graphics::Render::Mesh> mesh;
+        if (!initBrdfLut(renderer, brdfLut) || !initMesh(renderer, mesh)) {
+            LUG_LOG.error("SkyBox::build: Can't initialize the shared BRDF LUT and mesh");
             return nullptr;
         }
+
+        // Publish the pair only after both GPU resources are ready. A failed build can retry.
+        renderer._brdfLut = static_cast<Render::Texture*>(brdfLut.get());
+        renderer._skyBoxMesh = static_cast<Render::Mesh*>(mesh.get());
     }
 
     return builder._renderer.getResourceManager()->add<::lug::Graphics::Render::SkyBox>(std::move(resource));

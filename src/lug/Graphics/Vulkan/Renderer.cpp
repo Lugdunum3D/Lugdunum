@@ -68,16 +68,20 @@ Render::Technique::ForwardPools& Renderer::getForwardPools() {
     return *_forwardPools;
 }
 
-void Renderer::destroy() {
-    // Destroy the window
-    _window.reset();
-
+void Renderer::destroyDevice() {
     _forwardPools.reset();
+    _skyBoxMesh = nullptr;
+    _brdfLut = nullptr;
     _resourceManager.reset();
     _pipelines.clear();
 
     _descriptorSetAllocator.destroy();
     _device.destroy();
+}
+
+void Renderer::destroy() {
+    _window.reset();
+    destroyDevice();
 
     // Destroy the report callback if necessary
     {
@@ -119,12 +123,7 @@ bool Renderer::finishInit() {
             _window->destroyRender();
         }
 
-        _forwardPools.reset();
-        _resourceManager.reset();
-        _pipelines.clear();
-
-        _descriptorSetAllocator.destroy();
-        _device.destroy();
+        destroyDevice();
     }
 
     if (!initDevice()) {

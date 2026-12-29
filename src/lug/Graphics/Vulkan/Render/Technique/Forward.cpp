@@ -445,7 +445,7 @@ bool Forward::render(
                         // Get the new (or old) material descriptor set
                         const DescriptorSetCache::DescriptorSet* materialTexturesDescriptorSet = _pools.materialTextureSets.allocate(
                             pipeline->getPipelineAPI(),
-                            [&material]() {
+                            [this, &material]() {
                                 std::vector<const ::lug::Graphics::Vulkan::Render::Texture*> textures;
 
                                 if (material.getPipelineId().baseColorInfo != 0b11) {
@@ -473,7 +473,7 @@ bool Forward::render(
                                 }
 
                                 if (material.getPrefilteredMap() && material.getPrefilteredMap()->getEnvironnementTexture()) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(Render::SkyBox::getBrdfLut().get()));
+                                    textures.push_back(_renderer.getBrdfLut());
                                     textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getPrefilteredMap()->getEnvironnementTexture().get()));
                                 }
 
@@ -611,7 +611,7 @@ bool Forward::render(
 
             frameData.renderCmdBuffer.bindPipeline(pipeline->getPipelineAPI());
 
-            auto& primitiveSet = SkyBox::getMesh()->getPrimitiveSets()[0];
+            auto& primitiveSet = _renderer.getSkyBoxMesh()->getPrimitiveSets()[0];
 
             frameData.renderCmdBuffer.bindVertexBuffers(
                 {static_cast<API::Buffer*>(primitiveSet.position->_data)},
