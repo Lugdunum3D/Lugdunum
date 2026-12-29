@@ -355,6 +355,16 @@ void main() {
     albedo = albedo * inColor2;
     #endif
 
+    #if TEXTURE_NORMAL
+    // Take gradients before an alpha test can discard neighbours of this fragment.
+    const vec2 deltaUvX = dFdx(TEXTURE_NORMAL_UV);
+    const vec2 deltaUvY = dFdy(TEXTURE_NORMAL_UV);
+    # if !IN_TANGENT
+    const vec3 deltaPosX = dFdx(inPositionWorldSpace);
+    const vec3 deltaPosY = dFdy(inPositionWorldSpace);
+    # endif
+    #endif
+
     if (material.alphaCutoff > 0.0 && albedo.a < material.alphaCutoff) {
         discard;
     }
@@ -394,7 +404,8 @@ void main() {
     //////////////////////////////////////////////////////////////////////
 
     // Interpolation (and extrapolation at MSAA edges) does not preserve normal length.
-    const vec3 unitNormal = normalize(inNormalWorldSpace);
+    const bool validNormal = dot(inNormalWorldSpace, inNormalWorldSpace) > 0.0;
+    const vec3 unitNormal = validNormal ? normalize(inNormalWorldSpace) : vec3(0.0, 0.0, 1.0);
 
     #if DOUBLE_SIDED
     const float faceSign = gl_FrontFacing ? 1.0 : -1.0;
@@ -405,33 +416,39 @@ void main() {
     // Keep the geometric normal when the tangent frame is degenerate.
     vec3 normalWorldSpace = faceSign * unitNormal;
     #if TEXTURE_NORMAL
-    // Get the normal from the texture in tangent space and scale it
-    vec3 normalTangentSpace = 2.0 * texture(textureNormal, TEXTURE_NORMAL_UV).rgb - 1.0;
-    normalTangentSpace = normalize(normalTangentSpace * vec3(material.normalTextureScale, material.normalTextureScale, 1.0));
+    vec3 normalTangentSpace = 2.0 * textureGrad(textureNormal, TEXTURE_NORMAL_UV, deltaUvX, deltaUvY).rgb - 1.0;
+    normalTangentSpace.xy *= material.normalTextureScale;
 
     # if IN_TANGENT
     const vec3 tangentDirection = inTangent.xyz;
-    const float handedness = sign(inTangent.w);
     # else
-    const vec3 deltaPosX = dFdx(inPositionWorldSpace);
-    const vec3 deltaPosY = dFdy(inPositionWorldSpace);
-    const vec2 deltaUvX = dFdx(TEXTURE_NORMAL_UV);
-    const vec2 deltaUvY = dFdy(TEXTURE_NORMAL_UV);
-
-    // The derivative cross term changes sign on back faces. Keep the tangent frame consistent.
-    const vec3 tangentDirection = faceSign * (deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
-    const float uvDeterminant = deltaUvX.s * deltaUvY.t - deltaUvX.t * deltaUvY.s;
-    const float handedness = uvDeterminant == 0.0 ? 0.0 : -1.0;
+    // Only the sign of the UV Jacobian survives normalization. Mirroring U or V
+    // changes this sign independently of whether we see the back of the face.
+    // Collinear UVs can leave a small rounding residual. Test cancellation
+    // relative to the products so scaling either UV axis preserves the result.
+    const float a = deltaUvX.s * deltaUvY.t;
+    const float b = deltaUvX.t * deltaUvY.s;
+    const float determinant = a - b;
+    const float uvSign = abs(determinant) > 1e-4 * (abs(a) + abs(b)) ? sign(determinant) : 0.0;
+    const vec3 tangentDirection = uvSign * (deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
+    const vec3 vDirection = uvSign * (deltaPosY * deltaUvX.s - deltaPosX * deltaUvY.s);
     # endif
 
     // Gram-Schmidt via (N x T) x N. Use a relative threshold since UV derivatives vary in scale.
     const vec3 perpendicular = cross(unitNormal, tangentDirection);
-    const bool validTangent = handedness != 0.0 &&
-        dot(perpendicular, perpendicular) > 1e-8 * dot(tangentDirection, tangentDirection);
-    if (validTangent) {
+    # if IN_TANGENT
+    const float handedness = sign(inTangent.w);
+    # else
+    // glTF V points down the image, normal-map +Y points up.
+    const float handedness = -sign(dot(perpendicular, vDirection));
+    # endif
+    const float lengthSquared = dot(perpendicular, perpendicular);
+    if (validNormal && handedness != 0.0 && lengthSquared > 1e-8 * dot(tangentDirection, tangentDirection) &&
+        dot(normalTangentSpace, normalTangentSpace) > 0.0) {
         const vec3 tangent = normalize(cross(perpendicular, unitNormal));
         const vec3 bitangent = handedness * cross(unitNormal, tangent);
         const mat3 tbn = mat3(tangent, bitangent, unitNormal);
+        normalTangentSpace = normalize(normalTangentSpace);
         normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
     }
     #endif
