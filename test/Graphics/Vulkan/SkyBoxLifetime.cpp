@@ -7,6 +7,8 @@
 #include <lug/Graphics/ResourceManager.hpp>
 #include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
+#include <lug/System/Logger/Logger.hpp>
+#include <lug/System/Logger/OstreamHandler.hpp>
 
 namespace {
 
@@ -21,7 +23,9 @@ auto load(Renderer& renderer, const char* filename) {
     return builder.build();
 }
 
-void checkEnvironments(Renderer& renderer, const char* invalid) {
+void checkEnvironments(Renderer& renderer) {
+    constexpr char invalid[] = "invalid-skybox.hdr";
+    CHECK(std::ifstream(invalid).good());
     CHECK(!renderer.getSkyBoxMesh() && !renderer.getBrdfLut());
     const auto* resources = renderer.getResourceManager();
     const auto initial = resources->getStats();
@@ -29,20 +33,21 @@ void checkEnvironments(Renderer& renderer, const char* invalid) {
     CHECK(!renderer.getSkyBoxMesh() && !renderer.getBrdfLut());
     CHECK(resources->getStats().total == initial.total);
 
-    auto workshop = load(renderer, "lighting/artist_workshop_2k.hdr");
+    auto monument = load(renderer, "monument-skybox.hdr");
     const auto* mesh = renderer.getSkyBoxMesh();
     const auto* lut = renderer.getBrdfLut();
-    CHECK(workshop && mesh && lut);
-    CHECK(workshop->createIrradianceMap(renderer));
-    CHECK(workshop->createPrefilteredMap(renderer));
+    CHECK(monument && mesh && lut);
+    CHECK(monument->createIrradianceMap(renderer));
+    CHECK(monument->createPrefilteredMap(renderer));
     CHECK(!load(renderer, invalid));
     CHECK(renderer.getSkyBoxMesh() == mesh && renderer.getBrdfLut() == lut);
 
     const auto before = resources->getStats();
-    auto garage = load(renderer, "lighting/garage.hdr");
-    CHECK(garage && garage->getEnvironnementTexture().get() != workshop->getEnvironnementTexture().get());
-    CHECK(garage->createIrradianceMap(renderer));
-    CHECK(garage->createPrefilteredMap(renderer));
+    auto tiny = load(renderer, "tiny-skybox.hdr");
+    CHECK(tiny && tiny->getEnvironnementTexture().get() != monument->getEnvironnementTexture().get());
+    CHECK(tiny->getEnvironnementTexture()->getWidth() == 1 && tiny->getEnvironnementTexture()->getHeight() == 1);
+    CHECK(tiny->createIrradianceMap(renderer));
+    CHECK(tiny->createPrefilteredMap(renderer));
     CHECK(renderer.getSkyBoxMesh() == mesh && renderer.getBrdfLut() == lut);
     // Only the environment and its two derived maps, each with a texture and a skybox.
     const auto after = resources->getStats();
@@ -51,18 +56,18 @@ void checkEnvironments(Renderer& renderer, const char* invalid) {
     std::cout << "PASS failed loads, retry and shared mesh/LUT across two environments\n";
 }
 
-void checkRenderer(const char* invalid, bool recreate) {
+void checkRenderer(const char* shadersRoot, bool recreate) {
     lug::Graphics::Graphics graphics{"SkyBoxLifetime", {1, 0, 0}};
     lug::Graphics::Graphics::InitInfo info{};
     info.rendererType = lug::Graphics::Renderer::Type::Vulkan;
-    info.rendererInitInfo.shadersRoot = "shaders/";
+    info.rendererInitInfo.shadersRoot = shadersRoot;
     info.mandatoryModules = {lug::Graphics::Module::Type::Core};
     CHECK(graphics.init(info));
     auto& renderer = static_cast<Renderer&>(*graphics.getRenderer());
-    checkEnvironments(renderer, invalid);
+    checkEnvironments(renderer);
     if (recreate) {
         CHECK(graphics.finishInit());
-        checkEnvironments(renderer, invalid);
+        checkEnvironments(renderer);
         std::cout << "PASS device recreation on the same renderer\n";
     }
 }
@@ -70,8 +75,9 @@ void checkRenderer(const char* invalid, bool recreate) {
 } // namespace
 
 int main(int argc, char** argv) {
+    LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
-        CHECK(argc == 2 && std::ifstream(argv[1]).good());
+        CHECK(argc == 2);
         for (bool recreate : {true, false}) {
             checkRenderer(argv[1], recreate);
             const auto stats = DeviceMemory::getStats();

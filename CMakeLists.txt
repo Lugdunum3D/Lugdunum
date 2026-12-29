@@ -109,6 +109,8 @@ endif()
 option(BUILD_GPU_TESTS "Build Vulkan tests, including windowed checks when samples are enabled" OFF)
 if(BUILD_GPU_TESTS)
     enable_testing()
+    # The Vulkan debug callback routes warnings and errors through LUG_LOG.
+    set(validation_failures "Validation Error|Validation Warning|SYNC-HAZARD|VUID-|DebugReport:")
     add_executable(lug-image-readback-tests test/Graphics/Vulkan/ImageReadback.cpp)
     target_link_libraries(lug-image-readback-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
     set_target_properties(lug-image-readback-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
@@ -116,9 +118,24 @@ if(BUILD_GPU_TESTS)
     set_tests_properties(graphics.image-readback PROPERTIES
         LABELS "gpu;vulkan"
         TIMEOUT 60
-        FAIL_REGULAR_EXPRESSION "Validation Error|SYNC-HAZARD|VUID-")
+        FAIL_REGULAR_EXPRESSION "${validation_failures}")
 
     if(BUILD_SAMPLES)
+        # Only the compiled shaders are needed from the samples.
+        add_executable(lug-skybox-lifetime-tests test/Graphics/Vulkan/SkyBoxLifetime.cpp)
+        target_link_libraries(lug-skybox-lifetime-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
+        add_dependencies(lug-skybox-lifetime-tests lug-sample-shaders)
+        set_target_properties(lug-skybox-lifetime-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
+        configure_file(resources/textures/Road_to_MonumentValley/Environnement.hdr monument-skybox.hdr COPYONLY)
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/invalid-skybox.hdr" CONTENT "#?RADIANCE\nInvalid header\n")
+        # One uncompressed RGBE pixel (64, 64, 64, 126).
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tiny-skybox.hdr"
+             CONTENT "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n@@@~" NEWLINE_STYLE UNIX)
+        add_test(NAME graphics.skybox-lifetime COMMAND lug-skybox-lifetime-tests "${PROJECT_BINARY_DIR}/samples/compiled-shaders/")
+        set_tests_properties(graphics.skybox-lifetime PROPERTIES
+            LABELS "gpu;vulkan" TIMEOUT 60 RUN_SERIAL TRUE
+            FAIL_REGULAR_EXPRESSION "${validation_failures}")
+
         add_executable(lug-hello-lighting-tests test/Graphics/Vulkan/HelloLighting.cpp
             samples/hello/src/Application.cpp samples/common/LightingPreset.cpp)
         target_include_directories(lug-hello-lighting-tests PRIVATE samples/hello/include)
@@ -192,17 +209,6 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(lighting-${light}-msaa lug-materials-capture-tests --lighting=${light} --msaa)
         endforeach()
         if("workshop" IN_LIST LUG_MATERIALS_LIGHTS AND "garage" IN_LIST LUG_MATERIALS_LIGHTS)
-            add_executable(lug-skybox-lifetime-tests test/Graphics/Vulkan/SkyBoxLifetime.cpp)
-            target_link_libraries(lug-skybox-lifetime-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
-            add_dependencies(lug-skybox-lifetime-tests materials)
-            set_target_properties(lug-skybox-lifetime-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:materials>")
-            file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/invalid-skybox.hdr" CONTENT "#?RADIANCE\nInvalid header\n")
-            add_test(NAME graphics.skybox-lifetime COMMAND lug-skybox-lifetime-tests "${CMAKE_CURRENT_BINARY_DIR}/invalid-skybox.hdr"
-                     WORKING_DIRECTORY "$<TARGET_FILE_DIR:materials>")
-            set_tests_properties(graphics.skybox-lifetime PROPERTIES
-                LABELS "gpu;vulkan" TIMEOUT 60 RUN_SERIAL TRUE
-                FAIL_REGULAR_EXPRESSION "Validation Error|Validation Warning|SYNC-HAZARD|VUID-")
-
             lug_test_capture(lighting-switch lug-materials-capture-tests --switch-lighting)
             lug_test_capture(lighting-switch-msaa lug-materials-capture-tests --switch-lighting --msaa)
             lug_test_capture(lighting-stress lug-materials-capture-tests --stress-lighting --export "${CMAKE_CURRENT_BINARY_DIR}")
