@@ -849,7 +849,7 @@ bool BloomPass::initHdrPipeline() {
     {
         API::Builder::RenderPass renderPassBuilder(_renderer.getDevice());
 
-        auto colorFormat = _window.getSwapchain().getFormat().format;
+        const auto colorFormat = _window.getForwardTargets().presentation;
         const VkSampleCountFlagBits nbSamples = VK_SAMPLE_COUNT_1_BIT;
         const VkAttachmentDescription colorAttachment{
             /* colorAttachment.flags */ 0,
@@ -997,7 +997,7 @@ bool BloomPass::initBlendPipeline() {
     {
         API::Builder::RenderPass renderPassBuilder(_renderer.getDevice());
 
-        auto colorFormat = _window.getSwapchain().getFormat().format;
+        const auto colorFormat = _window.getForwardTargets().bloom;
         const VkSampleCountFlagBits nbSamples = VK_SAMPLE_COUNT_1_BIT;
         const VkAttachmentDescription colorAttachment{
             /* colorAttachment.flags */ 0,
@@ -1158,7 +1158,7 @@ bool BloomPass::initBlurPipeline(API::GraphicsPipeline& pipeline, int blurDirect
     {
         API::Builder::RenderPass renderPassBuilder(_renderer.getDevice());
 
-        auto colorFormat = _window.getSwapchain().getFormat().format;
+        const auto colorFormat = _window.getForwardTargets().bloom;
         const VkSampleCountFlagBits nbSamples = VK_SAMPLE_COUNT_1_BIT;
         const VkAttachmentDescription colorAttachment{
             /* colorAttachment.flags */ 0,
@@ -1304,71 +1304,35 @@ bool BloomPass::initBlurPass() {
 
     // Create images
     {
-        const VkSampleCountFlagBits nbSamples = VK_SAMPLE_COUNT_1_BIT;
-
+        const auto& sceneExtent = _forward.getSceneOffscreenImage(0).getExtent();
+        const VkExtent3D fullExtent{sceneExtent.width, sceneExtent.height, 1};
+        const VkExtent3D halfExtent{std::max(1u, sceneExtent.width / 2), std::max(1u, sceneExtent.height / 2), 1};
         API::Builder::Image imageBuilder(device);
 
-        imageBuilder.setUsage(VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-        imageBuilder.setPreferedFormats({_window.getSwapchain().getFormat().format});
+        imageBuilder.setUsage(ForwardTargets::colorUsage);
+        imageBuilder.setPreferedFormats({_window.getForwardTargets().bloom});
         imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
         imageBuilder.setQueueFamilyIndices({ _transferQueue->getQueueFamily()->getIdx(), _graphicsQueue->getQueueFamily()->getIdx() });
         imageBuilder.setTiling(VK_IMAGE_TILING_OPTIMAL);
-        imageBuilder.setSampleCount(nbSamples);
+        imageBuilder.setSampleCount(VK_SAMPLE_COUNT_1_BIT);
 
         for (uint32_t i = 0; i < frameDataSize; ++i) {
-
-            // Blur images
-            {
-                _framesData[i].blurPasses.resize(2);
-                // 0
-                {
-                    VkExtent3D extent{
-                        /* extent.width */ static_cast<uint32_t>(_forward.getSceneOffscreenImage(0).getExtent().width),
-                        /* extent.height */ static_cast<uint32_t>(_forward.getSceneOffscreenImage(0).getExtent().height),
-                        /* extent.depth */ 1
-                    };
-                    imageBuilder.setExtent(extent);
-
-                    VkResult result{VK_SUCCESS};
-                    if (!imageBuilder.build(_framesData[i].blurPasses[0].images[0], &result) ||
-                        !imageBuilder.build(_framesData[i].blurPasses[0].images[1], &result)) {
-                        LUG_LOG.error("BloomPass::initBlurPass: Can't create blur offscreen images: {}", result);
-                        return false;
-                    }
-                }
-
-                // 1
-                {
-                    VkExtent3D extent{
-                        /* extent.width */ std::max(1u, _forward.getSceneOffscreenImage(0).getExtent().width / 2),
-                        /* extent.height */ std::max(1u, _forward.getSceneOffscreenImage(0).getExtent().height / 2),
-                        /* extent.depth */ 1
-                    };
-                    imageBuilder.setExtent(extent);
-
-                    VkResult result{VK_SUCCESS};
-                    if (!imageBuilder.build(_framesData[i].blurPasses[1].images[0], &result) ||
-                        !imageBuilder.build(_framesData[i].blurPasses[1].images[1], &result)) {
-                        LUG_LOG.error("BloomPass::initBlurPass: Can't create blur offscreen images: {}", result);
-                        return false;
-                    }
+            auto& frame = _framesData[i];
+            frame.blurPasses.resize(2);
+            VkResult result{VK_SUCCESS};
+            for (size_t level = 0; level < frame.blurPasses.size(); ++level) {
+                imageBuilder.setExtent(level == 0 ? fullExtent : halfExtent);
+                auto& images = frame.blurPasses[level].images;
+                if (!imageBuilder.build(images[0], &result) || !imageBuilder.build(images[1], &result)) {
+                    LUG_LOG.error("BloomPass::initBlurPass: Can't create blur offscreen images: {}", result);
+                    return false;
                 }
             }
 
-            // Blend image
-            {
-                VkExtent3D extent{
-                    /* extent.width */ _forward.getSceneOffscreenImage(0).getExtent().width,
-                    /* extent.height */ _forward.getSceneOffscreenImage(0).getExtent().height,
-                    /* extent.depth */ 1
-                };
-                imageBuilder.setExtent(extent);
-
-                VkResult result{VK_SUCCESS};
-                if (!imageBuilder.build(_framesData[i].blendPass.image, &result)) {
-                    LUG_LOG.error("BloomPass::initBlurPass: Can't create blend offscreen images: {}", result);
-                    return false;
-                }
+            imageBuilder.setExtent(fullExtent);
+            if (!imageBuilder.build(frame.blendPass.image, &result)) {
+                LUG_LOG.error("BloomPass::initBlurPass: Can't create blend offscreen images: {}", result);
+                return false;
             }
 
             // Add images to device memory
@@ -1451,7 +1415,7 @@ bool BloomPass::initBlurPass() {
                     VkResult result{VK_SUCCESS};
                     API::Builder::ImageView imageViewBuilder(device, blurPass.images[0]);
 
-                    imageViewBuilder.setFormat(_window.getSwapchain().getFormat().format);
+                    imageViewBuilder.setFormat(blurPass.images[0].getFormat());
 
                     if (!imageViewBuilder.build(blurPass.imagesViews[0], &result)) {
                         LUG_LOG.error("BloomPass::initBlurPass: Can't create blur[0] offscreen image view: {}", result);
@@ -1464,7 +1428,7 @@ bool BloomPass::initBlurPass() {
                     VkResult result{VK_SUCCESS};
                     API::Builder::ImageView imageViewBuilder(device, blurPass.images[1]);
 
-                    imageViewBuilder.setFormat(_window.getSwapchain().getFormat().format);
+                    imageViewBuilder.setFormat(blurPass.images[1].getFormat());
 
                     if (!imageViewBuilder.build(blurPass.imagesViews[1], &result)) {
                         LUG_LOG.error("BloomPass::initBlurPass: Can't create blur[1] offscreen image view: {}", result);
@@ -1478,7 +1442,7 @@ bool BloomPass::initBlurPass() {
                 VkResult result{VK_SUCCESS};
                 API::Builder::ImageView imageViewBuilder(device, _framesData[i].blendPass.image);
 
-                imageViewBuilder.setFormat(_window.getSwapchain().getFormat().format);
+                imageViewBuilder.setFormat(_framesData[i].blendPass.image.getFormat());
 
                 if (!imageViewBuilder.build(_framesData[i].blendPass.imageView, &result)) {
                     LUG_LOG.error("BloomPass::initBlurPass: Can't create blend offscreen image view: {}", result);

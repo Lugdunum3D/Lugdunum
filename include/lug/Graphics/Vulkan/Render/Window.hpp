@@ -12,6 +12,7 @@
 #include <lug/Graphics/Vulkan/API/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/API/Surface.hpp>
 #include <lug/Graphics/Vulkan/API/Swapchain.hpp>
+#include <lug/Graphics/Vulkan/Render/ForwardTargets.hpp>
 #include <lug/Graphics/Vulkan/Render/SwapchainStatus.hpp>
 #include <lug/Graphics/Vulkan/Vulkan.hpp>
 #include <lug/Graphics/Vulkan/Gui.hpp>
@@ -72,6 +73,7 @@ public:
     FrameStatus endFrame() override final;
 
     const API::Swapchain& getSwapchain() const;
+    const ForwardTargets& getForwardTargets() const { return _forwardTargets; }
     // Valid between successful acquisition and presentation of this frame.
     const API::Image& getCurrentImage() const { return _swapchain.getImages()[_currentImageIndex]; }
 
@@ -116,6 +118,7 @@ private:
     lug::Graphics::Vulkan::Renderer& _renderer;
     API::Surface _surface{};
     API::Swapchain _swapchain{};
+    ForwardTargets _forwardTargets{};
     SwapchainStatus _swapchainStatus{};
 
     const API::Queue* _presentQueue{nullptr};
