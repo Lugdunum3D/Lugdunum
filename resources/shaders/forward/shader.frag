@@ -393,6 +393,9 @@ void main() {
     // CALCULATE THE FINAL NORMAL WITH THE NORMAL MAP
     //////////////////////////////////////////////////////////////////////
 
+    // Interpolation (and extrapolation at MSAA edges) does not preserve normal length.
+    const vec3 unitNormal = normalize(inNormalWorldSpace);
+
     #if DOUBLE_SIDED
     const float faceSign = gl_FrontFacing ? 1.0 : -1.0;
     #else
@@ -407,7 +410,7 @@ void main() {
     // Compute the matrix to transform the normal from tangent space to world space
     # if IN_TANGENT
     const vec3 tangent = normalize(inTangent.xyz);
-    const vec3 bitangent = normalize(cross(inNormalWorldSpace, tangent) * inTangent.w);
+    const vec3 bitangent = normalize(cross(unitNormal, tangent) * inTangent.w);
     # else
     const vec3 deltaPosX = dFdx(inPositionWorldSpace);
     const vec3 deltaPosY = dFdy(inPositionWorldSpace);
@@ -416,15 +419,15 @@ void main() {
 
     // The derivative cross term changes sign on back faces. Keep the tangent frame consistent.
     const vec3 tangent = faceSign * normalize(deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
-    const vec3 bitangent = -normalize(cross(inNormalWorldSpace, tangent));
+    const vec3 bitangent = -normalize(cross(unitNormal, tangent));
     # endif
 
-    const mat3 tbn = mat3(tangent, bitangent, inNormalWorldSpace);
+    const mat3 tbn = mat3(tangent, bitangent, unitNormal);
 
     // Transform the normal from tangent space to world space
     const vec3 normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
     #else
-    const vec3 normalWorldSpace = faceSign * inNormalWorldSpace;
+    const vec3 normalWorldSpace = faceSign * unitNormal;
     #endif
 
     #if DISPLAY_MODE == 2
