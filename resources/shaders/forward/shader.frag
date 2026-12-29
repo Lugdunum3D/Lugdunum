@@ -402,15 +402,16 @@ void main() {
     const float faceSign = 1.0;
     #endif
 
+    // Keep the geometric normal when the tangent frame is degenerate.
+    vec3 normalWorldSpace = faceSign * unitNormal;
     #if TEXTURE_NORMAL
     // Get the normal from the texture in tangent space and scale it
     vec3 normalTangentSpace = 2.0 * texture(textureNormal, TEXTURE_NORMAL_UV).rgb - 1.0;
     normalTangentSpace = normalize(normalTangentSpace * vec3(material.normalTextureScale, material.normalTextureScale, 1.0));
 
-    // Compute the matrix to transform the normal from tangent space to world space
     # if IN_TANGENT
-    const vec3 tangent = normalize(inTangent.xyz);
-    const vec3 bitangent = normalize(cross(unitNormal, tangent) * inTangent.w);
+    const vec3 tangentDirection = inTangent.xyz;
+    const float handedness = sign(inTangent.w);
     # else
     const vec3 deltaPosX = dFdx(inPositionWorldSpace);
     const vec3 deltaPosY = dFdy(inPositionWorldSpace);
@@ -418,16 +419,21 @@ void main() {
     const vec2 deltaUvY = dFdy(TEXTURE_NORMAL_UV);
 
     // The derivative cross term changes sign on back faces. Keep the tangent frame consistent.
-    const vec3 tangent = faceSign * normalize(deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
-    const vec3 bitangent = -normalize(cross(unitNormal, tangent));
+    const vec3 tangentDirection = faceSign * (deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
+    const float uvDeterminant = deltaUvX.s * deltaUvY.t - deltaUvX.t * deltaUvY.s;
+    const float handedness = uvDeterminant == 0.0 ? 0.0 : -1.0;
     # endif
 
-    const mat3 tbn = mat3(tangent, bitangent, unitNormal);
-
-    // Transform the normal from tangent space to world space
-    const vec3 normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
-    #else
-    const vec3 normalWorldSpace = faceSign * unitNormal;
+    // Gram-Schmidt via (N x T) x N. Use a relative threshold since UV derivatives vary in scale.
+    const vec3 perpendicular = cross(unitNormal, tangentDirection);
+    const bool validTangent = handedness != 0.0 &&
+        dot(perpendicular, perpendicular) > 1e-8 * dot(tangentDirection, tangentDirection);
+    if (validTangent) {
+        const vec3 tangent = normalize(cross(perpendicular, unitNormal));
+        const vec3 bitangent = handedness * cross(unitNormal, tangent);
+        const mat3 tbn = mat3(tangent, bitangent, unitNormal);
+        normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
+    }
     #endif
 
     #if DISPLAY_MODE == 2
