@@ -529,6 +529,41 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
     CHECK(ok);
 }
 
+void checkLightRange(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene) {
+    // Orthographic x in [-1.5, 1.5]. Both local centres lie outside the view.
+    // The centre of the panel is sqrt(5) from each lamp, the eye is sqrt(53) away.
+    addPanel(renderer, scene, "receiver", 0.f, -8.f, 1.4f, makeWhite(renderer));
+    gfx::Builder::Light builder{renderer};
+    builder.setConstantAttenuation(1.f);
+    builder.setLinearAttenuation(0.f);
+    builder.setQuadraticAttenuation(0.f);
+    const auto add = [&](const char* name, Light::Type type, float x, const lug::Math::Vec4f& color) {
+        builder.setType(type);
+        builder.setColor(color);
+        auto light = builder.build();
+        CHECK(light);
+        light->setDistance(2.5f);
+        auto& node = addNode(scene, name);
+        node.setPosition({x, 0.f, -7.f});
+        node.attachLight(light);
+    };
+    add("point", Light::Type::Point, 2.f, {1, 0, 0, 1});
+    builder.setDirection(lug::Math::normalize(Vec3{2, 0, -1}));
+    builder.setFalloffAngle(0.5f);
+    builder.setFalloffExponent(2.f);
+    add("spot", Light::Type::Spot, -2.f, {0, 1, 0, 1});
+    builder.setDirection({0, 0, -1});
+    add("sun", Light::Type::Directional, 30.f, {0, 0, 1, 1});
+    add("ambient", Light::Type::Ambient, -30.f, {0, 0, 0.125f, 1});
+
+    const double nl = 1. / std::sqrt(5.);
+    const double nh = std::sqrt((1. + nl) / 2.);
+    const double local = pbr::direct(1., nl, nh, nh, 0.5, 1., 0.);
+    const double global = 0.125 + pbr::direct(1., 1., 1., 1., 0.5, 1., 0.);
+    const auto frame = readFrame(renderer, window, capture);
+    CHECK(checkPixel(frame, "Range", 4, frame.before.width / 2, {local, local, global}));
+}
+
 void checkLightViews(vk::Renderer& renderer, vk::Render::Window& window, vk::Render::View& first,
                      gfx::Scene::Scene& scene, gfx::Builder::Camera& camera) {
     auto other = gfx::Builder::Scene{renderer}.build();
@@ -587,7 +622,7 @@ int run(int argc, char** argv) {
     const std::string mode = tangents ? "" : argv[1];
     CHECK(tangents || (args == 3 && (mode == "--ibl" || mode == "--light-accumulation")) ||
           (args == 2 && (mode == "--direct" || mode == "--light-bloom" ||
-                         mode == "--light-sources" || mode == "--light-views")));
+                         mode == "--light-sources" || mode == "--light-views" || mode == "--light-range")));
     ProbeApp app{tangents, msaa};
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
@@ -621,6 +656,8 @@ int run(int argc, char** argv) {
         checkLightBloom(renderer, window, *capture, *scene);
     } else if (mode == "--light-sources") {
         checkLightSources(renderer, window, *capture, *scene);
+    } else if (mode == "--light-range") {
+        checkLightRange(renderer, window, *capture, *scene);
     } else if (mode == "--light-views") {
         checkLightViews(renderer, window, view, *scene, camera);
     } else if (tangents) {
