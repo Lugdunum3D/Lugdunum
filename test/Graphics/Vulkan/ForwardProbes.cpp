@@ -91,12 +91,6 @@ auto buildQuad(vk::Renderer& renderer, const std::array<Vec3, 4>& points, const 
 }
 
 void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene) {
-    gfx::Builder::Light light{renderer};
-    light.setType(gfx::Render::Light::Type::Ambient);
-    auto ambient = light.build();
-    CHECK(ambient);
-    scene.getRoot().attachLight(ambient);
-
     // Nonzero, distinct X and Y reveal either axis being flipped or swapped.
     constexpr unsigned char pixel[]{204, 229, 230, 255};
     gfx::Builder::Texture texture{renderer};
@@ -192,16 +186,17 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
 void checkLighting(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene,
                    const char* skyPath) {
     const bool ibl = skyPath != nullptr;
-    gfx::Builder::Light light{renderer};
-    light.setType(ibl ? gfx::Render::Light::Type::Ambient : gfx::Render::Light::Type::Directional);
     // Oblique incidence distinguishes Schlick at V.H from both N.V and a constant F0.
     const Vec3 l{0.96f, 0.f, -0.28f};
-    light.setDirection({-l.x(), -l.y(), -l.z()});
-    const float power = ibl ? 0.f : 1.f;
-    light.setColor({power, power, power, 1.f});
-    auto lamp = light.build();
-    CHECK(lamp);
-    scene.getRoot().attachLight(lamp);
+    if (!ibl) {
+        gfx::Builder::Light light{renderer};
+        light.setType(gfx::Render::Light::Type::Directional);
+        light.setDirection({-l.x(), -l.y(), -l.z()});
+        light.setColor({1.f, 1.f, 1.f, 1.f});
+        auto lamp = light.build();
+        CHECK(lamp);
+        scene.getRoot().attachLight(lamp);
+    }
 
     gfx::Resource::SharedPtr<gfx::Render::SkyBox> prefiltered;
     if (ibl) {
@@ -437,10 +432,10 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
 
     // Distinct positions keep even the inactive records distinguishable. Only
     // the indexed emitter can produce red. Check RGB independently of blending.
-    std::array<gfx::Scene::Node*, 256> points{};
+    std::array<gfx::Scene::Node*, 820> points{};
     for (unsigned i = 0; i < points.size(); ++i) {
         points[i] = &addNode(scene, "point" + std::to_string(i));
-        points[i]->setPosition({0.f, 0.f, -1.f - i / 64.f});
+        points[i]->setPosition({0.f, 0.f, -1.f - i / 256.f});
     }
     const auto sample = [&](const char* label, unsigned index, std::array<double, 3> color) {
         const auto frame = readFrame(renderer, window, capture);
@@ -457,6 +452,20 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
         for (auto* node : points) node->attachLight(nullptr);
         sample("Empty", count, {0., 0., 0.});
     }
+
+    // Exercise the tail across the old 80-byte record's 64 KiB boundary.
+    // The last point is two units from the receiver, with attenuation 1 + 2 + 4.
+    red->setLinearAttenuation(1.f);
+    red->setQuadraticAttenuation(1.f);
+    for (unsigned count : {819u, 820u}) {
+        for (unsigned i = 0; i + 1 < count; ++i) points[i]->attachLight(dark);
+        points[count - 1]->setPosition({0.f, 0.f, -6.f});
+        points[count - 1]->attachLight(red);
+        sample("Attenuated tail", count, {direct / 7., 0., 0.});
+    }
+    for (auto* node : points) node->attachLight(nullptr);
+    red->setLinearAttenuation(0.f);
+    red->setQuadraticAttenuation(0.f);
 
     // A red point, a green point and a blue spot straddle two old batch boundaries.
     for (unsigned i = 0; i < 129; ++i) points[i]->attachLight(dark);

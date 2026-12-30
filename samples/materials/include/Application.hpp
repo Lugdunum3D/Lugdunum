@@ -70,7 +70,6 @@ private:
         lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> light;
     };
     std::array<PointLight, 4> _points;
-    lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _blackAmbient;
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _sun;
     bool _autoOrbit{false};
     materials::Orbit _orbit;

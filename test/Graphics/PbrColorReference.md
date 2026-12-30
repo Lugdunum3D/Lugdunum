@@ -139,7 +139,7 @@ cmake --build build --target lug-emissive-chart-tests
 ctest --test-dir build -V -R graphics.capture.emissive-chart
 ```
 
-The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. A black ambient light activates one Forward light batch. The exported frames contain no textures, environment, shadows, bloom or UI. CTest runs `graphics.capture.emissive-chart` with single sampling and `graphics.capture.emissive-chart-msaa` with `--msaa` for MSAA 4×.
+The test draws the [reference chart](PbrColorReference.hpp) through the regular PBR shader at 1280 × 720. An orthographic camera sees 16 instances of one quad. The scene has no lights, so its only source of radiance is material emission. The exported frames contain no textures, environment, shadows, bloom or UI. CTest runs `graphics.capture.emissive-chart` with single sampling and `graphics.capture.emissive-chart-msaa` with `--msaa` for MSAA 4×.
 
 For each 16 × 16 center region, the test reads three planes of the same frame at 0 EV. The destination must be black with zero alpha under the geometry. Its clear alpha of one would reveal a missing patch even for black emission. Scene RGB must equal the emission when exactly representable in binary16. Otherwise either adjacent binary16 value is valid. The final output must be within one code per channel of both the curve applied to the measured scene and the ideal HDR prediction from the source. The log lists the first frame's center values and the maximum errors over 4,096 pixels per capture.
 
