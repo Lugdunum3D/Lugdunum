@@ -20,6 +20,7 @@ public:
 
 private:
     bool initScene();
+    bool initLanterns();
     void resetCamera();
     void drawOverlay();
 
@@ -28,6 +29,7 @@ private:
     lug::Graphics::Scene::Node* _camera{nullptr};
     lug::Core::FreeMovement _cameraMover;
     lug::Core::Input::ActionId _resetCamera;
+    lug::Core::Input::ActionId _toggleBloom;
     lug::Core::Input::ActionId _toggleGui;
     lug::Core::Input::ActionId _toggleBounds;
     lug::Core::Input::ActionId _toggleShadowMap;
@@ -35,5 +37,6 @@ private:
     BoundsOverlay _bounds;
     RenderStatsOverlay _overlay;
     ShadowMapOverlay _shadowMap;
+    bool _night{false};
     bool _showGui{true};
 };

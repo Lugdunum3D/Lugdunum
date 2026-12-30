@@ -197,6 +197,8 @@ popd
 
 CMake skips the target when the glTF or binary file is missing at configure time. The camera controls match [Hello](#hello). Press **Home** to return to the entrance. Use `sponza.exe --bounds` to start with boxes visible. See the [Sponza bindings](./resources/config/sponza.ini) for local overrides in `config\sponza.local.ini`.
 
+Run `sponza.exe --night` for a moonlit walkthrough with 20 lanterns (15 point lights and 5 spotlights). Only the moon casts shadows. Press **B** to toggle bloom and **Home** to return to the lanterns. The overlay starts hidden at night. Press **F3** and expand **Frustum culling > Lights** to see how many lights the renderer keeps. The 22 candidates include the ambient light and the moon.
+
 #### Inspect frustum culling
 
 Both Stress and Sponza test one world-space bounding box per mesh primitive instance. The renderer keeps an entire primitive whenever its box might intersect the view. Several walls in Sponza share a primitive, so a wall behind the camera can survive this test. Objects hidden behind a wall can also survive.

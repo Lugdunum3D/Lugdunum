@@ -9,6 +9,7 @@ endif()
 lug_add_desktop_sample(sponza config/sponza.ini)
 target_link_libraries(sponza PRIVATE lug-sample-benchmark)
 target_sources(sponza PRIVATE
+    src/Night.cpp
     ../common/BoundsOverlay.cpp ../common/BoundsOverlay.hpp ../common/BoundsProjection.hpp
 )
 
