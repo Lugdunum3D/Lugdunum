@@ -524,9 +524,123 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
     points[50]->attachLight(sun);
     points[100]->attachLight(fill);
     sample("Sun + fill", 50, {0., direct, 0.});
+    red->setDistance(1.f);
+    points[0]->setPosition({5.f, 0.f, -7.f});
+    points[0]->attachLight(red);
+    sample("Sun after culling", 49, {0., direct, 0.});
+    CHECK(renderer.getRenderStats().frame.culling.culledLights == 1);
     points[0]->attachLight(nullptr);
     sample("Sun + fill", 49, {0., direct, 0.});
     CHECK(ok);
+}
+
+void checkLightRange(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene,
+                     vk::Render::View& view, gfx::Builder::Camera& camera) {
+    // Orthographic x in [-1.5, 1.5]. Both local centres lie outside the view.
+    // The centre of the panel is sqrt(5) from each lamp, the eye is sqrt(53) away.
+    addPanel(renderer, scene, "receiver", 0.f, -8.f, 1.4f, makeWhite(renderer));
+    gfx::Builder::Light builder{renderer};
+    builder.setConstantAttenuation(1.f);
+    builder.setLinearAttenuation(0.f);
+    builder.setQuadraticAttenuation(0.f);
+    const auto add = [&](const char* name, Light::Type type, Vec3 position, const lug::Math::Vec4f& color,
+                         float radius = 2.5f) {
+        builder.setType(type);
+        builder.setColor(color);
+        auto light = builder.build();
+        CHECK(light);
+        light->setDistance(radius);
+        auto& node = addNode(scene, name);
+        node.setPosition(position);
+        node.attachLight(light);
+    };
+    add("point", Light::Type::Point, {2.f, 0, -7}, {1, 0, 0, 1});
+    builder.setDirection(lug::Math::normalize(Vec3{2, 0, -1}));
+    builder.setFalloffAngle(0.5f);
+    builder.setFalloffExponent(2.f);
+    add("spot", Light::Type::Spot, {-2.f, 0, -7}, {0, 1, 0, 1});
+    builder.setDirection({0, 0, -1});
+    add("sun", Light::Type::Directional, {30.f, 0, -7}, {0, 0, 1, 1});
+    add("ambient", Light::Type::Ambient, {-30.f, 0, -7}, {0, 0, 0.125f, 1});
+
+    const double nl = 1. / std::sqrt(5.);
+    const double nh = std::sqrt((1. + nl) / 2.);
+    const double local = pbr::direct(1., nl, nh, nh, 0.5, 1., 0.);
+    const double global = 0.125 + pbr::direct(1., 1., 1., 1., 0.5, 1., 0.);
+    // A point behind the camera reaches the small near panel on the right.
+    addPanel(renderer, scene, "near", 1.2f, -0.35f, 0.15f, makeWhite(renderer));
+    add("behind", Light::Type::Point, {2, 0, 0.2f}, {1, 0, 0, 1}, 1.1f);
+
+    // Keep shader range, attenuation and cone tests identical in the exhaustive path.
+    auto& eye = *view.getCamera()->getParent();
+    for (float x : {-2.25f, -2.f, -1.99f, -1.76f, 0.f, 1.76f, 1.99f, 2.f, 2.25f}) {
+        eye.setPosition({x, 0, 0});
+        view.setFrustumCullingEnabled(false);
+        const auto all = readFrame(renderer, window, capture);
+        CHECK(renderer.getRenderStats().frame.culling.culledLights == 0);
+        view.setFrustumCullingEnabled(true);
+        const auto frame = readFrame(renderer, window, capture);
+        const auto& stats = renderer.getRenderStats().frame.culling;
+        // The local spheres are tangent at x = -2 and +2. The near light drops out at x < -0.6.
+        const unsigned rejected = (std::abs(x) > 2.f) + (x < -0.6f);
+        std::cout << "Light visibility x=" << x << " culled=" << stats.culledLights
+                  << "/" << stats.candidateLights << " HDR bytes=" << frame.before.bytes.size() << '\n';
+        CHECK(stats.candidateLights == 5 && stats.culledLights == rejected);
+        CHECK(!all.before.bytes.empty() && all.before.bytes == frame.before.bytes);
+        if (std::abs(x) == 1.76f) {
+            // At z = -8 the cutoff is sqrt(2.5^2 - 1) from the lamp axis.
+            // Only the outer five columns receive red (right) or green (left).
+            const unsigned channel = x < 0.f ? 0u : 1u;
+            const auto edge = [&](unsigned inset) {
+                std::array<float, 4> pixel{};
+                const unsigned column = x < 0.f ? frame.before.width - 1 - inset : inset;
+                CHECK(frame.before.rgba(column, frame.before.height / 2, pixel));
+                return pixel[channel];
+            };
+            const float lit = edge(2), dark = edge(8);
+            std::cout << "Range edge x=" << x << " lit=" << lit << " dark=" << dark << '\n';
+            CHECK(lit > 0.01f && dark == 0.f);
+        }
+        if (x == 0.f) {
+            CHECK(checkPixel(frame, "Range", 5, frame.before.width / 2, {local, local, global}));
+            std::array<float, 4> pixel{};
+            CHECK(frame.before.rgba(frame.before.width * 9 / 10, frame.before.height / 2, pixel));
+            CHECK(pixel[0] > 0.01f);
+        }
+    }
+
+    // Both panels intersect the frozen volume. All lights must follow the live eye.
+    view.setFrustumFrozen(true);
+    CHECK(view.isFrustumFrozen());
+    eye.setPosition({0, 0, 0});
+    const auto frozen = readFrame(renderer, window, capture);
+    CHECK(renderer.getRenderStats().frame.culling.culledLights == 0);
+    CHECK(checkPixel(frozen, "Frozen", 5, frozen.before.width / 2, {local, local, global}));
+    view.setFrustumFrozen(false);
+
+    // Same scene, different cameras and different sets of rejected lights.
+    auto info = view.getInfo();
+    info.camera = camera.build();
+    CHECK(info.camera);
+    auto& other = addNode(scene, "other camera");
+    other.attachCamera(info.camera);
+    other.setPosition({-2.25f, 0, 0});
+    eye.setPosition({2.25f, 0, 0});
+    auto* second = static_cast<vk::Render::View*>(window.createView(info));
+    CHECK(second);
+    auto* right = second->getRenderTechnique()->getToneMappingCapture();
+    CHECK(right && right->isSupported());
+    view.setFrustumCullingEnabled(false);
+    second->setFrustumCullingEnabled(false);
+    const auto allA = readFrame(renderer, window, capture);
+    const auto allB = readFrame(renderer, window, *right);
+    CHECK(allA.before.bytes != allB.before.bytes);
+    view.setFrustumCullingEnabled(true);
+    second->setFrustumCullingEnabled(true);
+    CHECK(readFrame(renderer, window, capture).before.bytes == allA.before.bytes);
+    CHECK(readFrame(renderer, window, *right).before.bytes == allB.before.bytes);
+    const auto& totals = renderer.getRenderStats().frame.culling;
+    CHECK(totals.candidateLights == 10 && totals.culledLights == 3);
 }
 
 void checkLightViews(vk::Renderer& renderer, vk::Render::Window& window, vk::Render::View& first,
@@ -587,7 +701,7 @@ int run(int argc, char** argv) {
     const std::string mode = tangents ? "" : argv[1];
     CHECK(tangents || (args == 3 && (mode == "--ibl" || mode == "--light-accumulation")) ||
           (args == 2 && (mode == "--direct" || mode == "--light-bloom" ||
-                         mode == "--light-sources" || mode == "--light-views")));
+                         mode == "--light-sources" || mode == "--light-views" || mode == "--light-range")));
     ProbeApp app{tangents, msaa};
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
@@ -609,7 +723,8 @@ int run(int argc, char** argv) {
     camera.setZFar(10.f);
     auto eye = camera.build();
     CHECK(eye);
-    scene->getRoot().attachCamera(eye);
+    auto& cameraNode = mode == "--light-range" ? addNode(*scene, "camera") : scene->getRoot();
+    cameraNode.attachCamera(eye);
     view.attachCamera(eye);
     using AA = gfx::Renderer::Antialiasing;
     CHECK(renderer.getAntialiasing() == (msaa ? AA::MSAA4X : AA::NoAA));
@@ -621,6 +736,8 @@ int run(int argc, char** argv) {
         checkLightBloom(renderer, window, *capture, *scene);
     } else if (mode == "--light-sources") {
         checkLightSources(renderer, window, *capture, *scene);
+    } else if (mode == "--light-range") {
+        checkLightRange(renderer, window, *capture, *scene, view, camera);
     } else if (mode == "--light-views") {
         checkLightViews(renderer, window, view, *scene, camera);
     } else if (tangents) {

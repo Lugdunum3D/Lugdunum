@@ -55,8 +55,11 @@ bool View::render(::lug::Graphics::Render::FrameScenes& scenes, const API::Semap
     const auto start = std::chrono::steady_clock::now();
     const auto& cameraNode = *_camera->getParent();
     const auto& scene = scenes.getOrExtract(cameraNode.getScene());
-    scene.computeVisibility(getCullingFrustum(), _visibility);
-    _renderQueue.build(scene, _visibility, cameraNode.getAbsolutePosition(), _renderer);
+    const auto frustum = getLiveCullingFrustum();
+    scene.computeVisibility(isFrustumFrozen() ? _frozenFrustum : frustum, _visibility);
+    _renderQueue.build(scene, _visibility, frustum, _renderer);
+    _visibility.stats.candidateLights = scene.getLights().size();
+    _visibility.stats.culledLights = scene.getLights().size() - _renderQueue.getLights().size();
 
     // The first view of each scene pays for extraction. Keep the existing frame total.
     const auto elapsed = std::chrono::steady_clock::now() - start;

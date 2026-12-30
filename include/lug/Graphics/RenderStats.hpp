@@ -13,6 +13,8 @@ struct RenderStats {
         uint32_t candidatePrimitiveSets{0};
         uint32_t culledPrimitiveSets{0};
         uint32_t invalidBounds{0}; // Unknown bounds are kept.
+        uint64_t candidateLights{0}; // Includes global lights, counted once per view.
+        uint64_t culledLights{0};
         uint64_t candidateTriangles{0};
         uint64_t culledTriangles{0};
         float queueBuildTimeMs{0.0f}; // CPU time including scene traversal and batching.
@@ -21,6 +23,8 @@ struct RenderStats {
             candidatePrimitiveSets += other.candidatePrimitiveSets;
             culledPrimitiveSets += other.culledPrimitiveSets;
             invalidBounds += other.invalidBounds;
+            candidateLights += other.candidateLights;
+            culledLights += other.culledLights;
             candidateTriangles += other.candidateTriangles;
             culledTriangles += other.culledTriangles;
             queueBuildTimeMs += other.queueBuildTimeMs;

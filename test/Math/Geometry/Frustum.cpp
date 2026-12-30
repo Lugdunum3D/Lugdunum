@@ -27,6 +27,38 @@ TEST(Frustum, TestsAllSixClipPlanesAndIncludesContact) {
     }
 }
 
+TEST(Frustum, SphereContactOnAllSixPlanes) {
+    const auto frustum = Frustumf::fromViewProjection(Mat4x4f::identity());
+    EXPECT_TRUE(frustum.intersectsSphere({0, 0, 0.5f}, 0.1f));
+    for (uint8_t axis = 0; axis < 3; ++axis) {
+        for (float side : {-1.f, 1.f}) {
+            Vec3f center{0, 0, 0.5f};
+            center(axis) = ((axis == 2 && side < 0) ? 0.f : side) + side * 0.25f;
+            EXPECT_TRUE(frustum.intersectsSphere(center, 0.25f));
+            EXPECT_TRUE(frustum.intersectsSphere(center, 0.3f));
+            EXPECT_FALSE(frustum.intersectsSphere(center, 0.249f));
+        }
+    }
+}
+
+TEST(Frustum, SphereUsesWorldDistancesForUnnormalizedPlanes) {
+    const auto frustum = Frustumf::fromViewProjection(perspective(radians(65.f), 1.6f, 0.05f, 100.f));
+    // The top plane is 4.06 units away. (0, 3, -5) is visible and within range.
+    EXPECT_TRUE(frustum.intersectsSphere({0, 8, -5}, 6.f));
+    EXPECT_FALSE(frustum.intersectsSphere({0, 8, -5}, 4.f));
+    EXPECT_TRUE(frustum.intersectsSphere({0, 0, -101}, 1.f));
+    EXPECT_FALSE(frustum.intersectsSphere({0, 0, -102}, 1.f));
+    const auto wide = Frustumf::fromViewProjection(perspective(radians(90.f), 2.f, 1.f, 10.f));
+    EXPECT_TRUE(wide.intersectsSphere({0, 0, 1}, 2.f));
+    EXPECT_FALSE(wide.intersectsSphere({0, 0, 1}, 1.9f));
+
+    const auto orthoView = Frustumd::fromViewProjection(ortho(-2., 4., -1., 3., 1., 9.));
+    EXPECT_TRUE(orthoView.intersectsSphere({5, 0, -2}, 1.));
+    EXPECT_FALSE(orthoView.intersectsSphere({5, 0, -2}, 0.99));
+    EXPECT_TRUE(Frustumf{}.intersectsSphere({40, 0, 0}, 1.f));
+    EXPECT_TRUE(frustum.intersectsSphere({40, 0, 0}, std::numeric_limits<float>::quiet_NaN()));
+}
+
 TEST(Frustum, PerspectiveRejectsBehindCameraAndOutsideDepthRange) {
     const auto frustum = Frustumf::fromViewProjection(perspective(radians(90.f), 2.f, 1.f, 10.f));
     ASSERT_TRUE(frustum.isValid());

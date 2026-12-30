@@ -27,8 +27,12 @@ public:
     /// Keep touching boxes and treat missing bounds or an invalid frustum as visible.
     bool intersects(const BoundingBox<T>& box) const;
 
+    /// Keep a sphere unless one plane excludes it completely. Radius is in world units.
+    bool intersectsSphere(const Vector<3, T>& center, T sphereRadius) const;
+
 private:
     std::array<Vector<4, T>, 6> _planes{};
+    std::array<T, 6> _normalLengths{};
     Vector<4, T> _roundoff{};
     bool _valid{false};
 };

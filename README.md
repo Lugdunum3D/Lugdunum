@@ -205,6 +205,8 @@ Both Stress and Sponza test one world-space bounding box per mesh primitive inst
 2. With culling enabled, press **F4** and select **Visibility** under **Debug**. Green boxes mark retained primitives and red boxes mark rejected ones.
 3. Check **Freeze frustum** and move away. The yellow outline stays in place while the camera moves. Use **Show culled only** to isolate rejected boxes, or **Single primitive** to inspect one box. Uncheck **Freeze frustum** to resume normal culling. Disabling culling also releases the freeze.
 
+Expand **Frustum culling → Lights** for per-view totals across the frame. A point or spot can light a visible surface even when the lamp is off screen. The renderer tests its influence sphere against the live camera while **Freeze frustum** holds only the geometry selection. Use `setDistance` to set the radius in world units. Zero means unlimited. Ambient and directional lights now ignore this setting.
+
 #### GPU timings and post-processing benchmarks
 
 In Materials, use **Bloom** to toggle the effect. Run `materials.exe --msaa4x` to include MSAA resolve. The default stays at 1× with bloom off. Materials, Stress and Sponza share the **GPU timings** panel on devices with graphics timestamps. The GPU frame number identifies an earlier frame whose results became available when the renderer reused its swapchain image.

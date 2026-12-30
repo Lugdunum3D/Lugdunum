@@ -132,7 +132,9 @@ TEST_F(FrustumCulling, RejectedParentDoesNotHideChildrenLightsOrSkyBox) {
     leaf.attachMeshInstance(&mesh);
     parent.setPosition({20, 0, 0});
     leaf.setPosition({-20, 0, 0});
-    parent.attachLight(Builder::Light(renderer).build());
+    Builder::Light lamp{renderer};
+    lamp.setType(Render::Light::Type::Point);
+    parent.attachLight(lamp.build());
     struct TestSkyBox final : Render::SkyBox {
         TestSkyBox() : SkyBox("sky") {}
         Resource::SharedPtr<SkyBox> createIrradianceMap(Renderer&) const override { return nullptr; }
@@ -143,7 +145,7 @@ TEST_F(FrustumCulling, RejectedParentDoesNotHideChildrenLightsOrSkyBox) {
     EXPECT_EQ(visible.primitiveIndices, (std::vector<std::size_t>{0}));
     EXPECT_EQ(snapshot.getPrimitives().at(0).worldTransform, leaf.getTransform());
     ASSERT_EQ(snapshot.getLights().size(), 1u);
-    EXPECT_EQ(snapshot.getLights().front().worldPosition, parent.getAbsolutePosition());
+    EXPECT_EQ(snapshot.getLights().front().data.position, parent.getAbsolutePosition());
     EXPECT_EQ(snapshot.getSkyBox().get(), &sky);
 }
 
