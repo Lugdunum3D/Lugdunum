@@ -1,4 +1,5 @@
 #include <lug/Graphics/Render/RenderScene.hpp>
+#include <cmath>
 
 #include <lug/Graphics/Scene/Scene.hpp>
 
@@ -31,8 +32,16 @@ void RenderScene::extractNode(const Scene::Node& node) {
     }
 
     if (const auto* light = node.getLight()) {
-        _lights.push_back({node.getAbsolutePosition(), light->getDistance(), {}, light->getDirectionalShadowSettings()});
-        light->getData(_lights.back().data, node);
+        Light::Data data{};
+        light->getData(data, node);
+        // Keep invalid local ranges out of both the view statistics and the GPU buffer.
+        if (data.distance < 0.f || std::isnan(data.distance)) {
+            return;
+        }
+        if (std::isinf(data.distance)) {
+            data.distance = 0.f;
+        }
+        _lights.push_back({data, light->getDirectionalShadowSettings()});
         if (!getShadowLight() && light->getType() == Light::Type::Directional && _lights.back().shadows.enabled) {
             _shadowLightIndex = _lights.size() - 1;
         }

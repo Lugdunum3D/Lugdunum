@@ -24,7 +24,7 @@ The chart stores linear emission in RGBA16F per sample. With MSAA, Forward resol
 
 Point and spot lights use a world-space radius (`setDistance`). Zero means unlimited. Ambient and directional lights now ignore this setting, including when their node is far outside the view. Attenuation, the cutoff at the receiver and the spot cone still run in the fragment shader.
 
-Run `ctest --test-dir build -R light-range -V` with GPU tests enabled. The 1× and 4× probes compare the resolved HDR bytes with frustum culling disabled and enabled at the same camera poses. The disabled path submits every light. The probe checks the centre against the CPU BRDF, a near panel lit from behind the camera, tangency, frozen geometry and two views of one scene. The overlay counts light instances per view, including global sources. Freezing the frustum only freezes primitive selection.
+Run `ctest --test-dir build -R light-range -V` with GPU tests enabled. The 1× and 4× probes compare the resolved HDR bytes with frustum culling disabled and enabled at the same camera poses. The disabled path submits every light in the extracted scene. Extraction skips local lights with negative or NaN range before counting candidates and encodes positive infinity as unlimited. The probe checks the centre against the CPU BRDF, a near panel lit from behind the camera, a narrow strip at each screen edge, tangency, frozen geometry and two views of one scene. The overlay counts light instances per view, including global sources. Freezing the frustum only freezes primitive selection.
 
 ### Comparing the HDR baseline
 

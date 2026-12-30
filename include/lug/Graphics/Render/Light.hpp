@@ -109,7 +109,8 @@ public:
      * @param[in]  constantAttenuation  The constant attenuation
      */
     void setConstantAttenuation(float constantAttenuation);
-    /// Point/spot influence radius in world units. Zero means unlimited.
+    /// Point/spot radius in world units. Zero and positive infinity mean unlimited.
+    /// Negative or NaN radii exclude the local light from the render scene.
     /// Ambient and directional lights ignore this setting.
     void setDistance(float distance);
     /**

@@ -32,18 +32,13 @@ public:
     };
 
     struct LightInstance {
-        Math::Vec3f worldPosition;
-        float range;
         Light::Data data{};
         DirectionalShadowSettings shadows{};
 
         bool isVisible(const Math::Geometry::Frustumf& frustum) const {
-            const auto type = static_cast<Light::Type>(data.type);
-            if (type == Light::Type::Ambient || type == Light::Type::Directional || range == 0.f) {
-                return true;
-            }
-            // A sphere also encloses the spot cone. The fragment shader tests the cone.
-            return range > 0.f && frustum.intersectsSphere(worldPosition, range);
+            // The shader receives zero for global and unlimited lights.
+            // A sphere also encloses the spot cone, tested per fragment.
+            return data.distance == 0.f || frustum.intersectsSphere(data.position, data.distance);
         }
     };
 

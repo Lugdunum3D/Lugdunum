@@ -524,6 +524,11 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
     points[50]->attachLight(sun);
     points[100]->attachLight(fill);
     sample("Sun + fill", 50, {0., direct, 0.});
+    red->setDistance(1.f);
+    points[0]->setPosition({5.f, 0.f, -7.f});
+    points[0]->attachLight(red);
+    sample("Sun after culling", 49, {0., direct, 0.});
+    CHECK(renderer.getRenderStats().frame.culling.culledLights == 1);
     points[0]->attachLight(nullptr);
     sample("Sun + fill", 49, {0., direct, 0.});
     CHECK(ok);
@@ -568,7 +573,7 @@ void checkLightRange(vk::Renderer& renderer, vk::Render::Window& window, Capture
 
     // Keep shader range, attenuation and cone tests identical in the exhaustive path.
     auto& eye = *view.getCamera()->getParent();
-    for (float x : {-2.25f, -2.f, -1.99f, 0.f, 1.99f, 2.f, 2.25f}) {
+    for (float x : {-2.25f, -2.f, -1.99f, -1.76f, 0.f, 1.76f, 1.99f, 2.f, 2.25f}) {
         eye.setPosition({x, 0, 0});
         view.setFrustumCullingEnabled(false);
         const auto all = readFrame(renderer, window, capture);
@@ -582,6 +587,20 @@ void checkLightRange(vk::Renderer& renderer, vk::Render::Window& window, Capture
                   << "/" << stats.candidateLights << " HDR bytes=" << frame.before.bytes.size() << '\n';
         CHECK(stats.candidateLights == 5 && stats.culledLights == rejected);
         CHECK(!all.before.bytes.empty() && all.before.bytes == frame.before.bytes);
+        if (std::abs(x) == 1.76f) {
+            // At z = -8 the cutoff is sqrt(2.5^2 - 1) from the lamp axis.
+            // Only the outer five columns receive red (right) or green (left).
+            const unsigned channel = x < 0.f ? 0u : 1u;
+            const auto edge = [&](unsigned inset) {
+                std::array<float, 4> pixel{};
+                const unsigned column = x < 0.f ? frame.before.width - 1 - inset : inset;
+                CHECK(frame.before.rgba(column, frame.before.height / 2, pixel));
+                return pixel[channel];
+            };
+            const float lit = edge(2), dark = edge(8);
+            std::cout << "Range edge x=" << x << " lit=" << lit << " dark=" << dark << '\n';
+            CHECK(lit > 0.01f && dark == 0.f);
+        }
         if (x == 0.f) {
             CHECK(checkPixel(frame, "Range", 5, frame.before.width / 2, {local, local, global}));
             std::array<float, 4> pixel{};

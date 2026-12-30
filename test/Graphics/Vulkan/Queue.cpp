@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <limits>
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Builder/Material.hpp>
 #include <lug/Graphics/Vulkan/Render/Queue.hpp>
@@ -56,22 +57,28 @@ TEST_F(VulkanQueue, FiltersLightsPerViewAndRetainsExtractedData) {
     EXPECT_EQ(queue.getLights().size(), 1u);
 }
 
-TEST_F(VulkanQueue, GlobalsIgnoreDistanceAndOnlyLocalLightsWithPositiveRangeAreCulled) {
+TEST_F(VulkanQueue, OnlyLocalLightsWithFinitePositiveRangeAreCulled) {
     using Type = Render::Light::Type;
     for (auto type : {Type::Ambient, Type::Directional, Type::Point, Type::Spot}) {
         auto light = Builder::Light(renderer).build();
         light->setType(type);
         scene->getRoot().attachLight(light);
         scene->getRoot().setPosition({20, 0, 0});
-        for (auto range : {0.f, 5.f}) {
+        const bool local = type == Type::Point || type == Type::Spot;
+        const float infinity = std::numeric_limits<float>::infinity();
+        for (auto range : {0.f, 5.f, infinity, -1.f, -infinity, std::numeric_limits<float>::quiet_NaN()}) {
             light->setDistance(range);
             extract();
+            if (local && !(range >= 0.f)) {
+                EXPECT_TRUE(snapshot.getLights().empty());
+                continue;
+            }
+            const float radius = local && range != infinity ? range : 0.f;
             queue.build(snapshot, visible, viewAt(0), renderer);
-            const bool local = type == Type::Point || type == Type::Spot;
-            EXPECT_EQ(queue.getLights().size(), local && range > 0.f ? 0u : 1u);
+            EXPECT_EQ(queue.getLights().size(), radius > 0.f ? 0u : 1u);
             queue.build(snapshot, visible, {}, renderer);
             ASSERT_EQ(queue.getLights().size(), 1u);
-            EXPECT_EQ(queue.getLights()[0].distance, local ? range : 0.f);
+            EXPECT_EQ(queue.getLights()[0].distance, radius);
         }
     }
 }
@@ -115,7 +122,7 @@ TEST_F(VulkanQueue, DepthOnlyPreservesTheSunAndCasterSelectionButSkipsSampling) 
     EXPECT_EQ(queue.getShadowLightIndex(), -1);
 }
 
-TEST_F(VulkanQueue, RemapsTheShadowOwnerAfterFilteringAndDoesNotSubstituteAnotherSun) {
+TEST_F(VulkanQueue, RemapsTheShadowOwnerAfterFilteringAndAfterDisablingItsShadows) {
     auto add = [&](const char* name, Render::Light::Type type, float distance) {
         auto light = Builder::Light(renderer).build();
         light->setType(type);
