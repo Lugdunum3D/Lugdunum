@@ -72,8 +72,6 @@ public:
         uint32_t type;
     };
 
-    static constexpr uint32_t strideShader{ 80 };
-
 public:
     Light(const Light&) = delete;
     Light(Light&&) = delete;

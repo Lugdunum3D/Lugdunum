@@ -30,6 +30,8 @@ public:
 
     // Setters
     void setMemoryFlags(VkMemoryPropertyFlags flags);
+    // Narrow the compatible types for a retry without changing buffer/image requirements.
+    void excludeMemoryFlags(VkMemoryPropertyFlags flags);
 
     bool addBuffer(API::Buffer& buffer);
     bool addImage(API::Image& image);

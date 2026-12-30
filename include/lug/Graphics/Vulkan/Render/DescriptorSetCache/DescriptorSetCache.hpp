@@ -18,10 +18,15 @@ class Sampler;
 namespace Render {
 namespace DescriptorSetCache {
 
-// Consecutive bindings from zero: dynamic UBOs followed by combined image samplers.
+struct BufferBinding {
+    VkDescriptorType type;
+    VkDescriptorBufferInfo info;
+};
+
+// Consecutive bindings from zero: buffers followed by combined image samplers.
 struct DescriptorSetKey {
     VkDescriptorSetLayout layout{VK_NULL_HANDLE};
-    std::vector<VkDescriptorBufferInfo> buffers;
+    std::vector<BufferBinding> buffers;
     std::vector<VkDescriptorImageInfo> images;
 
     bool operator<(const DescriptorSetKey& other) const;
@@ -40,9 +45,9 @@ public:
     void free(const DescriptorSet* descriptorSet);
 
 protected:
-    const DescriptorSet* allocateBuffers(const API::DescriptorSetLayout& layout, std::initializer_list<VkDescriptorBufferInfo> buffers);
-    const DescriptorSet* allocateBuffersAndImage(const API::DescriptorSetLayout& layout,
-        std::initializer_list<VkDescriptorBufferInfo> buffers, const VkDescriptorImageInfo& image);
+    const DescriptorSet* allocateBuffers(const API::DescriptorSetLayout& layout,
+                                         std::initializer_list<BufferBinding> buffers,
+                                         std::initializer_list<VkDescriptorImageInfo> images = {});
     const DescriptorSet* allocateImage(const API::DescriptorSetLayout& layout, const API::ImageView& view, const API::Sampler& sampler);
     const DescriptorSet* allocateImages(const API::DescriptorSetLayout& layout, std::vector<VkDescriptorImageInfo> images);
 

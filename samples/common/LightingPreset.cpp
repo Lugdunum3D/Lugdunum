@@ -20,9 +20,7 @@ const Preset garage{"Garage", parking, parking, 0.f, 0.f, {}};
 const Preset garageDirectional{"Garage + directional", parking, parking, 0.f, 1.f, {-2.f, -2.f, -1.f}};
 
 bool Lighting::init(Renderer& renderer, Scene::Scene& scene, const Preset& preset) {
-    // Forward currently submits geometry only for nonempty light batches.
-    // A black ambient light keeps IBL-only views drawable without adding energy.
-    if (preset.ambient > 0.f || preset.directional == 0.f) {
+    if (preset.ambient > 0.f) {
         Builder::Light builder{renderer};
         builder.setType(Render::Light::Type::Ambient);
         builder.setColor({preset.ambient, preset.ambient, preset.ambient, 1.f});

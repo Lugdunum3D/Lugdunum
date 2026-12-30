@@ -188,15 +188,11 @@ bool Application::createCalibration() {
 bool Application::createLights() {
     using namespace lug::Graphics;
     Builder::Light builder{*getGraphics().getRenderer()};
-    // Forward needs a nonempty light batch even with all contributions off.
-    builder.setType(Render::Light::Type::Ambient);
-    builder.setColor({0.f, 0.f, 0.f, 1.f});
-    _blackAmbient = builder.build();
     builder.setType(Render::Light::Type::Directional);
     const float energy = lighting::garageDirectional.directional;
     builder.setColor({energy, energy, energy, 1.f});
     _sun = builder.build();
-    if (!_blackAmbient || !_sun) return false;
+    if (!_sun) return false;
 
     builder.setType(Render::Light::Type::Point);
     builder.setColor(scene::lightColor());
@@ -248,7 +244,7 @@ bool Application::setLighting(const materials::LightingSettings& settings) {
     if (_lighting.directional) {
         _sun->setDirection(rig().world(lighting::garageDirectional.direction));
     }
-    _scene->getRoot().attachLight(!preset ? nullptr : (_lighting.directional ? _sun : _blackAmbient));
+    _scene->getRoot().attachLight(preset && _lighting.directional ? _sun : nullptr);
 
     // Inactive materials must also be ready when the next subject is selected.
     const auto apply = [&](auto& material) { maps.apply(*material, _lighting.diffuse, _lighting.specular); };

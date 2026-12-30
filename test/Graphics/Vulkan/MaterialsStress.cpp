@@ -134,8 +134,8 @@ void checkBindings(const lug::Graphics::Scene::Node& root, const Step& step, Pai
     require(count == (step.subject() == Subject::Grid ? 49u : 1u), index, "wrong instance count");
     const auto* light = root.getLight();
     using Type = lug::Graphics::Render::Light::Type;
-    require(step.rig ? light && light->getType() == ((step.mask & 4) ? Type::Directional : Type::Ambient)
-                     : !light, index, "wrong direct light");
+    const bool expectSun = step.rig && (step.mask & 4);
+    require(expectSun ? light && light->getType() == Type::Directional : !light, index, "wrong direct light");
 }
 
 void apply(Application& app, const Step& step, unsigned index) {

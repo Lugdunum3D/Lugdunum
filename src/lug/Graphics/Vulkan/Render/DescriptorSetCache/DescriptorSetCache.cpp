@@ -21,8 +21,11 @@ bool DescriptorSetKey::operator<(const DescriptorSetKey& other) const {
         return buffers.size() < other.buffers.size();
     }
     for (size_t i = 0; i < buffers.size(); ++i) {
-        const auto& a = buffers[i];
-        const auto& b = other.buffers[i];
+        if (buffers[i].type != other.buffers[i].type) {
+            return buffers[i].type < other.buffers[i].type;
+        }
+        const auto& a = buffers[i].info;
+        const auto& b = other.buffers[i].info;
         if (a.buffer != b.buffer) {
             return std::less<VkBuffer>{}(a.buffer, b.buffer);
         }
@@ -44,16 +47,10 @@ bool DescriptorSetKey::operator<(const DescriptorSetKey& other) const {
 
 DescriptorSetCache::DescriptorSetCache(Renderer& renderer) : _renderer(renderer) {}
 
-const DescriptorSet* DescriptorSetCache::allocateBuffers(const API::DescriptorSetLayout& layout, std::initializer_list<VkDescriptorBufferInfo> buffers) {
-    _lookup.images.clear();
+const DescriptorSet* DescriptorSetCache::allocateBuffers(const API::DescriptorSetLayout& layout,
+    std::initializer_list<BufferBinding> buffers, std::initializer_list<VkDescriptorImageInfo> images) {
     _lookup.buffers = buffers;
-    return getOrCreate(layout);
-}
-
-const DescriptorSet* DescriptorSetCache::allocateBuffersAndImage(const API::DescriptorSetLayout& layout,
-    std::initializer_list<VkDescriptorBufferInfo> buffers, const VkDescriptorImageInfo& image) {
-    _lookup.buffers = buffers;
-    _lookup.images = {image};
+    _lookup.images = images;
     return getOrCreate(layout);
 }
 
@@ -84,10 +81,10 @@ const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLay
         return nullptr;
     }
 
-    // Camera and bloom occupy separate bindings with different shader stages.
     const auto& set = allocation.getDescriptorSet();
     for (uint32_t i = 0; i < _lookup.buffers.size(); ++i) {
-        set.updateBuffers(i, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {_lookup.buffers[i]});
+        const auto& binding = _lookup.buffers[i];
+        set.updateBuffers(i, 0, binding.type, {binding.info});
     }
     if (!_lookup.images.empty()) {
         set.updateImages(static_cast<uint32_t>(_lookup.buffers.size()), 0,

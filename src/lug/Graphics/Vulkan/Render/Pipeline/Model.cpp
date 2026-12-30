@@ -147,18 +147,10 @@ bool Pipeline::initModel() {
     depthStencilState.enableDepthTest(VK_COMPARE_OP_LESS_OR_EQUAL);
     depthStencilState.enableDepthWrite();
 
-    // Set color blend state
-    const VkPipelineColorBlendAttachmentState colorBlendAttachment{
-        /* colorBlendAttachment.blendEnable */ VK_TRUE,
-        /* colorBlendAttachment.srcColorBlendFactor */ VK_BLEND_FACTOR_ONE,
-        /* colorBlendAttachment.dstColorBlendFactor */ VK_BLEND_FACTOR_CONSTANT_COLOR,
-        /* colorBlendAttachment.colorBlendOp */ VK_BLEND_OP_ADD,
-        /* colorBlendAttachment.srcAlphaBlendFactor */ VK_BLEND_FACTOR_ONE,
-        /* colorBlendAttachment.dstAlphaBlendFactor */ VK_BLEND_FACTOR_CONSTANT_COLOR,
-        /* colorBlendAttachment.alphaBlendOp */ VK_BLEND_OP_ADD,
-        /* colorBlendAttachment.colorWriteMask */ VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
-    };
-
+    // Opaque and masked surfaces write their complete lighting once.
+    VkPipelineColorBlendAttachmentState colorBlendAttachment{};
+    colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     auto colorBlendState = graphicsPipelineBuilder.getColorBlendState();
     // Skybox color blend
     colorBlendState.addAttachment(colorBlendAttachment);
@@ -171,8 +163,7 @@ bool Pipeline::initModel() {
     // Set dynamic states
     graphicsPipelineBuilder.setDynamicStates({
         VK_DYNAMIC_STATE_VIEWPORT,
-        VK_DYNAMIC_STATE_SCISSOR,
-        VK_DYNAMIC_STATE_BLEND_CONSTANTS
+        VK_DYNAMIC_STATE_SCISSOR
     });
 
     // Set pipeline layout
@@ -207,13 +198,13 @@ bool Pipeline::initModel() {
             }
         }
 
-        // Set 1: light batch, directional shadow parameters and sampled depth (F)
+        // Set 1: view lights, directional shadow parameters and sampled depth (F)
         {
             const std::vector<VkDescriptorSetLayoutBinding> bindings{
-                // Light array uniform buffer
+                // Read-only light list
                 {
                     /* binding.binding */ 0,
-                    /* binding.descriptorType */ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                    /* binding.descriptorType */ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                     /* binding.descriptorCount */ 1,
                     /* binding.stageFlags */ VK_SHADER_STAGE_FRAGMENT_BIT,
                     /* binding.pImmutableSamplers */ nullptr

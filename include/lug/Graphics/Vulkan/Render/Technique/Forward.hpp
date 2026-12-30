@@ -47,7 +47,6 @@ struct ForwardPools {
 
     BufferPool::Camera cameraBuffers;
     BufferPool::Bloom bloomBuffers;
-    BufferPool::Light lightBuffers;
     BufferPool::Shadow shadowBuffers;
     BufferPool::Material materialBuffers;
 
@@ -102,13 +101,13 @@ private:
 
         const BufferPool::SubBuffer* cameraBuffer{nullptr};
         const BufferPool::SubBuffer* bloomBuffer{nullptr};
-        std::vector<const BufferPool::SubBuffer*> lightBuffers;
-        std::vector<const BufferPool::SubBuffer*> shadowBuffers;
+        std::unique_ptr<BufferPool::LightBuffer> lights;
+        const BufferPool::SubBuffer* shadowBuffer{nullptr};
         std::vector<const BufferPool::SubBuffer*> materialBuffers;
 
         const DescriptorSetCache::DescriptorSet* cameraDescriptorSet{nullptr};
         const DescriptorSetCache::DescriptorSet* skyBoxDescriptorSet{nullptr};
-        std::vector<const DescriptorSetCache::DescriptorSet*> lightDescriptorSets;
+        const DescriptorSetCache::DescriptorSet* lightDescriptorSet{nullptr};
         std::vector<const DescriptorSetCache::DescriptorSet*> materialDescriptorSets;
         std::vector<const DescriptorSetCache::DescriptorSet*> materialTexturesDescriptorSets;
     };

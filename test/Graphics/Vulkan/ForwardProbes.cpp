@@ -31,35 +31,36 @@ using Capture = vk::Render::ToneMappingCapture;
 
 class ProbeApp final : public lug::Core::Application {
 public:
-    explicit ProbeApp(bool tangents) : Application{{"Forward probes", {0, 1, 0}}} {
+    ProbeApp(bool tangents, bool msaa) : Application{{"Forward probes", {0, 1, 0}}} {
         auto& window = getRenderWindowInfo();
         window.allowReadback = true;
         window.windowInitInfo.width = tangents ? 1120 : 501;
         window.windowInitInfo.height = tangents ? 320 : 501;
         auto& renderer = getGraphicsInfo().rendererInitInfo;
         renderer.displayMode = tangents ? gfx::Renderer::DisplayMode::Normal : gfx::Renderer::DisplayMode::Full;
-        renderer.antialiasing = gfx::Renderer::Antialiasing::NoAA;
+        renderer.antialiasing = msaa ? gfx::Renderer::Antialiasing::MSAA4X : gfx::Renderer::Antialiasing::NoAA;
         renderer.bloomEnabled = false;
     }
     void onEvent(const lug::Window::Event&) override {}
     void onFrame(const lug::System::Time&) override {}
 };
 
+void drawFrame(vk::Renderer& renderer, vk::Render::Window& window) {
+    lug::Window::Event event;
+    while (window.pollEvent(event)) {
+        CHECK(event.type != lug::Window::Event::Type::Close);
+    }
+    CHECK(renderer.beginFrame(lug::System::Time{16667}) == gfx::FrameStatus::Ready);
+    CHECK(renderer.endFrame() == gfx::FrameStatus::Ready);
+}
+
 Capture::Frame readFrame(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture) {
-    const auto draw = [&]() {
-        lug::Window::Event event;
-        while (window.pollEvent(event)) {
-            CHECK(event.type != lug::Window::Event::Type::Close);
-        }
-        CHECK(renderer.beginFrame(lug::System::Time{16667}) == gfx::FrameStatus::Ready);
-        CHECK(renderer.endFrame() == gfx::FrameStatus::Ready);
-    };
-    draw();
+    drawFrame(renderer, window);
     CHECK(capture.request());
     Capture::Frame frame;
     for (int i = 0; !capture.tryTake(frame); ++i) {
         CHECK(i < 12);
-        draw();
+        drawFrame(renderer, window);
     }
     return frame;
 }
@@ -90,12 +91,6 @@ auto buildQuad(vk::Renderer& renderer, const std::array<Vec3, 4>& points, const 
 }
 
 void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene) {
-    gfx::Builder::Light light{renderer};
-    light.setType(gfx::Render::Light::Type::Ambient);
-    auto ambient = light.build();
-    CHECK(ambient);
-    scene.getRoot().attachLight(ambient);
-
     // Nonzero, distinct X and Y reveal either axis being flipped or swapped.
     constexpr unsigned char pixel[]{204, 229, 230, 255};
     gfx::Builder::Texture texture{renderer};
@@ -191,16 +186,17 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
 void checkLighting(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene,
                    const char* skyPath) {
     const bool ibl = skyPath != nullptr;
-    gfx::Builder::Light light{renderer};
-    light.setType(ibl ? gfx::Render::Light::Type::Ambient : gfx::Render::Light::Type::Directional);
     // Oblique incidence distinguishes Schlick at V.H from both N.V and a constant F0.
     const Vec3 l{0.96f, 0.f, -0.28f};
-    light.setDirection({-l.x(), -l.y(), -l.z()});
-    const float power = ibl ? 0.f : 1.f;
-    light.setColor({power, power, power, 1.f});
-    auto lamp = light.build();
-    CHECK(lamp);
-    scene.getRoot().attachLight(lamp);
+    if (!ibl) {
+        gfx::Builder::Light light{renderer};
+        light.setType(gfx::Render::Light::Type::Directional);
+        light.setDirection({-l.x(), -l.y(), -l.z()});
+        light.setColor({1.f, 1.f, 1.f, 1.f});
+        auto lamp = light.build();
+        CHECK(lamp);
+        scene.getRoot().attachLight(lamp);
+    }
 
     gfx::Resource::SharedPtr<gfx::Render::SkyBox> prefiltered;
     if (ibl) {
@@ -278,11 +274,321 @@ void checkLighting(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
 
 }
 
+// Read the linear HDR input to tone mapping. Keep collecting independent
+// failures so that a bad alpha or extra draw cannot hide a missing light.
+bool checkPixel(const Capture::Frame& frame, const char* label, unsigned count, unsigned x,
+                std::array<double, 3> expected, bool checkAlpha = true) {
+    std::array<float, 4> pixel{};
+    CHECK(frame.before.rgba(x, frame.before.height / 2, pixel));
+    bool ok = !checkAlpha || pixel[3] == 1.f;
+    for (unsigned c = 0; c < 3; ++c) {
+        ok &= std::abs(pixel[c] - expected[c]) <= (frame.bloomEnabled ? 0.005 : 0.001);
+    }
+    std::cout << label << " [" << count << "] RGBA " << pixel[0] << ' ' << pixel[1] << ' '
+              << pixel[2] << ' ' << pixel[3];
+    if (!ok) {
+        std::cout << " expected RGB " << expected[0] << ' ' << expected[1] << ' ' << expected[2]
+                  << (checkAlpha ? " alpha 1" : "");
+    }
+    std::cout << '\n';
+    return ok;
+}
+
+gfx::Scene::Node& addNode(gfx::Scene::Scene& scene, const std::string& name) {
+    auto* node = scene.createSceneNode(name);
+    CHECK(node);
+    scene.getRoot().attachChild(*node);
+    return *node;
+}
+
+void addPanel(vk::Renderer& renderer, gfx::Scene::Scene& scene, const char* name, float x, float z,
+              float halfSize, gfx::Resource::SharedPtr<gfx::Render::Material> material) {
+    const std::array<Vec3, 4> corners{{
+        {-halfSize, -halfSize, 0.f}, {halfSize, -halfSize, 0.f},
+        {halfSize, halfSize, 0.f}, {-halfSize, halfSize, 0.f}
+    }};
+    std::array<Vec3, 4> normals;
+    normals.fill(Vec3{0.f, 0.f, 1.f});
+    auto mesh = buildQuad(renderer, corners, normals, {{0, 1, 2, 0, 2, 3}});
+    CHECK(mesh && material);
+    auto& node = addNode(scene, name);
+    node.setPosition({x, 0.f, z});
+    node.attachMeshInstance(mesh, material);
+}
+
+auto makeWhite(vk::Renderer& renderer) {
+    gfx::Builder::Material white{renderer};
+    white.setBaseColorFactor({1.f, 1.f, 1.f, 1.f});
+    white.setMetallicFactor(0.f);
+    white.setRoughnessFactor(0.5f);
+    return white.build();
+}
+
+using Light = gfx::Render::Light;
+
+void checkAccumulation(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture,
+                       gfx::Scene::Scene& scene, const char* skyPath, bool msaa) {
+    // A non-black clear distinguishes the unlit occluder from missing geometry.
+    window.getRenderViews().front()->setClearColor({0.125f, 0.f, 0.25f});
+    gfx::Builder::Material black{renderer};
+    black.setBaseColorFactor({0.f, 0.f, 0.f, 1.f});
+    addPanel(renderer, scene, "occluder", -1.2f, -7.f, 0.2f, black.build());
+    black.setEmissiveFactor({0.25f, 0.5f, 1.f});
+    addPanel(renderer, scene, "emitter", -1.f, -8.f, 0.45f, black.build());
+    black.setAlphaCutoff(0.5f);
+    black.setBaseColorFactor({0.f, 0.f, 0.f, 0.f});
+    black.setEmissiveFactor({1.f, 0.f, 0.f});
+    addPanel(renderer, scene, "cutout", -0.75f, -6.f, 0.1f, black.build());
+
+    gfx::Builder::SkyBox sky{renderer};
+    sky.setEnvironnementFilename(skyPath);
+    auto env = sky.build();
+    CHECK(env);
+    auto map = env->createPrefilteredMap(renderer);
+    gfx::Builder::Material metal{renderer};
+    metal.setBaseColorFactor({1.f, 1.f, 1.f, 1.f});
+    metal.setMetallicFactor(1.f);
+    metal.setRoughnessFactor(0.5f);
+    auto mirror = metal.build();
+    CHECK(map && mirror);
+    mirror->setPrefilteredMap(map);
+    addPanel(renderer, scene, "mirror", 0.f, -8.f, 0.45f, mirror);
+    const double ibl = (64.5 / 1024.) * pbr::integrateBrdf(1., 0.5).specular(1.);
+
+    gfx::Builder::Light builder{renderer};
+    builder.setType(Light::Type::Ambient);
+    builder.setColor({0.f, 0.f, 0.f, 1.f});
+    auto lamp = builder.build();
+    CHECK(lamp);
+    bool ok = true;
+    unsigned previous = 0;
+    for (unsigned count : {0u, 1u, 49u, 50u, 51u, 100u, 101u, 128u, 129u, 256u}) {
+        for (; previous < count; ++previous) {
+            addNode(scene, "black" + std::to_string(previous)).attachLight(lamp);
+        }
+        const auto frame = readFrame(renderer, window, capture);
+        CHECK(!frame.bloomEnabled && frame.before.width == 501);
+        const auto& stats = renderer.getRenderStats().frame;
+        std::cout << "Geometry [" << count << "] draws " << stats.sceneDrawCalls
+                  << " triangles " << stats.triangles << '\n';
+        ok &= stats.sceneDrawCalls == 4 && stats.triangles == 8;
+        ok &= checkPixel(frame, "Occluder", count, 42, {0., 0., 0.});
+        ok &= checkPixel(frame, "Emission", count, 96, {0.25, 0.5, 1.});
+        ok &= checkPixel(frame, "Cutout", count, 125, {0.25, 0.5, 1.});
+        ok &= checkPixel(frame, "IBL", count, 250, {ibl, ibl, ibl});
+        // The edge x = -1 bisects pixel 83, covering two of its four samples.
+        if (msaa && renderer.getPhysicalDeviceInfo()->properties.limits.standardSampleLocations) {
+            ok &= checkPixel(frame, "Edge", count, 83, {0.125, 0.25, 0.5});
+        }
+    }
+    renderer.setDisplayMode(gfx::Renderer::DisplayMode::Emissive);
+    const auto debug = readFrame(renderer, window, capture);
+    ok &= checkPixel(debug, "Emissive debug", previous, 96, {0.25, 0.5, 1.});
+    ok &= checkPixel(debug, "Mirror debug", previous, 250, {0., 0., 0.});
+    CHECK(ok);
+}
+
+void checkLightBloom(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene) {
+    addPanel(renderer, scene, "receiver", 0.f, -8.f, 0.9f, makeWhite(renderer));
+    gfx::Builder::Light builder{renderer};
+    builder.setType(Light::Type::Ambient);
+    auto lamp = builder.build();
+    CHECK(lamp && renderer.getBlurThreshold() == 0.5f);
+    unsigned previous = 0;
+    bool ok = true;
+    for (unsigned count : {1u, 49u, 50u, 51u, 100u, 101u}) {
+        for (; previous < count; ++previous) {
+            addNode(scene, "ambient" + std::to_string(previous)).attachLight(lamp);
+        }
+        // Each half of a 100-light list is below threshold, the sum is above it.
+        constexpr float energy = 100.f / 128.f;
+        const float power = energy / count;
+        lamp->setColor({power, power, power, 1.f});
+        for (bool bloom : {false, true}) {
+            renderer.isBloomEnabled(bloom);
+            const auto frame = readFrame(renderer, window, capture);
+            CHECK(frame.bloomEnabled == bloom);
+            const double value = bloom ? 3. * energy : energy;
+            ok &= checkPixel(frame, bloom ? "Bloom" : "Ambient", count, frame.before.width / 2,
+                             {value, value, value}, false);
+        }
+    }
+    CHECK(ok);
+}
+
+void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene) {
+    addPanel(renderer, scene, "receiver", 0.f, -8.f, 0.45f, makeWhite(renderer));
+    gfx::Builder::Light builder{renderer};
+    builder.setType(Light::Type::Point);
+    builder.setConstantAttenuation(1.f);
+    builder.setLinearAttenuation(0.f);
+    builder.setQuadraticAttenuation(0.f);
+    auto dark = builder.build();
+    builder.setColor({1.f, 0.f, 0.f, 1.f});
+    auto red = builder.build();
+    CHECK(dark && red);
+    const double direct = pbr::direct(1., 1., 1., 1., 0.5, 1., 0.);
+    bool ok = true;
+
+    // Distinct positions keep even the inactive records distinguishable. Only
+    // the indexed emitter can produce red. Check RGB independently of blending.
+    std::array<gfx::Scene::Node*, 1025> points{};
+    for (unsigned i = 0; i < points.size(); ++i) {
+        points[i] = &addNode(scene, "point" + std::to_string(i));
+        points[i]->setPosition({0.f, 0.f, -1.f - i / 256.f});
+    }
+    const auto sample = [&](const char* label, unsigned index, std::array<double, 3> color) {
+        const auto frame = readFrame(renderer, window, capture);
+        ok &= checkPixel(frame, label, index, frame.before.width / 2, color, false);
+    };
+    for (unsigned count : {129u, 256u}) {
+        for (unsigned i = 0; i < count; ++i) points[i]->attachLight(dark);
+        for (unsigned index : {0u, 49u, 50u, 127u, 128u, 255u}) {
+            if (index >= count) continue;
+            points[index]->attachLight(red);
+            sample(count == 129 ? "Point/129" : "Point/256", index, {direct, 0., 0.});
+            points[index]->attachLight(dark);
+        }
+        for (auto* node : points) node->attachLight(nullptr);
+        sample("Empty", count, {0., 0., 0.});
+    }
+
+    // Cross 64 KiB with both the former 80-byte stride and the actual
+    // SSBO layout (16-byte header, 64-byte records).
+    // The last point is two units from the receiver, with attenuation 1 + 2 + 4.
+    red->setLinearAttenuation(1.f);
+    red->setQuadraticAttenuation(1.f);
+    for (unsigned count : {819u, 820u, 1023u, 1024u, 1025u}) {
+        for (unsigned i = 0; i + 1 < count; ++i) points[i]->attachLight(dark);
+        points[count - 1]->setPosition({0.f, 0.f, -6.f});
+        points[count - 1]->attachLight(red);
+        sample("Attenuated tail", count, {direct / 7., 0., 0.});
+    }
+    for (auto* node : points) node->attachLight(nullptr);
+    red->setLinearAttenuation(0.f);
+    red->setQuadraticAttenuation(0.f);
+
+    // A red point, a green point and a blue spot straddle two old batch boundaries.
+    for (unsigned i = 0; i < 129; ++i) points[i]->attachLight(dark);
+    points[49]->attachLight(red);
+    builder.setColor({0.f, 0.5f, 0.f, 1.f});
+    auto green = builder.build();
+    builder.setType(Light::Type::Spot);
+    builder.setColor({0.f, 0.f, 0.25f, 1.f});
+    builder.setDirection({0.f, 0.f, -1.f});
+    builder.setFalloffAngle(0.5f);
+    builder.setFalloffExponent(2.f);
+    auto spot = builder.build();
+    CHECK(green && spot);
+    points[50]->attachLight(green);
+    points[128]->attachLight(spot);
+    sample("Point + point + spot", 129, {direct, direct / 2., direct / 4.});
+    spot->setDirection({1.f, 0.f, 0.f});
+    sample("Outside cone", 129, {direct, direct / 2., 0.});
+    points[49]->attachLight(dark);
+    points[50]->attachLight(dark);
+    points[128]->attachLight(dark);
+
+    // From the sun, the blocker projects onto the centre of the receiver.
+    // From the camera, they are disjoint. Depth-only mode must restore the light.
+    addPanel(renderer, scene, "blocker", -0.75f, -7.f, 0.22f, makeWhite(renderer));
+    gfx::Render::DirectionalShadowSettings shadows;
+    shadows.enabled = true;
+    shadows.resolution = 256;
+    shadows.cascadeCount = 3;
+    builder.setType(Light::Type::Directional);
+    builder.setColor({1.f, 1.f, 1.f, 1.f});
+    builder.setDirection({0.6f, 0.f, -0.8f});
+    auto sun = builder.build();
+    CHECK(sun);
+    const double h = std::sqrt(0.9);
+    const double lit = pbr::direct(1., 0.8, h, h, 0.5, 1., 0.);
+    for (unsigned index : {0u, 49u, 50u, 100u, 128u}) {
+        points[index]->attachLight(sun);
+        for (bool enabled : {false, true}) {
+            shadows.samplingEnabled = enabled;
+            sun->setDirectionalShadowSettings(shadows);
+            const double value = enabled ? 0. : lit;
+            sample(enabled ? "Shadowed" : "Depth only", index, {value, value, value});
+            const auto& stats = renderer.getRenderStats().frame;
+            CHECK(stats.shadowDrawCalls > 0 && stats.shadowLayers == shadows.cascadeCount);
+        }
+        points[index]->attachLight(dark);
+    }
+    // Two directional lights share the same old batch-local index. Removing
+    // an earlier point moves the sun from 50 to 49 without changing its shadow.
+    builder.setColor({0.f, 1.f, 0.f, 1.f});
+    builder.setDirection({0.f, 0.f, -1.f});
+    auto fill = builder.build();
+    CHECK(fill);
+    points[50]->attachLight(sun);
+    points[100]->attachLight(fill);
+    sample("Sun + fill", 50, {0., direct, 0.});
+    points[0]->attachLight(nullptr);
+    sample("Sun + fill", 49, {0., direct, 0.});
+    CHECK(ok);
+}
+
+void checkLightViews(vk::Renderer& renderer, vk::Render::Window& window, vk::Render::View& first,
+                     gfx::Scene::Scene& scene, gfx::Builder::Camera& camera) {
+    auto other = gfx::Builder::Scene{renderer}.build();
+    auto info = first.getInfo();
+    info.camera = camera.build();
+    CHECK(info.camera && other);
+    other->getRoot().attachCamera(info.camera);
+    auto* second = static_cast<vk::Render::View*>(window.createView(info));
+    CHECK(second);
+    auto* a = first.getRenderTechnique()->getToneMappingCapture();
+    auto* b = second->getRenderTechnique()->getToneMappingCapture();
+    CHECK(a && b && a != b && b->isSupported());
+    auto white = makeWhite(renderer);
+    addPanel(renderer, scene, "left", 0.f, -8.f, 0.45f, white);
+    addPanel(renderer, *other, "right", 0.f, -8.f, 0.45f, white);
+    gfx::Builder::Light builder{renderer};
+    builder.setType(Light::Type::Ambient);
+    auto red = builder.build();
+    auto blue = builder.build();
+    CHECK(red && blue);
+    scene.getRoot().attachLight(red);
+    // Only the second view grows, empties and refills its light list.
+    auto dark = builder.build();
+    CHECK(dark);
+    std::array<gfx::Scene::Node*, 128> extras{};
+    for (unsigned i = 0; i < extras.size(); ++i) extras[i] = &addNode(*other, "extra" + std::to_string(i));
+    bool ok = true;
+    unsigned i = 0;
+    for (unsigned count : {1u, 51u, 0u, 129u, 0u, 1u}) {
+        ++i;
+        other->getRoot().attachLight(count ? blue : nullptr);
+        for (unsigned j = 0; j < extras.size(); ++j) extras[j]->attachLight(j + 1 < count ? dark : nullptr);
+        const float value = i / 8.f;
+        red->setColor({value, 0.f, 0.f, 1.f});
+        blue->setColor({0.f, 0.f, 1.f - value, 1.f});
+        CHECK(a->request() && b->request());
+        Capture::Frame left, right;
+        bool gotLeft = false, gotRight = false;
+        for (unsigned n = 0; !gotLeft || !gotRight; ++n) {
+            CHECK(n < 12);
+            drawFrame(renderer, window);
+            if (!gotLeft) gotLeft = a->tryTake(left);
+            if (!gotRight) gotRight = b->tryTake(right);
+        }
+        CHECK(left.frameNumber == right.frameNumber);
+        ok &= checkPixel(left, "First view", i, left.before.width / 2, {value, 0., 0.});
+        ok &= checkPixel(right, "Second view", i, right.before.width / 2, {0., 0., count ? 1. - value : 0.});
+    }
+    CHECK(ok);
+}
+
 int run(int argc, char** argv) {
-    const bool tangents = argc == 1;
-    const bool direct = argc == 2 && std::string(argv[1]) == "--direct";
-    CHECK(tangents || direct || (argc == 3 && std::string(argv[1]) == "--ibl"));
-    ProbeApp app{tangents};
+    const bool msaa = argc > 1 && std::string(argv[argc - 1]) == "--msaa";
+    const int args = argc - (msaa ? 1 : 0);
+    const bool tangents = args == 1;
+    const std::string mode = tangents ? "" : argv[1];
+    CHECK(tangents || (args == 3 && (mode == "--ibl" || mode == "--light-accumulation")) ||
+          (args == 2 && (mode == "--direct" || mode == "--light-bloom" ||
+                         mode == "--light-sources" || mode == "--light-views")));
+    ProbeApp app{tangents, msaa};
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
@@ -305,10 +611,22 @@ int run(int argc, char** argv) {
     CHECK(eye);
     scene->getRoot().attachCamera(eye);
     view.attachCamera(eye);
-    if (tangents) {
+    using AA = gfx::Renderer::Antialiasing;
+    CHECK(renderer.getAntialiasing() == (msaa ? AA::MSAA4X : AA::NoAA));
+    std::cout << "Forward MSAA=" << (msaa ? 4 : 1) << " on "
+              << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
+    if (mode == "--light-accumulation") {
+        checkAccumulation(renderer, window, *capture, *scene, argv[2], msaa);
+    } else if (mode == "--light-bloom") {
+        checkLightBloom(renderer, window, *capture, *scene);
+    } else if (mode == "--light-sources") {
+        checkLightSources(renderer, window, *capture, *scene);
+    } else if (mode == "--light-views") {
+        checkLightViews(renderer, window, view, *scene, camera);
+    } else if (tangents) {
         checkTangents(renderer, window, *capture, *scene);
     } else {
-        checkLighting(renderer, window, *capture, *scene, direct ? nullptr : argv[2]);
+        checkLighting(renderer, window, *capture, *scene, mode == "--direct" ? nullptr : argv[2]);
     }
     return 0;
 }

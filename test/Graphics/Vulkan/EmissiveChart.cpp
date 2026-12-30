@@ -16,7 +16,6 @@
 
 #include <lug/Core/Application.hpp>
 #include <lug/Graphics/Builder/Camera.hpp>
-#include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Builder/Material.hpp>
 #include <lug/Graphics/Builder/Mesh.hpp>
 #include <lug/Graphics/Builder/Scene.hpp>
@@ -97,15 +96,6 @@ gfx::Resource::SharedPtr<gfx::Scene::Scene> createChart(gfx::Renderer& renderer,
                            center - static_cast<float>(i / pbr::chartSide), 0.f});
         node->attachMeshInstance(patch, surface);
     }
-
-    // Forward draws once per light batch. A black ambient light keeps the
-    // normal material path active without evaluating a direct lighting BRDF.
-    gfx::Builder::Light ambient{renderer};
-    ambient.setType(gfx::Render::Light::Type::Ambient);
-    ambient.setColor({0.f, 0.f, 0.f, 1.f});
-    auto light = ambient.build();
-    CHECK(light);
-    scene->getRoot().attachLight(light);
 
     gfx::Builder::Camera builder{renderer};
     builder.setType(gfx::Builder::Camera::Type::Orthographic);

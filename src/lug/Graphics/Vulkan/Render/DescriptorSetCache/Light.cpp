@@ -11,12 +11,15 @@ namespace DescriptorSetCache {
 
 Light::Light(Renderer& renderer) : DescriptorSetCache(renderer) {}
 
-const DescriptorSet* Light::allocate(const BufferPool::SubBuffer& lights, const BufferPool::SubBuffer& shadows,
+const DescriptorSet* Light::allocate(VkDescriptorBufferInfo lights, const BufferPool::SubBuffer& shadows,
                                      const VkDescriptorImageInfo& depth) {
-    return allocateBuffersAndImage(
+    return allocateBuffers(
         _renderer.getPipeline(Pipeline::getModelBaseId())->getPipelineAPI().getLayout()->getDescriptorSetLayouts()[1],
-        {{static_cast<VkBuffer>(*lights.getBuffer()), 0, lights.getSize()},
-         {static_cast<VkBuffer>(*shadows.getBuffer()), 0, shadows.getSize()}}, depth
+        {
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, lights},
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {static_cast<VkBuffer>(*shadows.getBuffer()), 0, shadows.getSize()}}
+        },
+        {depth}
     );
 }
 
