@@ -55,11 +55,11 @@ If you already have the clone, run only the second command. Run `git -C thirdpar
 
 ### 3. Build the glTF loader
 
-This version of Lugdunum reads `min` and `max` from glTF `POSITION` accessors. Use [glTF2-loader](https://github.com/Lugdunum3D/glTF2-loader) with accessor bounds support. The tested revision is `4b72079` on `feature/accessor-bounds`. If that commit is only in your local loader checkout, replace the clone URL below with its path (for example `..\glTF2-loader`). Rebuild and install the headers and static library together after upgrading.
+Use [glTF2-loader](https://github.com/Lugdunum3D/glTF2-loader) with support for `POSITION` bounds, normal map scale and occlusion strength. Earlier builds can silently use 1 for both material factors. Rebuild and install the headers and static library together after upgrading.
 
 ```bat
 git clone https://github.com/Lugdunum3D/glTF2-loader.git thirdparty\glTF2-loader-src
-git -C thirdparty\glTF2-loader-src switch --detach 4b72079fa134b9c35508c502c75c574077c08d4a
+git -C thirdparty\glTF2-loader-src switch --detach 924a548032afa894510985ea2c6929bb6cc3b6ba
 
 cmake -S thirdparty\glTF2-loader-src -B build\gltf -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build\gltf

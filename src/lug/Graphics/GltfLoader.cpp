@@ -262,7 +262,7 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
             return nullptr;
         }
 
-        materialBuilder.setNormalTexture(texture, gltfMaterial.normalTexture.texCoord);
+        materialBuilder.setNormalTexture(texture, gltfMaterial.normalTexture.texCoord, gltfMaterial.normalTexture.scale);
     }
 
     if (gltfMaterial.occlusionTexture.index != -1) {
@@ -272,7 +272,7 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
             return nullptr;
         }
 
-        materialBuilder.setOcclusionTexture(texture, gltfMaterial.occlusionTexture.texCoord);
+        materialBuilder.setOcclusionTexture(texture, gltfMaterial.occlusionTexture.texCoord, gltfMaterial.occlusionTexture.strength);
     }
 
     if (gltfMaterial.emissiveTexture.index != -1) {
