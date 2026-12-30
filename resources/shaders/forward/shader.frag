@@ -511,8 +511,6 @@ void main() {
     vec3 ambient = vec3(0.0);
 
     const float NdotV = clamp(dot(normalWorldSpace, viewDirection), 0.0, 1.0);
-    const vec3 F = fresnelSchlick(NdotV, F0); // Fresnel factor (Reflectance depending on angle of incidence)
-    const vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
 
     #if TEXTURE_IRRADIANCE_MAP
     {
@@ -541,9 +539,8 @@ void main() {
         const vec3 reflectionCeil = textureLod(texturePrefilteredMap, VreflN, ceil(lod)).rgb;
         const vec3 reflection = mix(reflectionFloor, reflectionCeil, lod - floor(lod));
 
-        const vec3 FRoughness = fresnelSchlickRoughness(NdotV, F0, roughness);
-
-        ambient += reflection * (FRoughness * brdf.x + brdf.y);
+        // The LUT already integrates the angle-dependent part of Schlick Fresnel.
+        ambient += reflection * (F0 * brdf.x + brdf.y);
     }
     #endif
 
@@ -576,6 +573,10 @@ void main() {
         if (NdotL > 0.0) {
             const vec3 halfViewLightDirection = normalize(viewDirection + lightDirection);
             const float NdotH = clamp(dot(normalWorldSpace, halfViewLightDirection), 0.0, 1.0);
+
+            const float VdotH = clamp(dot(viewDirection, halfViewLightDirection), 0.0, 1.0);
+            const vec3 F = fresnelSchlick(VdotH, F0);
+            const vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
 
             // Calculate light radiance
             const float attenuation = lights[i].type == 1 ? 1.0 : lights[i].constantAttenuation + lights[i].linearAttenuation * lightDistance + lights[i].quadraticAttenuation * (lightDistance * lightDistance);
