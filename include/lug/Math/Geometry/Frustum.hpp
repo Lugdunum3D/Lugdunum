@@ -28,7 +28,7 @@ public:
     bool intersects(const BoundingBox<T>& box) const;
 
     /// Keep a sphere unless one plane excludes it completely. Radius is in world units.
-    bool intersectsSphere(const Vector<3, T>& center, T radius) const;
+    bool intersectsSphere(const Vector<3, T>& center, T sphereRadius) const;
 
 private:
     std::array<Vector<4, T>, 6> _planes{};

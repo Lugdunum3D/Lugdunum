@@ -28,7 +28,7 @@ inline Frustum<T> Frustum<T>::fromViewProjection(const Matrix<4, 4, T>& viewProj
         result._roundoff(col) = T(4) * std::numeric_limits<T>::epsilon() * (std::abs(w) + largest);
     }
 
-    for (size_t i = 0; i < result._planes.size(); ++i) {
+    for (std::size_t i = 0; i < result._planes.size(); ++i) {
         const auto& plane = result._planes[i];
         if (!std::isfinite(plane.x()) || !std::isfinite(plane.y()) ||
             !std::isfinite(plane.z()) || !std::isfinite(plane.w()) ||
@@ -73,21 +73,21 @@ inline bool Frustum<T>::intersects(const BoundingBox<T>& box) const {
 }
 
 template <typename T>
-inline bool Frustum<T>::intersectsSphere(const Vector<3, T>& center, T radius) const {
-    if (!_valid || !std::isfinite(radius) || radius < T(0)) {
+inline bool Frustum<T>::intersectsSphere(const Vector<3, T>& center, T sphereRadius) const {
+    if (!_valid || !std::isfinite(sphereRadius) || sphereRadius < T(0)) {
         return true;
     }
 
     // Bound the same plane extraction and dot-product errors as for a box.
     T tolerance = _roundoff.w();
     for (uint8_t axis = 0; axis < 3; ++axis) {
-        tolerance += _roundoff(axis) * (std::abs(center(axis)) + radius);
+        tolerance += _roundoff(axis) * (std::abs(center(axis)) + sphereRadius);
     }
 
-    for (size_t i = 0; i < _planes.size(); ++i) {
+    for (std::size_t i = 0; i < _planes.size(); ++i) {
         const auto& plane = _planes[i];
         const T maximum = plane.x() * center.x() + plane.y() * center.y() + plane.z() * center.z()
-                        + plane.w() + radius * _normalLengths[i];
+                        + plane.w() + sphereRadius * _normalLengths[i];
         if (maximum < -tolerance && std::isfinite(maximum)) {
             return false;
         }
