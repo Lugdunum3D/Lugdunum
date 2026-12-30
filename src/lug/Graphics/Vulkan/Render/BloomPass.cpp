@@ -1,3 +1,5 @@
+#include "BloomGraph.hpp"
+
 #include <algorithm>
 #include <utility>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
@@ -361,366 +363,109 @@ const Vulkan::API::Semaphore& BloomPass::getHdrSemaphore(uint32_t currentImageIn
 bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
     FrameData& frameData = _framesData[currentImageIndex];
 
+    if (frameData.blurPasses.size() != 2) {
+        LUG_LOG.error("BloomPass::renderBlurPass: Expected full and half resolution targets");
+        return false;
+    }
+
     if (!frameData.fence.wait() || !frameData.graphicsCmdBuffer.reset() || !frameData.graphicsCmdBuffer.begin()) {
         return false;
     }
 
-    // Temporary array of descriptor sets use to render this frame
-    // they will replace frameData.texturesDescriptorSets atfer the rendering
+    namespace graph = BloomGraph;
+    struct Binding {
+        const API::Image* image;
+        const API::ImageView* view;
+        const API::Sampler* sampler;
+        const API::Framebuffer* framebuffer;
+    };
+    const auto blurImage = [&](size_t level, size_t index) {
+        const auto& blur = frameData.blurPasses[level];
+        return Binding{&blur.images[index], &blur.imagesViews[index], &blur.samplers[index], &blur.framebuffers[index]};
+    };
+    const auto& blend = frameData.blendPass;
+    Binding images[graph::ImageCount]{};
+    images[graph::Scene] = {&_forward.getSceneOffscreenImage(currentImageIndex),
+                            &_forward.getSceneOffscreenImageView(currentImageIndex), &blend.sampler, nullptr};
+    images[graph::Full] = blurImage(0, 0);
+    images[graph::FullTemp] = blurImage(0, 1);
+    images[graph::Half] = blurImage(1, 0);
+    images[graph::HalfTemp] = blurImage(1, 1);
+    images[graph::Blend] = {&blend.image, &blend.imageView, &blend.sampler, &blend.framebuffer};
+
+    auto& cmd = frameData.graphicsCmdBuffer;
+    API::CommandBuffer::CmdPipelineBarrier barriers{};
+    auto& transitions = barriers.imageMemoryBarriers;
     std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
-
-    // Blur passes
-    {
-        for (auto& blurPass: frameData.blurPasses) {
-            // Set viewport/scissor
-            {
-                const VkViewport vkViewport{
-                    /* vkViewport.x         */ 0.0f,
-                    /* vkViewport.y         */ 0.0f,
-                    /* vkViewport.width     */ static_cast<float>(blurPass.images[0].getExtent().width),
-                    /* vkViewport.height    */ static_cast<float>(blurPass.images[0].getExtent().height),
-                    /* vkViewport.minDepth  */ 0.0f,
-                    /* vkViewport.maxDepth  */ 1.0f,
-                };
-
-                const VkRect2D scissor{
-                    /* scissor.offset */ {
-                       0,
-                       0
-                    },
-                    /* scissor.extent */ {
-                       static_cast<uint32_t>(vkViewport.width),
-                       static_cast<uint32_t>(vkViewport.height)
-                    }
-                };
-
-                frameData.graphicsCmdBuffer.setViewport({vkViewport});
-                frameData.graphicsCmdBuffer.setScissor({scissor});
-            }
-
-            // Horizontal pass
-            {
-                const API::RenderPass* renderPass = _horizontalPipeline.getRenderPass();
-
-                API::CommandBuffer::CmdBeginRenderPass beginRenderPass{
-                    /* beginRenderPass.framebuffer */ blurPass.framebuffers[1],
-                    /* beginRenderPass.renderArea */{},
-                    /* beginRenderPass.clearValues */{}
-                };
-
-                beginRenderPass.renderArea.offset = { 0, 0 };
-                beginRenderPass.renderArea.extent = { blurPass.images[0].getExtent().width, blurPass.images[0].getExtent().height };
-
-                beginRenderPass.clearValues.resize(1);
-                beginRenderPass.clearValues[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-
-
-                frameData.graphicsCmdBuffer.beginRenderPass(*renderPass, beginRenderPass);
-                frameData.graphicsCmdBuffer.bindPipeline(_horizontalPipeline);
-
-
-
-                // Get the new (or old) textures descriptor set
-                const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
-                    _horizontalPipeline,
-                    blurPass.imagesViews[0],
-                    blurPass.samplers[0]
-                );
-
-                if (!texturesDescriptorSet) {
-                    LUG_LOG.error("BloomPass::renderBlurPass: Can't allocate textures descriptor set");
-                    return false;
+    for (unsigned i = 0; i < graph::passCount; ++i) {
+        const auto& pass = graph::passes[i];
+        const auto& before = graph::plan.before[i];
+        transitions.clear();
+        for (unsigned j = 0; j < 3; ++j) {
+            if (before.sample[j]) {
+                const auto input = pass.inputs[j];
+                API::CommandBuffer::CmdPipelineBarrier::ImageMemoryBarrier barrier{};
+                barrier.image = images[input].image;
+                barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                if (input == graph::Scene) {
+                    barrier.srcAccessMask |= VK_ACCESS_TRANSFER_WRITE_BIT; // MSAA resolve
                 }
-
-                texturesDescriptorSets.push_back(texturesDescriptorSet);
-
-                // Bind descriptor set of the texture
-                {
-                    const API::CommandBuffer::CmdBindDescriptors texturesBind{
-                        /* texturesBind.pipelineLayout     */ *_horizontalPipeline.getLayout(),
-                        /* texturesBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        /* texturesBind.firstSet           */ 0,
-                        /* texturesBind.descriptorSets     */ {&texturesDescriptorSet->getDescriptorSet()},
-                        /* texturesBind.dynamicOffsets     */ {}
-                    };
-
-                    frameData.graphicsCmdBuffer.bindDescriptorSets(texturesBind);
-                }
-
-                const API::CommandBuffer::CmdDraw cmdDraw {
-                    /* cmdDraw.vertexCount */ 3,
-                    /* cmdDraw.instanceCount */ 1,
-                    /* cmdDraw.firstVertex */ 0,
-                    /* cmdDraw.firstInstance */ 0
-                };
-
-                frameData.graphicsCmdBuffer.draw(cmdDraw);
-                ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
-                frameData.graphicsCmdBuffer.endRenderPass();
-            }
-
-            // Change images layout for vertical pass
-            {
-                // Prepare blur[0] image for write
-                {
-                    API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
-                    pipelineBarrier.imageMemoryBarriers.resize(1);
-                    pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                    pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-                    pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                    pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                    pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[0];
-
-                    frameData.graphicsCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
-                }
-
-                // Prepare blur[1] image for read in shader
-                {
-                    API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
-                    pipelineBarrier.imageMemoryBarriers.resize(1);
-                    pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-                    pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                    pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                    pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                    pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[1];
-
-                    frameData.graphicsCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
-                }
-            }
-
-            // Vertical pass
-            {
-                const API::RenderPass* renderPass = _verticalPipeline.getRenderPass();
-
-                API::CommandBuffer::CmdBeginRenderPass beginRenderPass{
-                    /* beginRenderPass.framebuffer */ blurPass.framebuffers[0],
-                    /* beginRenderPass.renderArea */{},
-                    /* beginRenderPass.clearValues */{}
-                };
-
-                beginRenderPass.renderArea.offset = { 0, 0 };
-                beginRenderPass.renderArea.extent = { blurPass.images[0].getExtent().width, blurPass.images[0].getExtent().height };
-
-                beginRenderPass.clearValues.resize(1);
-                beginRenderPass.clearValues[0].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-
-                frameData.graphicsCmdBuffer.beginRenderPass(*renderPass, beginRenderPass);
-                frameData.graphicsCmdBuffer.bindPipeline(_verticalPipeline);
-
-
-
-                // Get the new (or old) textures descriptor set
-                const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
-                    _verticalPipeline,
-                    blurPass.imagesViews[1],
-                    blurPass.samplers[1]
-                );
-
-                if (!texturesDescriptorSet) {
-                    LUG_LOG.error("BloomPass::renderBlurPass: Can't allocate textures descriptor set");
-                    return false;
-                }
-
-                texturesDescriptorSets.push_back(texturesDescriptorSet);
-
-                // Bind descriptor set of the texture
-                {
-                    const API::CommandBuffer::CmdBindDescriptors texturesBind{
-                        /* texturesBind.pipelineLayout     */ *_verticalPipeline.getLayout(),
-                        /* texturesBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        /* texturesBind.firstSet           */ 0,
-                        /* texturesBind.descriptorSets     */ {&texturesDescriptorSet->getDescriptorSet()},
-                        /* texturesBind.dynamicOffsets     */ {}
-                    };
-
-                    frameData.graphicsCmdBuffer.bindDescriptorSets(texturesBind);
-                }
-
-                const API::CommandBuffer::CmdDraw cmdDraw {
-                    /* cmdDraw.vertexCount */ 3,
-                    /* cmdDraw.instanceCount */ 1,
-                    /* cmdDraw.firstVertex */ 0,
-                    /* cmdDraw.firstInstance */ 0
-                };
-
-                frameData.graphicsCmdBuffer.draw(cmdDraw);
-                ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
-                frameData.graphicsCmdBuffer.endRenderPass();
-            }
-
-            // Prepare blur[0] image for read in shader
-            {
-                API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
-                pipelineBarrier.imageMemoryBarriers.resize(1);
-                pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-                pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                pipelineBarrier.imageMemoryBarriers[0].image = &blurPass.images[0];
-
-                frameData.graphicsCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+                barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                transitions.push_back(barrier);
             }
         }
-    }
-
-    // Change images layout for blend pass
-    {
-
-        // Prepare swapchain image for read in shader
-        {
-            API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
-            pipelineBarrier.imageMemoryBarriers.resize(1);
-            pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-            pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-            pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-            pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            pipelineBarrier.imageMemoryBarriers[0].image = &_forward.getSceneOffscreenImage(currentImageIndex);
-
-            frameData.graphicsCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+        if (before.color) {
+            API::CommandBuffer::CmdPipelineBarrier::ImageMemoryBarrier barrier{};
+            barrier.image = images[pass.output].image;
+            barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            barrier.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            transitions.push_back(barrier);
         }
-    }
+        if (!transitions.empty()) {
+            // Blur and resampling read neighbouring pixels across framebuffer regions.
+            cmd.pipelineBarrier(barriers, 0);
+        }
+        if (pass.op == graph::Op::Export) {
+            break;
+        }
 
-    // Set viewport/scissor
-    {
-        const VkViewport vkViewport{
-            /* vkViewport.x         */ 0.0f,
-            /* vkViewport.y         */ 0.0f,
-            /* vkViewport.width     */ static_cast<float>(frameData.blendPass.image.getExtent().width),
-            /* vkViewport.height    */ static_cast<float>(frameData.blendPass.image.getExtent().height),
-            /* vkViewport.minDepth  */ 0.0f,
-            /* vkViewport.maxDepth  */ 1.0f,
-        };
-
-        const VkRect2D scissor{
-            /* scissor.offset */ {
-               0,
-               0
-            },
-            /* scissor.extent */ {
-               static_cast<uint32_t>(vkViewport.width),
-               static_cast<uint32_t>(vkViewport.height)
+        const auto& pipeline = pass.op == graph::Op::Horizontal ? _horizontalPipeline :
+                               pass.op == graph::Op::Vertical ? _verticalPipeline : _blendPipeline;
+        const auto first = texturesDescriptorSets.size();
+        for (const auto input : pass.inputs) {
+            if (input == graph::Unused) {
+                break;
             }
-        };
-
-        frameData.graphicsCmdBuffer.setViewport({vkViewport});
-        frameData.graphicsCmdBuffer.setScissor({scissor});
-    }
-
-    // Blend pass
-    {
-        const API::RenderPass* renderPass = _blendPipeline.getRenderPass();
-
-        API::CommandBuffer::CmdBeginRenderPass beginRenderPass{
-            /* beginRenderPass.framebuffer */ frameData.blendPass.framebuffer,
-            /* beginRenderPass.renderArea */{},
-            /* beginRenderPass.clearValues */{}
-        };
-
-        beginRenderPass.renderArea.offset = { 0, 0 };
-        beginRenderPass.renderArea.extent = { frameData.blendPass.image.getExtent().width, frameData.blendPass.image.getExtent().height };
-
-        frameData.graphicsCmdBuffer.beginRenderPass(*renderPass, beginRenderPass);
-        frameData.graphicsCmdBuffer.bindPipeline(_blendPipeline);
-
-        // Draw window image
-         {
-            // Get the new (or old) textures descriptor set
-            const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
-                _blendPipeline,
-                _forward.getSceneOffscreenImageView(currentImageIndex),
-                frameData.blendPass.sampler
-            );
-
-            if (!texturesDescriptorSet) {
-                LUG_LOG.error("BloomPass::renderBlurPass: Can't allocate textures descriptor set");
+            const auto& source = images[input];
+            const auto* set = _texturesDescriptorSetCache->allocate(pipeline, *source.view, *source.sampler);
+            if (!set) {
+                for (auto* previous : texturesDescriptorSets) {
+                    _texturesDescriptorSetCache->free(previous);
+                }
+                LUG_LOG.error("BloomPass::renderBlurPass: Can't allocate texture descriptor set");
                 return false;
             }
+            texturesDescriptorSets.push_back(set);
+        }
 
-            texturesDescriptorSets.push_back(texturesDescriptorSet);
-
-            // Bind descriptor set of the texture
-            {
-                const API::CommandBuffer::CmdBindDescriptors texturesBind{
-                    /* texturesBind.pipelineLayout     */ *_blendPipeline.getLayout(),
-                    /* texturesBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    /* texturesBind.firstSet           */ 0,
-                    /* texturesBind.descriptorSets     */ {&texturesDescriptorSet->getDescriptorSet()},
-                    /* texturesBind.dynamicOffsets     */ {}
-                };
-
-                frameData.graphicsCmdBuffer.bindDescriptorSets(texturesBind);
-            }
-
-            const API::CommandBuffer::CmdDraw cmdDraw {
-                /* cmdDraw.vertexCount */ 3,
-                /* cmdDraw.instanceCount */ 1,
-                /* cmdDraw.firstVertex */ 0,
-                /* cmdDraw.firstInstance */ 0
-            };
-
-            frameData.graphicsCmdBuffer.draw(cmdDraw);
+        const auto& output = images[pass.output];
+        const auto extent = output.image->getExtent();
+        const VkRect2D area{{0, 0}, {extent.width, extent.height}};
+        cmd.setViewport({{0.f, 0.f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.f, 1.f}});
+        cmd.setScissor({area});
+        cmd.beginRenderPass(*pipeline.getRenderPass(), {*output.framebuffer, area, {VkClearValue{}}});
+        cmd.bindPipeline(pipeline);
+        for (auto j = first; j < texturesDescriptorSets.size(); ++j) {
+            cmd.bindDescriptorSets({*pipeline.getLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS, 0,
+                                    {&texturesDescriptorSets[j]->getDescriptorSet()}, {}});
+            cmd.draw({3, 1, 0, 0});
             ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
         }
-
-        // Draw blur images
-         {
-            for (auto& blurPass: frameData.blurPasses) {
-                // Get the new (or old) textures descriptor set
-                const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
-                    _blendPipeline,
-                    blurPass.imagesViews[0],
-                    blurPass.samplers[0]
-                );
-
-                if (!texturesDescriptorSet) {
-                    LUG_LOG.error("BloomPass::renderBlurPass: Can't allocate textures descriptor set");
-                    return false;
-                }
-
-                texturesDescriptorSets.push_back(texturesDescriptorSet);
-
-                // Bind descriptor set of the texture
-                {
-                    const API::CommandBuffer::CmdBindDescriptors texturesBind{
-                        /* texturesBind.pipelineLayout     */ *_blendPipeline.getLayout(),
-                        /* texturesBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        /* texturesBind.firstSet           */ 0,
-                        /* texturesBind.descriptorSets     */ {&texturesDescriptorSet->getDescriptorSet()},
-                        /* texturesBind.dynamicOffsets     */ {}
-                    };
-
-                    frameData.graphicsCmdBuffer.bindDescriptorSets(texturesBind);
-                }
-
-                const API::CommandBuffer::CmdDraw cmdDraw {
-                    /* cmdDraw.vertexCount */ 3,
-                    /* cmdDraw.instanceCount */ 1,
-                    /* cmdDraw.firstVertex */ 0,
-                    /* cmdDraw.firstInstance */ 0
-                };
-
-                frameData.graphicsCmdBuffer.draw(cmdDraw);
-                ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
-            }
-        }
-
-        frameData.graphicsCmdBuffer.endRenderPass();
-    }
-
-    // Change images layout for hdr pass
-    {
-        // Prepare blend image for read in shader
-        {
-            API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
-            pipelineBarrier.imageMemoryBarriers.resize(1);
-            pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-            pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-            pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-            pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            pipelineBarrier.imageMemoryBarriers[0].image = &frameData.blendPass.image;
-
-            frameData.graphicsCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
-        }
+        cmd.endRenderPass();
     }
 
     if (!frameData.graphicsCmdBuffer.end()) {
@@ -736,7 +481,7 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
             _texturesDescriptorSetCache->free(descriptorSet);
         }
 
-        frameData.texturesDescriptorSets = texturesDescriptorSets;
+        frameData.texturesDescriptorSets = std::move(texturesDescriptorSets);
     }
 
     std::vector<VkPipelineStageFlags> waitDstStageMasks{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
@@ -1706,7 +1451,7 @@ bool BloomPass::buildEndCommandBuffer() {
                 API::CommandBuffer::CmdPipelineBarrier pipelineBarrier{};
                 pipelineBarrier.imageMemoryBarriers.resize(1);
                 pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
                 pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
                 pipelineBarrier.imageMemoryBarriers[0].newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
                 pipelineBarrier.imageMemoryBarriers[0].image = &_framesData[i].blendPass.image;
