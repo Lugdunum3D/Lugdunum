@@ -21,8 +21,11 @@ bool DescriptorSetKey::operator<(const DescriptorSetKey& other) const {
         return buffers.size() < other.buffers.size();
     }
     for (size_t i = 0; i < buffers.size(); ++i) {
-        const auto& a = buffers[i];
-        const auto& b = other.buffers[i];
+        if (buffers[i].type != other.buffers[i].type) {
+            return buffers[i].type < other.buffers[i].type;
+        }
+        const auto& a = buffers[i].info;
+        const auto& b = other.buffers[i].info;
         if (a.buffer != b.buffer) {
             return std::less<VkBuffer>{}(a.buffer, b.buffer);
         }
@@ -44,17 +47,11 @@ bool DescriptorSetKey::operator<(const DescriptorSetKey& other) const {
 
 DescriptorSetCache::DescriptorSetCache(Renderer& renderer) : _renderer(renderer) {}
 
-const DescriptorSet* DescriptorSetCache::allocateBuffers(const API::DescriptorSetLayout& layout, std::initializer_list<VkDescriptorBufferInfo> buffers) {
-    _lookup.images.clear();
+const DescriptorSet* DescriptorSetCache::allocateBuffers(const API::DescriptorSetLayout& layout,
+    std::initializer_list<BufferBinding> buffers, std::initializer_list<VkDescriptorImageInfo> images) {
     _lookup.buffers = buffers;
+    _lookup.images = images;
     return getOrCreate(layout);
-}
-
-const DescriptorSet* DescriptorSetCache::allocateStorageAndUniform(const API::DescriptorSetLayout& layout,
-    VkDescriptorBufferInfo storage, VkDescriptorBufferInfo uniform, const VkDescriptorImageInfo& image) {
-    _lookup.buffers = {storage, uniform};
-    _lookup.images = {image};
-    return getOrCreate(layout, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 }
 
 const DescriptorSet* DescriptorSetCache::allocateImage(const API::DescriptorSetLayout& layout, const API::ImageView& view, const API::Sampler& sampler) {
@@ -69,7 +66,7 @@ const DescriptorSet* DescriptorSetCache::allocateImages(const API::DescriptorSet
     return getOrCreate(layout);
 }
 
-const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLayout& layout, VkDescriptorType firstBufferType) {
+const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLayout& layout) {
     _lookup.layout = static_cast<VkDescriptorSetLayout>(layout);
     auto it = _descriptorSetsInUse.find(_lookup);
     if (it != _descriptorSetsInUse.end()) {
@@ -84,10 +81,10 @@ const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLay
         return nullptr;
     }
 
-    // The layout in the key fixes the binding types. Only binding zero may be storage.
     const auto& set = allocation.getDescriptorSet();
     for (uint32_t i = 0; i < _lookup.buffers.size(); ++i) {
-        set.updateBuffers(i, 0, i == 0 ? firstBufferType : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {_lookup.buffers[i]});
+        const auto& binding = _lookup.buffers[i];
+        set.updateBuffers(i, 0, binding.type, {binding.info});
     }
     if (!_lookup.images.empty()) {
         set.updateImages(static_cast<uint32_t>(_lookup.buffers.size()), 0,

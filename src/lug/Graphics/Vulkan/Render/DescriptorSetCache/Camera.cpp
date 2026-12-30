@@ -16,8 +16,8 @@ const DescriptorSet* Camera::allocate(const BufferPool::SubBuffer& cameraSubBuff
     return allocateBuffers(
         _renderer.getPipeline(Pipeline::getModelBaseId())->getPipelineAPI().getLayout()->getDescriptorSetLayouts()[0],
         {
-            {static_cast<VkBuffer>(*cameraSubBuffer.getBuffer()), 0, cameraSubBuffer.getSize()},
-            {static_cast<VkBuffer>(*bloomSubBuffer.getBuffer()), 0, bloomSubBuffer.getSize()}
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {static_cast<VkBuffer>(*cameraSubBuffer.getBuffer()), 0, cameraSubBuffer.getSize()}},
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {static_cast<VkBuffer>(*bloomSubBuffer.getBuffer()), 0, bloomSubBuffer.getSize()}}
         }
     );
 }
