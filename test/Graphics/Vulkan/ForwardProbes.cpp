@@ -432,7 +432,7 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
 
     // Distinct positions keep even the inactive records distinguishable. Only
     // the indexed emitter can produce red. Check RGB independently of blending.
-    std::array<gfx::Scene::Node*, 820> points{};
+    std::array<gfx::Scene::Node*, 1025> points{};
     for (unsigned i = 0; i < points.size(); ++i) {
         points[i] = &addNode(scene, "point" + std::to_string(i));
         points[i]->setPosition({0.f, 0.f, -1.f - i / 256.f});
@@ -453,11 +453,12 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
         sample("Empty", count, {0., 0., 0.});
     }
 
-    // Exercise the tail across the old 80-byte record's 64 KiB boundary.
+    // Cross 64 KiB with both the former 80-byte stride and the actual
+    // SSBO layout (16-byte header, 64-byte records).
     // The last point is two units from the receiver, with attenuation 1 + 2 + 4.
     red->setLinearAttenuation(1.f);
     red->setQuadraticAttenuation(1.f);
-    for (unsigned count : {819u, 820u}) {
+    for (unsigned count : {819u, 820u, 1023u, 1024u, 1025u}) {
         for (unsigned i = 0; i + 1 < count; ++i) points[i]->attachLight(dark);
         points[count - 1]->setPosition({0.f, 0.f, -6.f});
         points[count - 1]->attachLight(red);
@@ -549,9 +550,17 @@ void checkLightViews(vk::Renderer& renderer, vk::Render::Window& window, vk::Ren
     auto blue = builder.build();
     CHECK(red && blue);
     scene.getRoot().attachLight(red);
-    other->getRoot().attachLight(blue);
+    // Only the second view grows, empties and refills its light list.
+    auto dark = builder.build();
+    CHECK(dark);
+    std::array<gfx::Scene::Node*, 128> extras{};
+    for (unsigned i = 0; i < extras.size(); ++i) extras[i] = &addNode(*other, "extra" + std::to_string(i));
     bool ok = true;
-    for (unsigned i = 1; i <= 6; ++i) {
+    unsigned i = 0;
+    for (unsigned count : {1u, 51u, 0u, 129u, 0u, 1u}) {
+        ++i;
+        other->getRoot().attachLight(count ? blue : nullptr);
+        for (unsigned j = 0; j < extras.size(); ++j) extras[j]->attachLight(j + 1 < count ? dark : nullptr);
         const float value = i / 8.f;
         red->setColor({value, 0.f, 0.f, 1.f});
         blue->setColor({0.f, 0.f, 1.f - value, 1.f});
@@ -566,7 +575,7 @@ void checkLightViews(vk::Renderer& renderer, vk::Render::Window& window, vk::Ren
         }
         CHECK(left.frameNumber == right.frameNumber);
         ok &= checkPixel(left, "First view", i, left.before.width / 2, {value, 0., 0.});
-        ok &= checkPixel(right, "Second view", i, right.before.width / 2, {0., 0., 1. - value});
+        ok &= checkPixel(right, "Second view", i, right.before.width / 2, {0., 0., count ? 1. - value : 0.});
     }
     CHECK(ok);
 }

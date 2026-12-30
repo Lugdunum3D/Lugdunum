@@ -84,10 +84,20 @@ std::unique_ptr<LightBuffer> LightBuffer::create(Renderer& renderer, size_t coun
     constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     constexpr auto local = host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     const auto bits = result->_buffer.getRequirements().memoryTypeBits;
-    const auto flags = memory.findMemoryType(device, bits, local) != UINT32_MAX ? local : host;
-    memory.setMemoryFlags(flags);
-    if (!memory.build(result->_memory)) {
-        return nullptr;
+    const bool preferLocal = memory.findMemoryType(device, bits, local) != UINT32_MAX;
+    memory.setMemoryFlags(preferLocal ? local : host);
+    VkResult status{};
+    if (!memory.build(result->_memory, &status)) {
+        // A small host-visible device heap can fill up even with host memory
+        // available. Retry allocation only, never a failed bind or device loss.
+        if (!preferLocal || status != VK_ERROR_OUT_OF_DEVICE_MEMORY || static_cast<VkDeviceMemory>(result->_memory)) {
+            return nullptr;
+        }
+        memory.excludeMemoryFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        memory.setMemoryFlags(host);
+        if (!memory.build(result->_memory)) {
+            return nullptr;
+        }
     }
     result->_mapped = static_cast<unsigned char*>(result->_memory.mapBuffer(result->_buffer));
     if (!result->_mapped) {

@@ -102,6 +102,15 @@ std::unique_ptr<API::DeviceMemory> DeviceMemory::build(VkResult* returnResult) {
     return build(*buffer, returnResult) ? std::move(buffer) : nullptr;
 }
 
+void DeviceMemory::excludeMemoryFlags(VkMemoryPropertyFlags flags) {
+    const auto& memory = _device.getPhysicalDeviceInfo()->memoryProperties;
+    for (uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+        if (memory.memoryTypes[i].propertyFlags & flags) {
+            _memoryTypeBits &= ~(1u << i);
+        }
+    }
+}
+
 bool DeviceMemory::addBuffer(API::Buffer& buffer) {
     _memoryTypeBits &= buffer.getRequirements().memoryTypeBits;
 
