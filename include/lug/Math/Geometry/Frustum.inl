@@ -14,7 +14,7 @@ inline Frustum<T> Frustum<T>::fromViewProjection(const Matrix<4, 4, T>& viewProj
         const T w = viewProjection(3, col);
 
         // Combine rows to express -w <= x,y <= w and 0 <= z <= w in world space.
-        // Keep clip-space units since only the signs of the plane equations matter.
+        // Keep clip-space units. Spheres scale their world radius by the plane normal length.
         result._planes[0](col) = w + x;
         result._planes[1](col) = w - x;
         result._planes[2](col) = w + y;
@@ -28,12 +28,14 @@ inline Frustum<T> Frustum<T>::fromViewProjection(const Matrix<4, 4, T>& viewProj
         result._roundoff(col) = T(4) * std::numeric_limits<T>::epsilon() * (std::abs(w) + largest);
     }
 
-    for (const auto& plane : result._planes) {
+    for (size_t i = 0; i < result._planes.size(); ++i) {
+        const auto& plane = result._planes[i];
         if (!std::isfinite(plane.x()) || !std::isfinite(plane.y()) ||
             !std::isfinite(plane.z()) || !std::isfinite(plane.w()) ||
             (plane.x() == 0 && plane.y() == 0 && plane.z() == 0)) {
             return {};
         }
+        result._normalLengths[i] = std::hypot(std::hypot(plane.x(), plane.y()), plane.z());
     }
     result._valid = true;
     return result;
@@ -63,6 +65,29 @@ inline bool Frustum<T>::intersects(const BoundingBox<T>& box) const {
         const T y = plane.y() >= 0 ? hi.y() : lo.y();
         const T z = plane.z() >= 0 ? hi.z() : lo.z();
         const T maximum = plane.x() * x + plane.y() * y + plane.z() * z + plane.w();
+        if (maximum < -tolerance && std::isfinite(maximum)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename T>
+inline bool Frustum<T>::intersectsSphere(const Vector<3, T>& center, T radius) const {
+    if (!_valid || !std::isfinite(radius) || radius < T(0)) {
+        return true;
+    }
+
+    // Bound the same plane extraction and dot-product errors as for a box.
+    T tolerance = _roundoff.w();
+    for (uint8_t axis = 0; axis < 3; ++axis) {
+        tolerance += _roundoff(axis) * (std::abs(center(axis)) + radius);
+    }
+
+    for (size_t i = 0; i < _planes.size(); ++i) {
+        const auto& plane = _planes[i];
+        const T maximum = plane.x() * center.x() + plane.y() * center.y() + plane.z() * center.z()
+                        + plane.w() + radius * _normalLengths[i];
         if (maximum < -tolerance && std::isfinite(maximum)) {
             return false;
         }
