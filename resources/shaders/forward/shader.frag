@@ -355,6 +355,16 @@ void main() {
     albedo = albedo * inColor2;
     #endif
 
+    #if TEXTURE_NORMAL
+    // Take gradients before an alpha test can discard neighbours of this fragment.
+    const vec2 deltaUvX = dFdx(TEXTURE_NORMAL_UV);
+    const vec2 deltaUvY = dFdy(TEXTURE_NORMAL_UV);
+    # if !IN_TANGENT
+    const vec3 deltaPosX = dFdx(inPositionWorldSpace);
+    const vec3 deltaPosY = dFdy(inPositionWorldSpace);
+    # endif
+    #endif
+
     if (material.alphaCutoff > 0.0 && albedo.a < material.alphaCutoff) {
         discard;
     }
@@ -393,38 +403,55 @@ void main() {
     // CALCULATE THE FINAL NORMAL WITH THE NORMAL MAP
     //////////////////////////////////////////////////////////////////////
 
+    // Interpolation (and extrapolation at MSAA edges) does not preserve normal length.
+    const bool validNormal = dot(inNormalWorldSpace, inNormalWorldSpace) > 0.0;
+    const vec3 unitNormal = validNormal ? normalize(inNormalWorldSpace) : vec3(0.0, 0.0, 1.0);
+
     #if DOUBLE_SIDED
     const float faceSign = gl_FrontFacing ? 1.0 : -1.0;
     #else
     const float faceSign = 1.0;
     #endif
 
+    // Keep the geometric normal when the tangent frame is degenerate.
+    vec3 normalWorldSpace = faceSign * unitNormal;
     #if TEXTURE_NORMAL
-    // Get the normal from the texture in tangent space and scale it
-    vec3 normalTangentSpace = 2.0 * texture(textureNormal, TEXTURE_NORMAL_UV).rgb - 1.0;
-    normalTangentSpace = normalize(normalTangentSpace * vec3(material.normalTextureScale, material.normalTextureScale, 1.0));
+    vec3 normalTangentSpace = 2.0 * textureGrad(textureNormal, TEXTURE_NORMAL_UV, deltaUvX, deltaUvY).rgb - 1.0;
+    normalTangentSpace.xy *= material.normalTextureScale;
 
-    // Compute the matrix to transform the normal from tangent space to world space
     # if IN_TANGENT
-    const vec3 tangent = normalize(inTangent.xyz);
-    const vec3 bitangent = normalize(cross(inNormalWorldSpace, tangent) * inTangent.w);
+    const vec3 tangentDirection = inTangent.xyz;
     # else
-    const vec3 deltaPosX = dFdx(inPositionWorldSpace);
-    const vec3 deltaPosY = dFdy(inPositionWorldSpace);
-    const vec2 deltaUvX = dFdx(TEXTURE_NORMAL_UV);
-    const vec2 deltaUvY = dFdy(TEXTURE_NORMAL_UV);
-
-    // The derivative cross term changes sign on back faces. Keep the tangent frame consistent.
-    const vec3 tangent = faceSign * normalize(deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
-    const vec3 bitangent = -normalize(cross(inNormalWorldSpace, tangent));
+    // Only the sign of the UV Jacobian survives normalization. Mirroring U or V
+    // changes this sign independently of whether we see the back of the face.
+    // The determinant is area in UV space. Reject nearly parallel U/V gradients
+    // and areas no larger than the rounding noise at the interpolated UV.
+    const float determinant = deltaUvX.s * deltaUvY.t - deltaUvX.t * deltaUvY.s;
+    const vec2 gradient = sqrt(deltaUvX * deltaUvX + deltaUvY * deltaUvY);
+    const float noise = 1e-6 * dot(gradient.yx, abs(TEXTURE_NORMAL_UV));
+    const float threshold = max(1e-4 * gradient.x * gradient.y, noise);
+    const float uvSign = abs(determinant) > threshold ? sign(determinant) : 0.0;
+    const vec3 tangentDirection = uvSign * (deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
+    const vec3 vDirection = uvSign * (deltaPosY * deltaUvX.s - deltaPosX * deltaUvY.s);
     # endif
 
-    const mat3 tbn = mat3(tangent, bitangent, inNormalWorldSpace);
-
-    // Transform the normal from tangent space to world space
-    const vec3 normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
-    #else
-    const vec3 normalWorldSpace = faceSign * inNormalWorldSpace;
+    // Gram-Schmidt via (N x T) x N. Use a relative threshold since UV derivatives vary in scale.
+    const vec3 perpendicular = cross(unitNormal, tangentDirection);
+    # if IN_TANGENT
+    const float handedness = sign(inTangent.w);
+    # else
+    // glTF V points down the image, normal-map +Y points up.
+    const float handedness = -sign(dot(perpendicular, vDirection));
+    # endif
+    const float lengthSquared = dot(perpendicular, perpendicular);
+    if (validNormal && handedness != 0.0 && lengthSquared > 1e-8 * dot(tangentDirection, tangentDirection) &&
+        dot(normalTangentSpace, normalTangentSpace) > 0.0) {
+        const vec3 tangent = normalize(cross(perpendicular, unitNormal));
+        const vec3 bitangent = handedness * cross(unitNormal, tangent);
+        const mat3 tbn = mat3(tangent, bitangent, unitNormal);
+        normalTangentSpace = normalize(normalTangentSpace);
+        normalWorldSpace = faceSign * normalize(tbn * normalTangentSpace);
+    }
     #endif
 
     #if DISPLAY_MODE == 2
@@ -485,8 +512,6 @@ void main() {
     vec3 ambient = vec3(0.0);
 
     const float NdotV = clamp(dot(normalWorldSpace, viewDirection), 0.0, 1.0);
-    const vec3 F = fresnelSchlick(NdotV, F0); // Fresnel factor (Reflectance depending on angle of incidence)
-    const vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
 
     #if TEXTURE_IRRADIANCE_MAP
     {
@@ -515,9 +540,8 @@ void main() {
         const vec3 reflectionCeil = textureLod(texturePrefilteredMap, VreflN, ceil(lod)).rgb;
         const vec3 reflection = mix(reflectionFloor, reflectionCeil, lod - floor(lod));
 
-        const vec3 FRoughness = fresnelSchlickRoughness(NdotV, F0, roughness);
-
-        ambient += reflection * (FRoughness * brdf.x + brdf.y);
+        // The LUT already integrates the angle-dependent part of Schlick Fresnel.
+        ambient += reflection * (F0 * brdf.x + brdf.y);
     }
     #endif
 
@@ -550,6 +574,10 @@ void main() {
         if (NdotL > 0.0) {
             const vec3 halfViewLightDirection = normalize(viewDirection + lightDirection);
             const float NdotH = clamp(dot(normalWorldSpace, halfViewLightDirection), 0.0, 1.0);
+
+            const float VdotH = clamp(dot(viewDirection, halfViewLightDirection), 0.0, 1.0);
+            const vec3 F = fresnelSchlick(VdotH, F0);
+            const vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
 
             // Calculate light radiance
             const float attenuation = lights[i].type == 1 ? 1.0 : lights[i].constantAttenuation + lights[i].linearAttenuation * lightDistance + lights[i].quadraticAttenuation * (lightDistance * lightDistance);

@@ -90,8 +90,18 @@ void main() {
     // TRANSFER DYNAMIC OUTPUT
     //////////////////////////////////////////////////////////////////////
 
+    const mat3 linear = mat3(model.transform);
+    // Cofactors give the inverse transpose up to scale and stay defined for a collapsed axis.
+    const mat3 cofactors = mat3(
+        cross(linear[1], linear[2]), cross(linear[2], linear[0]), cross(linear[0], linear[1])
+    );
+    const float orientation = sign(dot(linear[0], cofactors[0]));
+
     #if IN_TANGENT
-    outTangent = vec4(normalize(mat3(transpose(inverse(model.transform))) * inTangent.xyz), inTangent.w);
+    const vec3 tangent = linear * inTangent.xyz;
+    // A collapsed frame has no handedness. Let the fragment shader use the interpolated normal.
+    outTangent = orientation != 0.0 && dot(tangent, tangent) > 0.0
+        ? vec4(normalize(tangent), orientation * inTangent.w) : vec4(0.0);
     #endif
 
     #if IN_UV >= 1
@@ -121,7 +131,12 @@ void main() {
     //////////////////////////////////////////////////////////////////////
 
     outPositionWorldSpace = vec3(model.transform * vec4(inPosition, 1.0));
-    outNormalWorldSpace = normalize(mat3(transpose(inverse(model.transform))) * inNormal);
+    // A TRS transform with one zero scale leaves a single nonzero cofactor column.
+    // Use this plane normal consistently to avoid interpolating opposite normals.
+    const vec3 normal = orientation == 0.0
+        ? cofactors[0] + cofactors[1] + cofactors[2]
+        : orientation * (cofactors * inNormal);
+    outNormalWorldSpace = dot(normal, normal) > 0.0 ? normalize(normal) : vec3(0.0, 0.0, 1.0);
 
     //////////////////////////////////////////////////////////////////////
     // OUTPUT gl_Position
