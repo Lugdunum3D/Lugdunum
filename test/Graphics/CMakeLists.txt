@@ -8,6 +8,7 @@ if(MSVC)
 endif()
 
 set(SRC
+    ${SRC_ROOT}/Vulkan/BloomGraph.cpp
     ${SRC_ROOT}/BoundsProjection.cpp
     ${SRC_ROOT}/FrustumCulling.cpp
     ${SRC_ROOT}/PbrColorReference.cpp
@@ -40,7 +41,7 @@ lug_add_test(Graphics
              SHADERS ${SHADERS}
              DEPENDS lug-system lug-graphics lug-core
 )
-target_include_directories(runGraphicsUnitTests PRIVATE "${CMAKE_SOURCE_DIR}/samples/common")
+target_include_directories(runGraphicsUnitTests PRIVATE "${CMAKE_SOURCE_DIR}/samples/common" "${CMAKE_SOURCE_DIR}/src")
 target_compile_definitions(runGraphicsUnitTests PRIVATE LUG_TEST_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders/")
 
 if(BUILD_SAMPLES)
