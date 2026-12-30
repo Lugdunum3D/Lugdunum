@@ -34,7 +34,7 @@ public:
     explicit ProbeApp(bool tangents) : Application{{"Forward probes", {0, 1, 0}}} {
         auto& window = getRenderWindowInfo();
         window.allowReadback = true;
-        window.windowInitInfo.width = tangents ? 960 : 501;
+        window.windowInitInfo.width = tangents ? 1120 : 501;
         window.windowInitInfo.height = tangents ? 320 : 501;
         auto& renderer = getGraphicsInfo().rendererInitInfo;
         renderer.displayMode = tangents ? gfx::Renderer::DisplayMode::Normal : gfx::Renderer::DisplayMode::Full;
@@ -109,21 +109,26 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
     CHECK(surface);
 
     // Four U/V orientations and a collapsed mapping, front and back.
-    // The last column also checks an explicit diagonal tangent under nonuniform scale.
+    // Also cover an explicit diagonal tangent under nonuniform scale and an unresolved V gradient.
     const std::array<Vec3, 4> points{{
         {-0.5f, -0.5f, -2.f}, {0.5f, -0.5f, -2.f}, {0.5f, 0.5f, -2.f}, {-0.5f, 0.5f, -2.f}
     }};
-    for (int i = 0; i < 12; ++i) {
-        const int column = i % 6;
+    for (int i = 0; i < 14; ++i) {
+        const int column = i % 7;
         const float u = (column & 1) ? -0.5f : 0.5f;
         const float v = (column & 2) ? -0.5f : 0.5f;
-        const bool back = i >= 6;
+        const bool back = i >= 7;
         std::array<lug::Math::Vec2f, 4> uv{{{-u, v}, {u, v}, {u, -v}, {-u, -v}}};
         if (column == 4) {
             // V = U / 2 + 1 / 4. Interpolation can leave a nonzero determinant.
             for (auto& coord : uv) {
                 const float t = coord.x() * 0.5f + coord.y() * 0.25f;
                 coord = {t, t * 0.5f + 0.25f};
+            }
+        }
+        if (column == 6) {
+            for (auto& coord : uv) {
+                coord.y() = 0.3f + coord.y() * 1e-6f;
             }
         }
         std::array<Vec3, 4> normals;
@@ -137,7 +142,7 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
         CHECK(mesh);
         auto* node = scene.createSceneNode("tile" + std::to_string(i));
         scene.getRoot().attachChild(*node);
-        node->setPosition({static_cast<float>(column) - 2.5f, back ? -0.5f : 0.5f, 0.f});
+        node->setPosition({static_cast<float>(column) - 3.f, back ? -0.5f : 0.5f, 0.f});
         if (column == 4) {
             node->scale({0.552f, 0.468f, 1.f});
         } else if (column == 5) {
@@ -149,24 +154,29 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
     const auto frame = readFrame(renderer, window, capture);
     // Read signed normals before tone mapping. Decode the actual UNORM texel.
     const Vec3 n = lug::Math::normalize(Vec3{2.f * pixel[0] - 255.f, 2.f * pixel[1] - 255.f, 2.f * pixel[2] - 255.f});
-    for (unsigned i = 0; i < 12; ++i) {
-        const unsigned column = i % 6;
-        std::array<float, 4> actual{};
-        CHECK(frame.before.rgba((2 * column + 1) * frame.before.width / 12,
-                                (2 * (i / 6) + 1) * frame.before.height / 4, actual));
-        const float face = i >= 6 ? -1.f : 1.f;
-        Vec3 expected = column == 4 ? Vec3{0.f, 0.f, 1.f} :
+    for (unsigned i = 0; i < 14; ++i) {
+        const unsigned column = i % 7;
+
+        const float face = i >= 7 ? -1.f : 1.f;
+        Vec3 expected = (column == 4 || column == 6) ? Vec3{0.f, 0.f, 1.f} :
             Vec3{face * ((column & 1) ? -n.x() : n.x()), face * ((column & 2) ? -n.y() : n.y()), n.z()};
         if (column == 5) {
             // (1,1) becomes (2,1) up to scale. Flipping the face also flips N in N x T.
             expected = {(2.f * face * n.x() - n.y()) / std::sqrt(5.f),
                         (face * n.x() + 2.f * n.y()) / std::sqrt(5.f), n.z()};
         }
-        const Vec3 measured{actual[0], actual[1], actual[2]};
-        const Vec3 delta = measured - expected;
-        if (!(delta.length() < 0.001f)) {
-            std::cerr << "Tile " << i << " normal " << actual[0] << " " << actual[1] << " " << actual[2] << '\n';
-            throw std::runtime_error("tangent frame mismatch");
+        // A single centre sample can miss a quantized derivative elsewhere on a patch.
+        for (unsigned j = 0; j < 17; ++j) {
+            const unsigned x = (2 * column + 1) * frame.before.width / 14;
+            const unsigned y = (2 * (i / 7) + 1) * frame.before.height / 4;
+            std::array<float, 4> actual{};
+            CHECK(frame.before.rgba(x + j - 8, y + 8 - j, actual));
+            const Vec3 measured{actual[0], actual[1], actual[2]};
+            const Vec3 delta = measured - expected;
+            if (!(delta.length() < 0.001f)) {
+                std::cerr << "Tile " << i << " normal " << actual[0] << " " << actual[1] << " " << actual[2] << '\n';
+                throw std::runtime_error("tangent frame mismatch");
+            }
         }
     }
 }
@@ -238,14 +248,17 @@ void checkLighting(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
     }
 
     const auto frame = readFrame(renderer, window, capture);
+    // Projected patch centres must fall on pixel centres in both dimensions.
+    CHECK(frame.before.width % 6 == 3 && frame.before.height % 6 == 3);
     // The constant RGBE sky (64,64,64,126) has linear radiance 64.5 / 1024 with stb_image.
+    constexpr double skyRadiance = 64.5 / 1024.;
     bool ok = true;
     for (unsigned i = 0; i < expected.size(); ++i) {
         std::array<float, 4> pixel{};
         CHECK(frame.before.rgba((2 * (i % 3) + 1) * frame.before.width / 6,
                                 (2 * (i / 3) + 1) * frame.before.height / 6, pixel));
         for (unsigned c = 0; c < 3; ++c) {
-            const double value = pixel[c] * (ibl ? (1024. / 64.5) : 1.);
+            const double value = pixel[c] / (ibl ? skyRadiance : 1.);
             const double error = std::abs(value - expected[i][c]);
             if (!(error < (ibl ? 0.005 : 0.0005))) {
                 std::cerr << "Patch " << i << " channel " << c << " expected " << expected[i][c]
@@ -277,7 +290,7 @@ int run(int argc, char** argv) {
     CHECK(scene);
     gfx::Builder::Camera camera{renderer};
     camera.setType(gfx::Builder::Camera::Type::Orthographic);
-    camera.setXMag(tangents ? 6.f : 3.f);
+    camera.setXMag(tangents ? 7.f : 3.f);
     camera.setYMag(tangents ? 2.f : 3.f);
     camera.setZNear(0.1f);
     camera.setZFar(10.f);

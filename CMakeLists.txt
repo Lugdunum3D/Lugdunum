@@ -228,6 +228,8 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(tangent-frame lug-forward-probes)
         lug_test_capture(direct-brdf lug-forward-probes --direct)
         lug_test_capture(specular-ibl lug-forward-probes --ibl "${CMAKE_CURRENT_BINARY_DIR}/tiny-skybox.hdr")
+        set_tests_properties(graphics.capture.tangent-frame graphics.capture.direct-brdf graphics.capture.specular-ibl
+            PROPERTIES FAIL_REGULAR_EXPRESSION "${validation_failures}")
         lug_test_capture(emissive-chart lug-emissive-chart-tests)
         lug_test_capture(emissive-chart-msaa lug-emissive-chart-tests --msaa)
         if(WIN32)

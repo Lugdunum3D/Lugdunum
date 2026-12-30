@@ -429,7 +429,10 @@ void main() {
     const float a = deltaUvX.s * deltaUvY.t;
     const float b = deltaUvX.t * deltaUvY.s;
     const float determinant = a - b;
-    const float uvSign = abs(determinant) > 1e-4 * (abs(a) + abs(b)) ? sign(determinant) : 0.0;
+    // Perspective interpolation can introduce a few ULPs of noise on a constant axis.
+    const vec2 gradient = max(abs(deltaUvX), abs(deltaUvY));
+    const bool resolved = all(greaterThan(gradient, 1e-6 * abs(TEXTURE_NORMAL_UV)));
+    const float uvSign = resolved && abs(determinant) > 1e-4 * (abs(a) + abs(b)) ? sign(determinant) : 0.0;
     const vec3 tangentDirection = uvSign * (deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
     const vec3 vDirection = uvSign * (deltaPosY * deltaUvX.s - deltaPosX * deltaUvY.s);
     # endif
