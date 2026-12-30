@@ -109,15 +109,16 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
     CHECK(surface);
 
     // Four U/V orientations and a collapsed mapping, front and back.
-    // Also cover an explicit diagonal tangent under nonuniform scale and an unresolved V gradient.
+    // Include a transformed tangent and both sides of the UV precision threshold.
     const std::array<Vec3, 4> points{{
         {-0.5f, -0.5f, -2.f}, {0.5f, -0.5f, -2.f}, {0.5f, 0.5f, -2.f}, {-0.5f, 0.5f, -2.f}
     }};
-    for (int i = 0; i < 14; ++i) {
-        const int column = i % 7;
+    constexpr int columns = 9;
+    for (int i = 0; i < 2 * columns; ++i) {
+        const int column = i % columns;
         const float u = (column & 1) ? -0.5f : 0.5f;
         const float v = (column & 2) ? -0.5f : 0.5f;
-        const bool back = i >= 7;
+        const bool back = i >= columns;
         std::array<lug::Math::Vec2f, 4> uv{{{-u, v}, {u, v}, {u, -v}, {-u, -v}}};
         if (column == 4) {
             // V = U / 2 + 1 / 4. Interpolation can leave a nonzero determinant.
@@ -126,9 +127,15 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
                 coord = {t, t * 0.5f + 0.25f};
             }
         }
-        if (column == 6) {
+        if (column >= 6) {
             for (auto& coord : uv) {
-                coord.y() = 0.3f + coord.y() * 1e-6f;
+                // Three cases: unresolved V, unresolved area despite varying U and V,
+                // and a narrow but resolvable range of V around the same offset.
+                if (column == 7) {
+                    coord = {0.3f + coord.x(), 0.4f + 0.5f * coord.x() + 1e-6f * coord.y()};
+                } else {
+                    coord.y() = 0.3f + coord.y() * (column == 6 ? 1e-6f : 1e-4f);
+                }
             }
         }
         std::array<Vec3, 4> normals;
@@ -142,7 +149,7 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
         CHECK(mesh);
         auto* node = scene.createSceneNode("tile" + std::to_string(i));
         scene.getRoot().attachChild(*node);
-        node->setPosition({static_cast<float>(column) - 3.f, back ? -0.5f : 0.5f, 0.f});
+        node->setPosition({static_cast<float>(column) - 4.f, back ? -0.5f : 0.5f, 0.f});
         if (column == 4) {
             node->scale({0.552f, 0.468f, 1.f});
         } else if (column == 5) {
@@ -154,11 +161,11 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
     const auto frame = readFrame(renderer, window, capture);
     // Read signed normals before tone mapping. Decode the actual UNORM texel.
     const Vec3 n = lug::Math::normalize(Vec3{2.f * pixel[0] - 255.f, 2.f * pixel[1] - 255.f, 2.f * pixel[2] - 255.f});
-    for (unsigned i = 0; i < 14; ++i) {
-        const unsigned column = i % 7;
+    for (unsigned i = 0; i < 2 * columns; ++i) {
+        const unsigned column = i % columns;
 
-        const float face = i >= 7 ? -1.f : 1.f;
-        Vec3 expected = (column == 4 || column == 6) ? Vec3{0.f, 0.f, 1.f} :
+        const float face = i >= columns ? -1.f : 1.f;
+        Vec3 expected = (column == 4 || column == 6 || column == 7) ? Vec3{0.f, 0.f, 1.f} :
             Vec3{face * ((column & 1) ? -n.x() : n.x()), face * ((column & 2) ? -n.y() : n.y()), n.z()};
         if (column == 5) {
             // (1,1) becomes (2,1) up to scale. Flipping the face also flips N in N x T.
@@ -167,8 +174,8 @@ void checkTangents(vk::Renderer& renderer, vk::Render::Window& window, Capture& 
         }
         // A single centre sample can miss a quantized derivative elsewhere on a patch.
         for (unsigned j = 0; j < 17; ++j) {
-            const unsigned x = (2 * column + 1) * frame.before.width / 14;
-            const unsigned y = (2 * (i / 7) + 1) * frame.before.height / 4;
+            const unsigned x = (2 * column + 1) * frame.before.width / (2 * columns);
+            const unsigned y = (2 * (i / columns) + 1) * frame.before.height / 4;
             std::array<float, 4> actual{};
             CHECK(frame.before.rgba(x + j - 8, y + 8 - j, actual));
             const Vec3 measured{actual[0], actual[1], actual[2]};
@@ -290,7 +297,7 @@ int run(int argc, char** argv) {
     CHECK(scene);
     gfx::Builder::Camera camera{renderer};
     camera.setType(gfx::Builder::Camera::Type::Orthographic);
-    camera.setXMag(tangents ? 7.f : 3.f);
+    camera.setXMag(tangents ? 9.f : 3.f);
     camera.setYMag(tangents ? 2.f : 3.f);
     camera.setZNear(0.1f);
     camera.setZFar(10.f);

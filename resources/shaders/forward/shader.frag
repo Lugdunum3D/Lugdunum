@@ -424,15 +424,13 @@ void main() {
     # else
     // Only the sign of the UV Jacobian survives normalization. Mirroring U or V
     // changes this sign independently of whether we see the back of the face.
-    // Collinear UVs can leave a small rounding residual. Test cancellation
-    // relative to the products so scaling either UV axis preserves the result.
-    const float a = deltaUvX.s * deltaUvY.t;
-    const float b = deltaUvX.t * deltaUvY.s;
-    const float determinant = a - b;
-    // Perspective interpolation can introduce a few ULPs of noise on a constant axis.
-    const vec2 gradient = max(abs(deltaUvX), abs(deltaUvY));
-    const bool resolved = all(greaterThan(gradient, 1e-6 * abs(TEXTURE_NORMAL_UV)));
-    const float uvSign = resolved && abs(determinant) > 1e-4 * (abs(a) + abs(b)) ? sign(determinant) : 0.0;
+    // The determinant is area in UV space. Reject nearly parallel U/V gradients
+    // and areas no larger than the rounding noise at the interpolated UV.
+    const float determinant = deltaUvX.s * deltaUvY.t - deltaUvX.t * deltaUvY.s;
+    const vec2 gradient = sqrt(deltaUvX * deltaUvX + deltaUvY * deltaUvY);
+    const float noise = 1e-6 * dot(gradient.yx, abs(TEXTURE_NORMAL_UV));
+    const float threshold = max(1e-4 * gradient.x * gradient.y, noise);
+    const float uvSign = abs(determinant) > threshold ? sign(determinant) : 0.0;
     const vec3 tangentDirection = uvSign * (deltaPosX * deltaUvY.t - deltaPosY * deltaUvX.t);
     const vec3 vDirection = uvSign * (deltaPosY * deltaUvX.s - deltaPosX * deltaUvY.s);
     # endif
