@@ -117,6 +117,11 @@ bool Application::initLanterns() {
             node->scale(scale);
             node->attachMeshInstance(mesh);
             node->setCastShadows(false);
+            // The benchmark moves lights independently of the 20 visible meshes.
+            if (_benchmark && _benchmark->isLights()) {
+                node = _scene->createSceneNode("light-" + std::to_string(index));
+                _benchmarkLights.push_back({node, position});
+            }
             node->attachLight(light);
         }
         return true;
@@ -158,5 +163,74 @@ bool Application::initLanterns() {
         }
     }
     builder.setDirection({-0.85f, -1.f, 0.f});
-    return place(pendant, {{-10.19f, 2.45f, -0.30f}});
+    if (!place(pendant, {{-10.19f, 2.45f, -0.30f}})) {
+        return false;
+    }
+    if (!_benchmark || !_benchmark->isLights()) {
+        return true;
+    }
+
+    // Four sources in each of 9 bays x 5 lanes. Stride 17 visits all 45 cells
+    // before repeating, so shorter prefixes span both levels of the building.
+    builder.setDistance(3.2f);
+    builder.setDirection({0.f, -1.f, 0.f});
+    builder.setColor({0.36f, 0.14f, 0.045f, 1.f});
+    for (unsigned i = 0; i < 180; ++i) {
+        const auto cell = i * 17 % 45;
+        const auto lane = cell / 9;
+        const float x = -8.5f + 2.f * (cell % 9) + (i / 45 % 2 ? 0.40f : -0.40f);
+        const float y = (lane >= 3 ? 4.85f : 1.55f) + (i >= 90 ? 0.65f : 0.f);
+        const float z = lane == 2 ? -0.3f : (lane == 0 || lane == 3 ? -3.8f : 3.2f);
+        builder.setType(i % 4 == 3 ? Render::Light::Type::Spot : Render::Light::Type::Point);
+        auto light = builder.build();
+        if (!light) {
+            return false;
+        }
+        auto* node = _scene->createSceneNode("light-" + std::to_string(++index));
+        node->attachLight(light);
+        _benchmarkLights.push_back({node, {x, y, z}});
+    }
+    return true;
+}
+
+void Application::addLightCases(SampleBenchmark::Scenario scenario, Vec3f focus) {
+    const auto setCamera = scenario.configure;
+    scenario.shadow = ShadowBenchmark::blended(2048, 3);
+    for (unsigned count : {0u, 1u, 4u, 20u, 50u, 100u, 200u}) {
+        scenario.localLights = count;
+        for (bool overlap : {false, true}) {
+            scenario.mode = overlap ? "Overlapping" : "Distributed";
+            scenario.configure = [this, setCamera, count, spots = scenario.spotLights(), overlap, focus]() {
+                return setCamera() && configureLights(count, spots, overlap, focus);
+            };
+            _benchmark->add(scenario);
+        }
+    }
+}
+
+bool Application::configureLights(unsigned count, unsigned spots, bool overlap, Vec3f focus) {
+    unsigned points = count - spots;
+    // Detach inactive sources instead of sending zero-intensity lights to the shader.
+    // Reattach in stable order even when the long run visits the cases in reverse.
+    for (unsigned i = 0; i < _benchmarkLights.size(); ++i) {
+        const auto& source = _benchmarkLights[i];
+        auto* node = source.node;
+        node->setParent(nullptr);
+        auto& remaining = node->getLight()->getType() == Render::Light::Type::Spot ? spots : points;
+        if (!remaining) {
+            continue;
+        }
+        --remaining;
+        Vec3f position = source.position;
+        if (overlap) {
+            // A compact 10 x 5 x 4 grid around a visible patch in each view.
+            const auto cell = i * 37 % 200;
+            position = focus + Vec3f{0.10f * (cell % 10) - 0.45f,
+                                     0.10f * (cell / 10 % 5) - 0.20f,
+                                     0.20f * (cell / 50) - 0.30f};
+        }
+        node->setPosition(position);
+        _scene->getRoot().attachChild(*node);
+    }
+    return !points && !spots;
 }

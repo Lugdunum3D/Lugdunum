@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstring>
 #include <ctime>
 #include <iomanip>
 #include <locale>
@@ -80,6 +81,12 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             options.vsync = true;
         } else if (arg == "--msaa4x" && !options.msaa4x) {
             options.msaa4x = true;
+        } else if (arg == "--1080p" && !options.fullHD) {
+            options.fullHD = true;
+        } else if (!hasProfile && (arg == "--benchmark-lights" || arg == "--benchmark-lights-quick")) {
+            options.lights = true;
+            options.quick = arg == "--benchmark-lights-quick";
+            hasProfile = true;
         } else if (!hasProfile && (arg == "--benchmark-postprocess" || arg == "--benchmark-postprocess-quick")) {
             options.postProcess = true;
             options.quick = arg == "--benchmark-postprocess-quick";
@@ -121,7 +128,8 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             return false;
         }
     }
-    return hasProfile && (!options.msaa4x || options.postProcess);
+    return hasProfile && (!options.fullHD || options.lights) &&
+           (!options.msaa4x || options.postProcess || options.lights);
 }
 
 bool SampleBenchmark::parsePostProcess(int argc, char* argv[], std::unique_ptr<SampleBenchmark>& benchmark) {
@@ -244,7 +252,11 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         LUG_LOG.error("Benchmark: shadow sampling requires hardware PCF 3x3");
         return false;
     }
-    const auto suffix = isPostProcess() ? "-postprocess" :
+    if (isLights() && (_width != (_options.fullHD ? 1920u : 1280u) || _height != (_options.fullHD ? 1080u : 720u))) {
+        LUG_LOG.error("Benchmark: unexpected light benchmark extent {}x{}", _width, _height);
+        return false;
+    }
+    const auto suffix = isLights() ? "-lights" : isPostProcess() ? "-postprocess" :
                         isSampling() ? "-shadow-sampling" : isCascades() ? "-shadow-cascades" :
                         isFiltering() ? "-shadow-filtering" :
                         isShadows() ? "-shadows" : isInspector() ? "-inspector" : "";
@@ -283,7 +295,10 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         }
         _csv << ",view,run,shadow_resolution,shadow_distance,selected_casters,shadow_draw_calls";
     }
-    if (isPostProcess()) {
+    if (isLights()) {
+        _csv << ",local_lights,point_lights,spot_lights,candidate_lights,kept_lights,culled_lights";
+    }
+    if (isPostProcess() || isLights()) {
         _csv << ",view,run,shadow_layers,shadow_draw_calls";
     }
     if (usesTimings()) {
@@ -309,6 +324,9 @@ bool SampleBenchmark::prepare() {
     const auto& scenario = _scenarios[_index];
     LUG_LOG.info("Benchmark [{}/{}] {}, culling {}", _index + 1, _scenarios.size(), scenario.view,
                  scenario.culling ? "on" : "off");
+    if (isLights()) {
+        LUG_LOG.info("Lights: {} / {} local ({} spots)", scenario.mode, scenario.localLights, scenario.spotLights());
+    }
     if (scenario.gridSide) {
         LUG_LOG.info("Grid {}x{}, {}, bloom {}", scenario.gridSide, scenario.gridSide,
                      scenario.mode, scenario.bloom ? "on" : "off");
@@ -392,9 +410,9 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
         _discardFirst = false;
         return true;
     }
-    // The first few seconds after launch can bias the unshadowed reference.
-    // Only the first quick sampling case needs this extra warm-up.
-    const bool prime = isSampling() && _options.quick && _index == 0;
+    // Give each new camera time to settle before measuring its zero-light reference.
+    const bool prime = _options.quick && ((isSampling() && _index == 0) ||
+        (isLights() && (_index == 0 || std::strcmp(_scenarios[_index].view, _scenarios[_index - 1].view) != 0)));
     const double warmupMs = prime ? 5000.0 : (_options.quick ? 250.0 : 3000.0);
     if (_warmupFrames < 5 || _warmupMs < warmupMs) {
         ++_warmupFrames;
@@ -429,6 +447,19 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
     if (usesTimings()) {
         const auto& frame = stats.frame;
         const auto& scenario = _scenarios[_index];
+        if (isLights()) {
+            const auto& c = frame.culling;
+            const auto& view = *window->getRenderViews().front();
+            // The ambient and moon are global and must survive the live frustum test.
+            if (c.candidateLights != scenario.localLights + 2 || c.culledLights > scenario.localLights ||
+                (std::strcmp(scenario.mode, "Overlapping") == 0 && c.culledLights != 0) ||
+                !view.isFrustumCullingEnabled() || !frame.shadowDrawCalls ||
+                !ShadowBenchmark::matchesCascades(scenario.shadow, view.getShadowCascades(), frame)) {
+                LUG_LOG.error("Benchmark: invalid lights or moon shadows in {} / {} ({} candidates, {} culled)",
+                              scenario.view, scenario.mode, c.candidateLights, c.culledLights);
+                return false;
+            }
+        }
         const bool shadows = isShadows() ? scenario.shadow.resolution != 0 : frame.shadowLayers != 0;
         if (frame.guiDrawCalls || !frame.sceneDrawCalls || !frame.postProcessDrawCalls ||
             (frame.postProcessDrawCalls > 1) != scenario.bloom ||
@@ -447,7 +478,7 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
                 return false;
             }
             if (_samples.missing()) {
-                if (isCascades() || isPostProcess()) {
+                if (isCascades() || isPostProcess() || isLights()) {
                     LUG_LOG.error("Benchmark: incomplete GPU timings, {} missing GPU samples", _samples.missing());
                     return false;
                 }
@@ -572,7 +603,13 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
              << ',' << last.mapResolution << ',' << last.splitFar
              << ',' << selected << ',' << frame.shadowDrawCalls;
     }
-    if (isPostProcess()) {
+    if (isLights()) {
+        const auto& c = frame.culling;
+        _csv << ',' << scenario.localLights << ',' << scenario.localLights - scenario.spotLights()
+             << ',' << scenario.spotLights() << ',' << c.candidateLights
+             << ',' << c.candidateLights - c.culledLights << ',' << c.culledLights;
+    }
+    if (isPostProcess() || isLights()) {
         _csv << ',' << scenario.view << ',' << 1 + _index / _scenariosPerRun
              << ',' << frame.shadowLayers << ',' << frame.shadowDrawCalls;
     }

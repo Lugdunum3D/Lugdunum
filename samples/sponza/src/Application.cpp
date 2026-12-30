@@ -10,6 +10,9 @@
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
+#if defined(LUG_SYSTEM_WINDOWS)
+#include <windows.h>
+#endif
 
 Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
     auto& window = getRenderWindowInfo().windowInitInfo;
@@ -35,15 +38,28 @@ bool Application::init(int argc, char* argv[]) {
         renderer.bloomOptions.blurThreshold = 0.91f;
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | --night | (--benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.lights && !options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | --night | (--benchmark-lights[-quick] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
+        }
+        _night = options.lights;
+#if defined(LUG_SYSTEM_WINDOWS)
+        // Request physical pixels even on a desktop with display scaling.
+        if (options.lights) {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+#endif
+        if (options.fullHD) {
+            auto& window = getRenderWindowInfo().windowInitInfo;
+            window.style = lug::Window::Style::None;
+            window.width = 1920;
+            window.height = 1080;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
         getGraphicsInfo().rendererInitInfo.gpuProfiling = _benchmark->usesTimings();
     }
 
-    if (_benchmark && _benchmark->isPostProcess()) {
+    if (_benchmark && (_benchmark->isPostProcess() || _benchmark->isLights())) {
         _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
     }
     if (!beginInit(argc, argv)) {
@@ -58,14 +74,16 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
     if (_benchmark) {
-        const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
+        const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target, lug::Math::Vec3f focus) {
             SampleBenchmark::Scenario scenario{name, true, [this, eye, target]() {
                 using Space = lug::Graphics::Node::TransformSpace;
                 _camera->setPosition(eye, Space::Parent);
                 _camera->getCamera()->lookAt(target, {0.0f, 1.0f, 0.0f}, Space::World);
                 return true;
             }};
-            if (_benchmark->isPostProcess()) {
+            if (_benchmark->isLights()) {
+                addLightCases(scenario, focus);
+            } else if (_benchmark->isPostProcess()) {
                 _benchmark->addPostProcessPair(scenario);
             } else if (_benchmark->isShadows()) {
                 _benchmark->addShadowCases(scenario, *_sun, 30.f);
@@ -75,9 +93,9 @@ bool Application::init(int argc, char* argv[]) {
                 _benchmark->addCullingPair(scenario);
             }
         };
-        addView("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
-        addView("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
-        addView("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
+        addView("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f}, {-3.5f, 1.8f, -0.3f});
+        addView("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f}, {3.0f, 1.8f, -3.8f});
+        addView("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f}, {9.3f, 1.8f, 3.75f});
         return _benchmark->start(renderer, "sponza");
     }
 
@@ -140,7 +158,7 @@ bool Application::initScene() {
     lightBuilder.setDirection({-0.45f, -1.0f, _benchmark && !_benchmark->usesTimings() ? 0.55f : 0.12f});
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
-    if (!_benchmark || _benchmark->isPostProcess()) {
+    if (!_benchmark || _benchmark->isPostProcess() || _benchmark->isLights()) {
         shadows.cascadeCount = 3;
         shadows.filter = Render::ShadowFilter::PCF3x3;
     }

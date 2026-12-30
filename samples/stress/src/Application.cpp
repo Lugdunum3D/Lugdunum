@@ -34,7 +34,7 @@ Application::Application() : lug::Core::Application{{"stress", {0, 1, 0}}} {
 bool Application::init(int argc, char* argv[]) {
     if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options)) {
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || options.lights) {
             LUG_LOG.error("Usage: stress [(--benchmark-postprocess[-quick] [--msaa4x] | --benchmark | --benchmark-quick | --benchmark-culling | --benchmark-culling-quick | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
