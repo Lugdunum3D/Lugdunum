@@ -40,17 +40,20 @@ struct Plan {
 };
 
 constexpr Plan compile(const Pass (&graph)[passCount]) {
-    enum State { Empty, Color, Sampled };
+    // Transfer leaves the two temporary targets and the cleared Blend in
+    // attachment layout. The blits must be consumed before we overwrite them.
+    enum State { Attachment, Blit, Color, Sampled };
     State state[ImageCount]{};
     state[Scene] = Color;
-    state[Full] = state[Half] = Sampled;
+    state[Full] = state[Half] = Blit;
     Plan plan{};
     for (unsigned i = 0; i < passCount; ++i) {
         const auto& pass = graph[i];
         const bool exporting = pass.op == Op::Export;
         if (exporting != (i == passCount - 1) || exporting != (pass.output == Unused) ||
             pass.output == Scene || pass.output >= ImageCount || (exporting && pass.inputs[0] != Blend) ||
-            (pass.op == Op::Composite) != (pass.output == Blend)) {
+            (pass.op == Op::Composite) != (pass.output == Blend) ||
+            (pass.op == Op::Composite && state[Blend] != Attachment)) {
             return {};
         }
         for (unsigned j = 0; j < 3; ++j) {
@@ -61,7 +64,7 @@ constexpr Plan compile(const Pass (&graph)[passCount]) {
                 }
                 continue;
             }
-            if (input == Unused || input >= ImageCount || state[input] == Empty || input == pass.output ||
+            if (input == Unused || input >= ImageCount || state[input] == Attachment || input == pass.output ||
                 (j > 0 && input == pass.inputs[0]) || (j == 2 && input == pass.inputs[1])) {
                 return {};
             }
@@ -70,7 +73,7 @@ constexpr Plan compile(const Pass (&graph)[passCount]) {
         }
         if (!exporting) {
             // A second write before the previous result is consumed is a graph error.
-            if (state[pass.output] == Color) {
+            if (state[pass.output] == Color || state[pass.output] == Blit) {
                 return {};
             }
             plan.before[i].color = state[pass.output] == Sampled;

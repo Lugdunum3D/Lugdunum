@@ -363,6 +363,11 @@ const Vulkan::API::Semaphore& BloomPass::getHdrSemaphore(uint32_t currentImageIn
 bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
     FrameData& frameData = _framesData[currentImageIndex];
 
+    if (frameData.blurPasses.size() != 2) {
+        LUG_LOG.error("BloomPass::renderBlurPass: Expected full and half resolution targets");
+        return false;
+    }
+
     if (!frameData.fence.wait() || !frameData.graphicsCmdBuffer.reset() || !frameData.graphicsCmdBuffer.begin()) {
         return false;
     }

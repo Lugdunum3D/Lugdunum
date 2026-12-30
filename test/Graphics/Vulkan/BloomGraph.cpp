@@ -45,4 +45,19 @@ TEST(BloomGraph, RejectsInvalidDependencies) {
     sequence[5].inputs[0] = Scene; // HDR needs Blend.
     EXPECT_FALSE(compile(sequence).valid);
 }
+
+TEST(BloomGraph, KeepsBlitInputsAndTheClearedCompositeIntactUntilUse) {
+    Pass sequence[passCount] = {
+        {Op::Composite, Blend, {Scene, Full, Half}},
+        {Op::Horizontal, FullTemp, {Blend}},
+        {Op::Vertical, Full, {FullTemp}},
+        {Op::Horizontal, HalfTemp, {Full}},
+        {Op::Composite, Blend, {HalfTemp, Full, Half}},
+        {Op::Export, Unused, {Blend}}
+    };
+    EXPECT_FALSE(compile(sequence).valid);
+    sequence[0] = {Op::Horizontal, Full, {Half}};
+    sequence[1] = {Op::Vertical, FullTemp, {Full}};
+    EXPECT_FALSE(compile(sequence).valid);
+}
 } // namespace
