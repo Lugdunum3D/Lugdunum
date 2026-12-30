@@ -20,6 +20,12 @@ The chart stores linear emission in RGBA16F per sample. With MSAA, Forward resol
 - Test direct lighting at fixed `N·V = N·L = 0.5` with two light azimuths. For a dielectric with albedo 0.5 and roughness 0.5, the two unoccluded responses to unit radiance are 0.076808 and 0.182592. The reference omits the shader's denominator epsilon.
 - The split-sum lookup uses `(N·V, r)` and returns scale A and bias B. Reconstruct the specular response as `F0 * A + B`. Compare the CPU half-vector integral with nine independent light-space integrals to within 0.00001 absolute error per coefficient. This is a CPU quadrature tolerance. Account separately for the GPU sample sequence, texel centers, interpolation and half precision when comparing the actual LUT.
 
+### Local light visibility
+
+Point and spot lights use a world-space radius (`setDistance`). Zero means unlimited. Ambient and directional lights now ignore this setting, including when their node is far outside the view. Attenuation, the cutoff at the receiver and the spot cone still run in the fragment shader.
+
+Run `ctest --test-dir build -R light-range -V` with GPU tests enabled. The 1× and 4× probes compare the resolved HDR bytes with frustum culling disabled and enabled at the same camera poses. The disabled path submits every light. The probe checks the centre against the CPU BRDF, a near panel lit from behind the camera, tangency, frozen geometry and two views of one scene. The overlay counts light instances per view, including global sources. Freezing the frustum only freezes primitive selection.
+
 ### Comparing the HDR baseline
 
 Use 1280 × 720, fixed camera, no UI, no bloom, and the original tone curve at 0 EV. Capture once without MSAA and once with MSAA 4×. Keep the resolved linear scene, the background before composition and the final SDR image together. Repeat the same frame on the same device to establish reproducibility before changing any equations.
