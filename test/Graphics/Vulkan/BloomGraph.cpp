@@ -58,6 +58,7 @@ TEST(BloomGraph, KeepsBlitInputsAndTheClearedCompositeIntactUntilUse) {
     EXPECT_FALSE(compile(sequence).valid);
     sequence[0] = {Op::Horizontal, Full, {Half}};
     sequence[1] = {Op::Vertical, FullTemp, {Full}};
+    sequence[4].inputs[2] = Scene; // Keep all exit layouts valid despite overwriting the first blit.
     EXPECT_FALSE(compile(sequence).valid);
 }
 } // namespace
