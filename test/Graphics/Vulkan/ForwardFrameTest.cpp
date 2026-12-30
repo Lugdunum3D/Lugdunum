@@ -26,8 +26,8 @@ struct ForwardFrameTest {
         for (const auto& frame : forward._framesData) {
             sets.insert(frame.cameraDescriptorSet);
             sets.insert(frame.skyBoxDescriptorSet);
-            for (const auto* group : {&frame.lightDescriptorSets, &frame.materialDescriptorSets,
-                                      &frame.materialTexturesDescriptorSets}) {
+            sets.insert(frame.lightDescriptorSet);
+            for (const auto* group : {&frame.materialDescriptorSets, &frame.materialTexturesDescriptorSets}) {
                 sets.insert(group->begin(), group->end());
             }
         }
@@ -110,6 +110,8 @@ struct ForwardFrameTest {
             const auto count = chain.getImages().size();
             const bool resize = before != count;
             CHECK(chain.getFormat().format == original.getFormat().format);
+            size_t lightAllocations = 0;
+            for (const auto& frame : forward._framesData) lightAllocations += frame.lights != nullptr;
             const auto borrowed = descriptors(forward);
             const auto live = allocator.getStats().descriptorSets;
             AllocationProbe calls;
@@ -119,13 +121,13 @@ struct ForwardFrameTest {
             CHECK(transfer == static_cast<VkCommandPool>(forward._transferCommandPool));
             CHECK(!calls.overlap && calls.created == (resize ? count * 7 : 0));
             CHECK(calls.destroyed == (resize ? before * 7 : 0));
-            CHECK(calls.allocated == (resize ? count : 0) && calls.freed == (resize ? before : 0));
+            CHECK(calls.allocated == (resize ? count : 0) && calls.freed == (resize ? before + lightAllocations : 0));
             CHECK(calls.bytes == (resize ? bytes : 0));
             CHECK(descriptors(forward) == (resize ? 0 : borrowed));
             if (resize) {
                 for (const auto& frame : forward._framesData) {
-                    CHECK(!frame.cameraBuffer && !frame.bloomBuffer && frame.lightBuffers.empty());
-                    CHECK(frame.shadowBuffers.empty() && frame.materialBuffers.empty());
+                    CHECK(!frame.cameraBuffer && !frame.bloomBuffer && !frame.lights);
+                    CHECK(!frame.shadowBuffer && frame.materialBuffers.empty());
                 }
             }
             CHECK(live == allocator.getStats().descriptorSets + (resize ? borrowed : 0));

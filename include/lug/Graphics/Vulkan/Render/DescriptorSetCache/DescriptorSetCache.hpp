@@ -18,7 +18,7 @@ class Sampler;
 namespace Render {
 namespace DescriptorSetCache {
 
-// Consecutive bindings from zero: dynamic UBOs followed by combined image samplers.
+// Consecutive bindings from zero: buffers followed by combined image samplers.
 struct DescriptorSetKey {
     VkDescriptorSetLayout layout{VK_NULL_HANDLE};
     std::vector<VkDescriptorBufferInfo> buffers;
@@ -41,15 +41,16 @@ public:
 
 protected:
     const DescriptorSet* allocateBuffers(const API::DescriptorSetLayout& layout, std::initializer_list<VkDescriptorBufferInfo> buffers);
-    const DescriptorSet* allocateBuffersAndImage(const API::DescriptorSetLayout& layout,
-        std::initializer_list<VkDescriptorBufferInfo> buffers, const VkDescriptorImageInfo& image);
+    const DescriptorSet* allocateStorageAndUniform(const API::DescriptorSetLayout& layout,
+        VkDescriptorBufferInfo storage, VkDescriptorBufferInfo uniform, const VkDescriptorImageInfo& image);
     const DescriptorSet* allocateImage(const API::DescriptorSetLayout& layout, const API::ImageView& view, const API::Sampler& sampler);
     const DescriptorSet* allocateImages(const API::DescriptorSetLayout& layout, std::vector<VkDescriptorImageInfo> images);
 
     Renderer& _renderer;
 
 private:
-    const DescriptorSet* getOrCreate(const API::DescriptorSetLayout& layout);
+    const DescriptorSet* getOrCreate(const API::DescriptorSetLayout& layout,
+                                     VkDescriptorType firstBufferType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC);
 
     // Reuse storage for common lookups while rendering views sequentially.
     DescriptorSetKey _lookup;

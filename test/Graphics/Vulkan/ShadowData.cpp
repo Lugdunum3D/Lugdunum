@@ -42,7 +42,7 @@ TEST(ShadowUniform, AssignsInteriorBoundariesToTheNextCascadeAndIncludesTheLastP
     EXPECT_EQ(cascadeAtDepth({}, 0.f), -1);
     for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
         const auto cascades = fitCascades(count);
-        const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
+        const auto data = makeShadowData(cascades, 0, 2, ShadowFilter::PCF3x3);
         ASSERT_EQ(data.cascadeCount, count);
         EXPECT_EQ(cascadeAtDepth(data, std::nextafter(data.splitNear, 0.f)), -1);
         for (int i = 0; i < count; ++i) {
@@ -76,7 +76,7 @@ TEST(ShadowUniform, BlendsOnlyInsideTheOverlapAndMeetsTheNextCascadeAtTheSplit) 
     for (uint8_t count = 2; count <= Render::MaxShadowCascades; ++count) {
         for (float fraction : {0.05f, 0.1f, 0.2f, 1.f}) {
             const auto cascades = fitCascades(count, fraction);
-            const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
+            const auto data = makeShadowData(cascades, 0, 2, ShadowFilter::PCF3x3);
             ASSERT_EQ(data.cascadeCount, count);
             for (int i = 0; i + 1 < count; ++i) {
                 const auto& slice = cascades.layout.intervals[i];
@@ -99,8 +99,8 @@ TEST(ShadowUniform, BlendsOnlyInsideTheOverlapAndMeetsTheNextCascadeAtTheSplit) 
 TEST(ShadowUniform, SkipsEmptyBandsAndTheLastCascade) {
     EXPECT_FLOAT_EQ(nextCascadeWeight({}, 1.f), 0.f);
     for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
-        const auto hard = makeShadowData(fitCascades(count, 0.f), 0, ShadowFilter::Hard);
-        const auto full = makeShadowData(fitCascades(count, 1.f), 0, ShadowFilter::PCF2x2);
+        const auto hard = makeShadowData(fitCascades(count, 0.f), 0, 2, ShadowFilter::Hard);
+        const auto full = makeShadowData(fitCascades(count, 1.f), 0, 2, ShadowFilter::PCF2x2);
         ASSERT_EQ(hard.cascadeCount, count);
         ASSERT_EQ(full.cascadeCount, count);
         for (uint8_t i = 0; i < count; ++i) {
@@ -117,7 +117,7 @@ TEST(ShadowUniform, SkipsEmptyBandsAndTheLastCascade) {
 TEST(ShadowUniform, PacksEveryActiveProjectionAndItsOwnBias) {
     for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
         const auto cascades = fitCascades(count);
-        const auto data = makeShadowData(cascades, 1, ShadowFilter::PCF3x3);
+        const auto data = makeShadowData(cascades, 1, 2, ShadowFilter::PCF3x3);
         ASSERT_EQ(data.cascadeCount, count);
         EXPECT_EQ(data.lightIndex, 1);
         EXPECT_EQ(data.filterMode, 2u);
@@ -141,14 +141,14 @@ TEST(ShadowUniform, PacksEveryActiveProjectionAndItsOwnBias) {
 
 TEST(ShadowUniform, KeepsLogicalSplitsWhenTheFittedSlicesOverlap) {
     const auto cascades = fitCascades(3);
-    const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF2x2);
+    const auto data = makeShadowData(cascades, 0, 2, ShadowFilter::PCF2x2);
     EXPECT_EQ(data.filterMode, 1u);
     EXPECT_NEAR(data.splitFar[0], 5.227525f, 1e-5f);
     EXPECT_NEAR(data.blendStart[0], 4.709772f, 1e-5f);
     EXPECT_FLOAT_EQ(data.blendStart[0], cascades.layers[1].splitNear);
     EXPECT_FLOAT_EQ(data.blendStart[2], data.splitFar[2]);
 
-    const auto hard = makeShadowData(fitCascades(3, 0.f), 0, ShadowFilter::Hard);
+    const auto hard = makeShadowData(fitCascades(3, 0.f), 0, 2, ShadowFilter::Hard);
     EXPECT_EQ(hard.filterMode, 0u);
     EXPECT_EQ(hard.splitFar, data.splitFar);
     EXPECT_EQ(hard.blendStart, hard.splitFar);
@@ -157,8 +157,8 @@ TEST(ShadowUniform, KeepsLogicalSplitsWhenTheFittedSlicesOverlap) {
 TEST(ShadowUniform, HardSplitsKeepTheFittedOverlapAndOnlyDisableInterpolation) {
     for (uint8_t count = 1; count <= Render::MaxShadowCascades; ++count) {
         const auto cascades = fitCascades(count);
-        const auto blended = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
-        const auto hard = makeShadowData(cascades, 0, ShadowFilter::PCF3x3, Render::ShadowDebugMode::Normal, false);
+        const auto blended = makeShadowData(cascades, 0, 2, ShadowFilter::PCF3x3);
+        const auto hard = makeShadowData(cascades, 0, 2, ShadowFilter::PCF3x3, Render::ShadowDebugMode::Normal, false);
         ASSERT_EQ(hard.cascadeCount, count);
         EXPECT_EQ(hard.filterMode, 2u);
         EXPECT_EQ(hard.lightViewProjection, blended.lightViewProjection);
@@ -179,23 +179,23 @@ TEST(ShadowUniform, HardSplitsKeepTheFittedOverlapAndOnlyDisableInterpolation) {
 TEST(ShadowUniform, DebugOnlyAffectsTheBatchThatSamplesTheSun) {
     using Mode = Render::ShadowDebugMode;
     const auto cascades = fitCascades(3);
-    const auto normal = makeShadowData(cascades, 1, ShadowFilter::PCF3x3);
+    const auto normal = makeShadowData(cascades, 1, 2, ShadowFilter::PCF3x3);
     EXPECT_EQ(normal.debugMode, 0u);
     for (auto mode : {Mode::Cascades, Mode::Transitions}) {
-        const auto data = makeShadowData(cascades, 1, ShadowFilter::PCF3x3, mode);
+        const auto data = makeShadowData(cascades, 1, 2, ShadowFilter::PCF3x3, mode);
         EXPECT_EQ(data.debugMode, mode == Mode::Cascades ? 1u : 2u);
         EXPECT_EQ(data.splitFar, normal.splitFar);
         EXPECT_EQ(data.blendStart, normal.blendStart);
         EXPECT_EQ(data.depthBias, normal.depthBias);
         EXPECT_EQ(data.filterMode, normal.filterMode);
-        EXPECT_EQ(makeShadowData(cascades, -1, ShadowFilter::PCF3x3, mode).debugMode, 0u);
-        EXPECT_EQ(makeShadowData({}, 0, ShadowFilter::PCF3x3, mode).debugMode, 0u);
+        EXPECT_EQ(makeShadowData(cascades, -1, 2, ShadowFilter::PCF3x3, mode).debugMode, 0u);
+        EXPECT_EQ(makeShadowData({}, 0, 2, ShadowFilter::PCF3x3, mode).debugMode, 0u);
     }
 }
 
 TEST(ShadowUniform, MissingOrInvalidLayersDisableTheEntireBlock) {
     const auto disabled = [](const Render::DirectionalShadowCascades& cascades) {
-        const auto data = makeShadowData(cascades, 0, ShadowFilter::PCF3x3);
+        const auto data = makeShadowData(cascades, 0, 2, ShadowFilter::PCF3x3);
         EXPECT_EQ(data.lightIndex, -1);
         EXPECT_EQ(data.cascadeCount, 0u);
         EXPECT_FLOAT_EQ(data.splitFar[0], 0.f);
@@ -214,17 +214,30 @@ TEST(ShadowUniform, MissingOrInvalidLayersDisableTheEntireBlock) {
     disabled(cascades);
 }
 
-TEST(ShadowUniform, OnlyAcceptsAnIndexLocalToTheLightBatch) {
+TEST(ShadowUniform, ValidatesTheSunAgainstTheUploadedLightCount) {
     const auto cascades = fitCascades(4);
-    constexpr int32_t batch = Vulkan::Render::BufferPool::LightsPerBatch;
-    for (int32_t index : {-1, batch, batch + 1}) {
-        const auto data = makeShadowData(cascades, index, ShadowFilter::Hard);
+    for (int32_t index : {-1, 129, 130}) {
+        const auto data = makeShadowData(cascades, index, 129, ShadowFilter::Hard);
         EXPECT_EQ(data.lightIndex, -1);
         EXPECT_EQ(data.cascadeCount, 0u);
     }
-    const auto last = makeShadowData(cascades, batch - 1, ShadowFilter::Hard);
-    EXPECT_EQ(last.lightIndex, batch - 1);
+    EXPECT_EQ(makeShadowData(cascades, 0, 0, ShadowFilter::Hard).lightIndex, -1);
+    const auto last = makeShadowData(cascades, 128, 129, ShadowFilter::Hard);
+    EXPECT_EQ(last.lightIndex, 128);
     EXPECT_EQ(last.cascadeCount, 4u);
+}
+
+TEST(ForwardLights, CapacityRespectsTheStorageRangeWithoutTruncation) {
+    using Vulkan::Render::BufferPool::lightCapacity;
+    constexpr uint32_t limit = 16 + 64 * 1024;
+    EXPECT_EQ(lightCapacity(0, limit), 1u);
+    EXPECT_EQ(lightCapacity(1, 79), 0u);
+    EXPECT_EQ(lightCapacity(1, 80), 1u);
+    EXPECT_GE(lightCapacity(819, limit), 819u);
+    EXPECT_GE(lightCapacity(820, limit), 820u);
+    EXPECT_EQ(lightCapacity(1024, limit), 1024u);
+    EXPECT_EQ(lightCapacity(1025, limit), 0u);
+    EXPECT_EQ(lightCapacity(SIZE_MAX, UINT32_MAX), 0u);
 }
 
 } // namespace

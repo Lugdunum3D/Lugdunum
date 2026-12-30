@@ -38,7 +38,7 @@ namespace Render {
 namespace Technique {
 
 ForwardPools::ForwardPools(Renderer& renderer) :
-    cameraBuffers(renderer), bloomBuffers(renderer), lightBuffers(renderer), shadowBuffers(renderer), materialBuffers(renderer),
+    cameraBuffers(renderer), bloomBuffers(renderer), shadowBuffers(renderer), materialBuffers(renderer),
     cameraSets(renderer), lightSets(renderer), materialSets(renderer), materialTextureSets(renderer), skyBoxSets(renderer) {}
 
 Forward::Forward(Renderer& renderer, Render::View& renderView) :
@@ -118,10 +118,8 @@ bool Forward::updateShadowMap(ShadowMapConfig requested) {
         }
         // Retire cached descriptors before their sampled views can be destroyed and reused.
         for (auto& frame : _framesData) {
-            for (auto* set : frame.lightDescriptorSets) {
-                _pools.lightSets.free(set);
-            }
-            frame.lightDescriptorSets.clear();
+            _pools.lightSets.free(frame.lightDescriptorSet);
+            frame.lightDescriptorSet = nullptr;
         }
         _shadowMapPass.reset();
     }
@@ -150,8 +148,25 @@ bool Forward::render(
     FrameData& frameData = _framesData[currentImageIndex];
     auto& stats = _renderer.getCurrentFrameStats();
 
-    frameData.transferFence.wait();
-    frameData.transferFence.reset();
+    if (!frameData.transferFence.wait() || !frameData.renderFence.wait() || !_bloomPass->waitForOutput(currentImageIndex)) {
+        return false;
+    }
+    _gpuProfiler.collect(currentImageIndex, stats.gpu);
+
+    // Reuse only this view's retired slot. Publish a replacement after mapping
+    // succeeds, releasing the cached set while its old buffer is still alive.
+    const auto& lights = renderQueue.getLights();
+    if (!frameData.lights || !frameData.lights->fits(lights.size())) {
+        auto replacement = BufferPool::LightBuffer::create(_renderer, lights.size());
+        if (!replacement) {
+            LUG_LOG.error("Forward::render: Can't allocate storage for {} lights", lights.size());
+            return false;
+        }
+        _pools.lightSets.free(frameData.lightDescriptorSet);
+        frameData.lightDescriptorSet = nullptr;
+        frameData.lights = std::move(replacement);
+    }
+    frameData.lights->write(lights);
 
     if (!frameData.transferCmdBuffer.reset() || !frameData.transferCmdBuffer.begin()) {
         return false;
@@ -181,14 +196,6 @@ bool Forward::render(
 
         _pools.cameraBuffers.free(frameData.cameraBuffer);
         frameData.cameraBuffer = cameraBuffer;
-    }
-
-    if (!frameData.renderFence.wait() || !_bloomPass->waitForOutput(currentImageIndex)) {
-        return false;
-    }
-    _gpuProfiler.collect(currentImageIndex, stats.gpu);
-    if (!frameData.renderFence.reset()) {
-        return false;
     }
 
     if (!frameData.renderCmdBuffer.reset() || !frameData.renderCmdBuffer.begin()) {
@@ -317,14 +324,8 @@ bool Forward::render(
         frameData.renderCmdBuffer.bindDescriptorSets(cameraBind);
     }
 
-    // Temporary array of light and material buffers use to render this frame
-    // they will replace frameData.lightBuffers and frameData.materialBuffers atfer the rendering
-    std::vector<const BufferPool::SubBuffer*> lightBuffers;
+    // Hold on to the old material references until their replacements are acquired.
     std::vector<const BufferPool::SubBuffer*> materialBuffers;
-
-    // Temporary array of light and material descriptor sets use to render this frame
-    // they will replace frameData.lightDescriptorSets and frameData.materialDescriptorSets atfer the rendering
-    std::vector<const DescriptorSetCache::DescriptorSet*> lightDescriptorSets;
     std::vector<const DescriptorSetCache::DescriptorSet*> materialDescriptorSets;
     std::vector<const DescriptorSetCache::DescriptorSet*> materialTexturesDescriptorSets;
 
@@ -333,229 +334,192 @@ bool Forward::render(
 
     // Render objects
     {
-        // Blend constants are used as dst blend factor
-        // We set them to 0 so that there is no blending
-        {
-            const float blendConstants[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            frameData.renderCmdBuffer.setBlendConstants(blendConstants);
+        const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex() : -1;
+        const auto shadowData = BufferPool::makeShadowData(
+            cascades, sun, lights.size(), filter, _renderView.getShadowDebugMode(), shadowLight && shadowLight->shadows.blendEnabled);
+        _pools.shadowBuffers.free(frameData.shadowBuffer);
+        frameData.shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, shadowData);
+        if (!frameData.shadowBuffer) {
+            LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
+            return false;
+        }
+        if (shadowData.lightIndex >= 0) {
+            stats.shadowFilterMask |= 1u << shadowData.filterMode;
+            for (uint32_t layer = 0; layer + 1 < shadowData.cascadeCount; ++layer) {
+                stats.shadowMaps.blendBands += shadowData.blendStart[layer] < shadowData.splitFar[layer];
+            }
         }
 
-        for (auto* buffer : frameData.shadowBuffers) {
-            _pools.shadowBuffers.free(buffer);
+        const auto* set = _pools.lightSets.allocate(frameData.lights->descriptor(), *frameData.shadowBuffer, sampledDepth);
+        if (!set) {
+            LUG_LOG.error("Forward::render: Can't allocate light descriptor set");
+            return false;
         }
-        frameData.shadowBuffers.clear();
+        _pools.lightSets.free(frameData.lightDescriptorSet);
+        frameData.lightDescriptorSet = set;
+        const API::CommandBuffer::CmdBindDescriptors lightBind{
+            /* pipelineLayout */ *_renderer.getPipeline(basePipelineId)->getPipelineAPI().getLayout(),
+            /* pipelineBindPoint */ VK_PIPELINE_BIND_POINT_GRAPHICS,
+            /* firstSet */ 1,
+            /* descriptorSets */ {&set->getDescriptorSet()},
+            /* dynamicOffsets */ {frameData.shadowBuffer->getOffset()},
+        };
+        frameData.renderCmdBuffer.bindDescriptorSets(lightBind);
 
-        const auto& lights = renderQueue.getLights();
-        constexpr auto batchSize = BufferPool::LightsPerBatch;
-        for (size_t i = 0; i < lights.size(); i += batchSize) {
-            const auto count = static_cast<uint32_t>((std::min)(size_t(batchSize), lights.size() - i));
-            const auto* lightBuffer = _pools.lightBuffers.allocate(frameData.transferCmdBuffer, lights.data() + i, count);
-            lightBuffers.push_back(lightBuffer);
+        for (const auto& it : renderQueue.getPrimitiveSets()) {
+            // Bind pipeline
+            Resource::SharedPtr<Render::Pipeline> pipeline = _renderer.getPipeline(it.first);
+            frameData.renderCmdBuffer.bindPipeline(pipeline->getPipelineAPI());
 
-            if (!lightBuffer) {
-                LUG_LOG.error("Forward::render: Can't allocate light buffer");
-                return false;
-            }
+            // Display primitive set by primitive set
+            for (const auto& instance : it.second) {
+                const auto& primitive = *instance.primitive;
+                const auto& primitiveSet = *primitive.primitiveSet;
+                auto& material = *instance.material;
 
-            // Only the batch owning the sun can sample the array. Depth-only views return -1.
-            const auto sun = _shadowMapPass ? renderQueue.getShadowLightIndex(i, count) : -1;
-            const auto shadowData = BufferPool::makeShadowData(
-                cascades, sun, filter, _renderView.getShadowDebugMode(), shadowLight && shadowLight->shadows.blendEnabled);
-            const auto* shadowBuffer = _pools.shadowBuffers.allocate(frameData.transferCmdBuffer, shadowData);
-            if (!shadowBuffer) {
-                LUG_LOG.error("Forward::render: Can't allocate shadow buffer");
-                return false;
-            }
-            if (shadowData.lightIndex >= 0) {
-                stats.shadowFilterMask |= 1u << shadowData.filterMode;
-                for (uint32_t layer = 0; layer + 1 < shadowData.cascadeCount; ++layer) {
-                    stats.shadowMaps.blendBands += shadowData.blendStart[layer] < shadowData.splitFar[layer];
+                const API::CommandBuffer::CmdPushConstants cmdPushConstants{
+                    /* cmdPushConstants.layout      */ static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout()),
+                    /* cmdPushConstants.stageFlags  */ VK_SHADER_STAGE_VERTEX_BIT,
+                    /* cmdPushConstants.offset      */ 0,
+                    /* cmdPushConstants.size        */ sizeof(primitive.worldTransform),
+                    /* cmdPushConstants.values      */ &primitive.worldTransform
+                };
+                frameData.renderCmdBuffer.pushConstants(cmdPushConstants);
+
+                // Get the new (or old) material buffer
+                const BufferPool::SubBuffer* materialBuffer = _pools.materialBuffers.allocate(frameData.transferCmdBuffer, material);
+                materialBuffers.push_back(materialBuffer);
+
+                if (!materialBuffer) {
+                    LUG_LOG.error("Forward::render: Can't allocate material buffer");
+                    return false;
                 }
-            }
-            frameData.shadowBuffers.push_back(shadowBuffer);
 
-            const auto* lightDescriptorSet = _pools.lightSets.allocate(*lightBuffer, *shadowBuffer, sampledDepth);
-            lightDescriptorSets.push_back(lightDescriptorSet);
+                // Get the new (or old) material descriptor set
+                const DescriptorSetCache::DescriptorSet* materialDescriptorSet = _pools.materialSets.allocate(*materialBuffer);
+                materialDescriptorSets.push_back(materialDescriptorSet);
 
-            if (!lightDescriptorSet) {
-                LUG_LOG.error("Forward::render: Can't allocate light descriptor set");
-                return false;
-            }
+                if (!materialDescriptorSet) {
+                    LUG_LOG.error("Forward::render: Can't allocate material descriptor set");
+                    return false;
+                }
 
-            // Bind descriptor set of the light
-            {
-                const API::CommandBuffer::CmdBindDescriptors lightBind{
-                    /* lightBind.pipelineLayout     */ *_renderer.getPipeline(basePipelineId)->getPipelineAPI().getLayout(),
-                    /* lightBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                    /* lightBind.firstSet           */ 1,
-                    /* lightBind.descriptorSets     */ {&lightDescriptorSet->getDescriptorSet()},
-                    /* lightBind.dynamicOffsets     */ {lightBuffer->getOffset(), shadowBuffer->getOffset()},
+                std::vector<const API::DescriptorSet*> materialDescriptorSetsBind{&materialDescriptorSet->getDescriptorSet()};
+
+                if (pipeline->getPipelineAPI().getLayout()->getDescriptorSetLayouts().size() > 3) {
+                    // Get the new (or old) material descriptor set
+                    const DescriptorSetCache::DescriptorSet* materialTexturesDescriptorSet = _pools.materialTextureSets.allocate(
+                        pipeline->getPipelineAPI(),
+                        [this, &material]() {
+                            std::vector<const ::lug::Graphics::Vulkan::Render::Texture*> textures;
+
+                            if (material.getPipelineId().baseColorInfo != 0b11) {
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getBaseColorTexture().texture.get()));
+                            }
+
+                            if (material.getPipelineId().metallicRoughnessInfo != 0b11) {
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getMetallicRoughnessTexture().texture.get()));
+                            }
+
+                            if (material.getPipelineId().normalInfo != 0b11) {
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getNormalTexture().texture.get()));
+                            }
+
+                            if (material.getPipelineId().occlusionInfo != 0b11) {
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getOcclusionTexture().texture.get()));
+                            }
+
+                            if (material.getPipelineId().emissiveInfo != 0b11) {
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getEmissiveTexture().texture.get()));
+                            }
+
+                            if (material.getIrradianceMap() && material.getIrradianceMap()->getEnvironnementTexture()) {
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getIrradianceMap()->getEnvironnementTexture().get()));
+                            }
+
+                            if (material.getPrefilteredMap() && material.getPrefilteredMap()->getEnvironnementTexture()) {
+                                textures.push_back(_renderer.getBrdfLut());
+                                textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getPrefilteredMap()->getEnvironnementTexture().get()));
+                            }
+
+                            return textures;
+                        }()
+                    );
+
+                    if (!materialTexturesDescriptorSet) {
+                        LUG_LOG.error("Forward::render: Can't allocate material textures descriptor set");
+                        return false;
+                    }
+
+                    materialTexturesDescriptorSets.push_back(materialTexturesDescriptorSet);
+                    materialDescriptorSetsBind.push_back(&materialTexturesDescriptorSet->getDescriptorSet());
+                }
+
+                // Bind descriptor set of the material
+                {
+                    const API::CommandBuffer::CmdBindDescriptors materialBind{
+                        /* materialBind.pipelineLayout     */ *pipeline->getPipelineAPI().getLayout(),
+                        /* materialBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
+                        /* materialBind.firstSet           */ 2,
+                        /* materialBind.descriptorSets     */ materialDescriptorSetsBind,
+                        /* materialBind.dynamicOffsets     */ {materialBuffer->getOffset()},
+                    };
+
+                    frameData.renderCmdBuffer.bindDescriptorSets(materialBind);
+                }
+
+
+                if (!primitiveSet.position || !primitiveSet.normal) {
+                    LUG_LOG.warn("Forward::render: Mesh should have positions and normals data");
+                    continue;
+                }
+
+                std::vector<const API::Buffer*> vertexBuffers{
+                    static_cast<API::Buffer*>(primitiveSet.position->_data),
+                    static_cast<API::Buffer*>(primitiveSet.normal->_data)
                 };
 
-                frameData.renderCmdBuffer.bindDescriptorSets(lightBind);
-            }
-
-            // After the first batch of lights we need to re-enable the blend
-            if (i == batchSize) {
-                const float blendConstants[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-                frameData.renderCmdBuffer.setBlendConstants(blendConstants);
-            }
-
-            for (const auto& it : renderQueue.getPrimitiveSets()) {
-                // Bind pipeline
-                Resource::SharedPtr<Render::Pipeline> pipeline = _renderer.getPipeline(it.first);
-                frameData.renderCmdBuffer.bindPipeline(pipeline->getPipelineAPI());
-
-                // Display primitive set by primitive set
-                for (const auto& instance : it.second) {
-                    const auto& primitive = *instance.primitive;
-                    const auto& primitiveSet = *primitive.primitiveSet;
-                    auto& material = *instance.material;
-
-                    const API::CommandBuffer::CmdPushConstants cmdPushConstants{
-                        /* cmdPushConstants.layout      */ static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout()),
-                        /* cmdPushConstants.stageFlags  */ VK_SHADER_STAGE_VERTEX_BIT,
-                        /* cmdPushConstants.offset      */ 0,
-                        /* cmdPushConstants.size        */ sizeof(primitive.worldTransform),
-                        /* cmdPushConstants.values      */ &primitive.worldTransform
-                    };
-                    frameData.renderCmdBuffer.pushConstants(cmdPushConstants);
-
-                    // Get the new (or old) material buffer
-                    const BufferPool::SubBuffer* materialBuffer = _pools.materialBuffers.allocate(frameData.transferCmdBuffer, material);
-                    materialBuffers.push_back(materialBuffer);
-
-                    if (!materialBuffer) {
-                        LUG_LOG.error("Forward::render: Can't allocate material buffer");
-                        return false;
-                    }
-
-                    // Get the new (or old) material descriptor set
-                    const DescriptorSetCache::DescriptorSet* materialDescriptorSet = _pools.materialSets.allocate(*materialBuffer);
-                    materialDescriptorSets.push_back(materialDescriptorSet);
-
-                    if (!materialDescriptorSet) {
-                        LUG_LOG.error("Forward::render: Can't allocate material descriptor set");
-                        return false;
-                    }
-
-                    std::vector<const API::DescriptorSet*> materialDescriptorSetsBind{&materialDescriptorSet->getDescriptorSet()};
-
-                    if (pipeline->getPipelineAPI().getLayout()->getDescriptorSetLayouts().size() > 3) {
-                        // Get the new (or old) material descriptor set
-                        const DescriptorSetCache::DescriptorSet* materialTexturesDescriptorSet = _pools.materialTextureSets.allocate(
-                            pipeline->getPipelineAPI(),
-                            [this, &material]() {
-                                std::vector<const ::lug::Graphics::Vulkan::Render::Texture*> textures;
-
-                                if (material.getPipelineId().baseColorInfo != 0b11) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getBaseColorTexture().texture.get()));
-                                }
-
-                                if (material.getPipelineId().metallicRoughnessInfo != 0b11) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getMetallicRoughnessTexture().texture.get()));
-                                }
-
-                                if (material.getPipelineId().normalInfo != 0b11) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getNormalTexture().texture.get()));
-                                }
-
-                                if (material.getPipelineId().occlusionInfo != 0b11) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getOcclusionTexture().texture.get()));
-                                }
-
-                                if (material.getPipelineId().emissiveInfo != 0b11) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getEmissiveTexture().texture.get()));
-                                }
-
-                                if (material.getIrradianceMap() && material.getIrradianceMap()->getEnvironnementTexture()) {
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getIrradianceMap()->getEnvironnementTexture().get()));
-                                }
-
-                                if (material.getPrefilteredMap() && material.getPrefilteredMap()->getEnvironnementTexture()) {
-                                    textures.push_back(_renderer.getBrdfLut());
-                                    textures.push_back(static_cast<const ::lug::Graphics::Vulkan::Render::Texture*>(material.getPrefilteredMap()->getEnvironnementTexture().get()));
-                                }
-
-                                return textures;
-                            }()
-                        );
-
-                        if (!materialTexturesDescriptorSet) {
-                            LUG_LOG.error("Forward::render: Can't allocate material textures descriptor set");
-                            return false;
-                        }
-
-                        materialTexturesDescriptorSets.push_back(materialTexturesDescriptorSet);
-                        materialDescriptorSetsBind.push_back(&materialTexturesDescriptorSet->getDescriptorSet());
-                    }
-
-                    // Bind descriptor set of the material
-                    {
-                        const API::CommandBuffer::CmdBindDescriptors materialBind{
-                            /* materialBind.pipelineLayout     */ *pipeline->getPipelineAPI().getLayout(),
-                            /* materialBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            /* materialBind.firstSet           */ 2,
-                            /* materialBind.descriptorSets     */ materialDescriptorSetsBind,
-                            /* materialBind.dynamicOffsets     */ {materialBuffer->getOffset()},
-                        };
-
-                        frameData.renderCmdBuffer.bindDescriptorSets(materialBind);
-                    }
-
-
-                    if (!primitiveSet.position || !primitiveSet.normal) {
-                        LUG_LOG.warn("Forward::render: Mesh should have positions and normals data");
-                        continue;
-                    }
-
-                    std::vector<const API::Buffer*> vertexBuffers{
-                        static_cast<API::Buffer*>(primitiveSet.position->_data),
-                        static_cast<API::Buffer*>(primitiveSet.normal->_data)
-                    };
-
-                    if (primitiveSet.tangent) {
-                        vertexBuffers.push_back(static_cast<API::Buffer*>(primitiveSet.tangent->_data));
-                    }
-
-                    for (const auto& texCoord: primitiveSet.texCoords) {
-                        vertexBuffers.push_back(static_cast<API::Buffer*>(texCoord->_data));
-                    }
-
-                    for (const auto& color: primitiveSet.colors) {
-                        vertexBuffers.push_back(static_cast<API::Buffer*>(color->_data));
-                    }
-
-                    const std::vector<VkDeviceSize> offsets(vertexBuffers.size());
-                    frameData.renderCmdBuffer.bindVertexBuffers(vertexBuffers, offsets);
-
-                    if (primitiveSet.indices) {
-                        API::Buffer* indicesBuffer = static_cast<API::Buffer*>(primitiveSet.indices->_data);
-
-                        if (primitiveSet.indices->buffer.size / primitiveSet.indices->buffer.elementsCount == 4) {
-                            frameData.renderCmdBuffer.bindIndexBuffer(*indicesBuffer, VK_INDEX_TYPE_UINT32);
-                        } else {
-                            frameData.renderCmdBuffer.bindIndexBuffer(*indicesBuffer, VK_INDEX_TYPE_UINT16);
-                        }
-
-                        const API::CommandBuffer::CmdDrawIndexed cmdDrawIndexed {
-                            /* cmdDrawIndexed.indexCount    */ primitiveSet.indices->buffer.elementsCount,
-                            /* cmdDrawIndexed.instanceCount */ 1,
-                        };
-
-                        frameData.renderCmdBuffer.drawIndexed(cmdDrawIndexed);
-                        stats.triangles += uint64_t(primitive.triangleCount) * cmdDrawIndexed.instanceCount;
-                    } else {
-                        const API::CommandBuffer::CmdDraw cmdDraw {
-                            /* cmdDrawIndexed.vertexCount   */ primitiveSet.position->buffer.elementsCount,
-                            /* cmdDrawIndexed.instanceCount */ 1,
-                        };
-
-                        frameData.renderCmdBuffer.draw(cmdDraw);
-                        stats.triangles += uint64_t(primitive.triangleCount) * cmdDraw.instanceCount;
-                    }
-                    ++stats.sceneDrawCalls;
+                if (primitiveSet.tangent) {
+                    vertexBuffers.push_back(static_cast<API::Buffer*>(primitiveSet.tangent->_data));
                 }
+
+                for (const auto& texCoord: primitiveSet.texCoords) {
+                    vertexBuffers.push_back(static_cast<API::Buffer*>(texCoord->_data));
+                }
+
+                for (const auto& color: primitiveSet.colors) {
+                    vertexBuffers.push_back(static_cast<API::Buffer*>(color->_data));
+                }
+
+                const std::vector<VkDeviceSize> offsets(vertexBuffers.size());
+                frameData.renderCmdBuffer.bindVertexBuffers(vertexBuffers, offsets);
+
+                if (primitiveSet.indices) {
+                    API::Buffer* indicesBuffer = static_cast<API::Buffer*>(primitiveSet.indices->_data);
+
+                    if (primitiveSet.indices->buffer.size / primitiveSet.indices->buffer.elementsCount == 4) {
+                        frameData.renderCmdBuffer.bindIndexBuffer(*indicesBuffer, VK_INDEX_TYPE_UINT32);
+                    } else {
+                        frameData.renderCmdBuffer.bindIndexBuffer(*indicesBuffer, VK_INDEX_TYPE_UINT16);
+                    }
+
+                    const API::CommandBuffer::CmdDrawIndexed cmdDrawIndexed {
+                        /* cmdDrawIndexed.indexCount    */ primitiveSet.indices->buffer.elementsCount,
+                        /* cmdDrawIndexed.instanceCount */ 1,
+                    };
+
+                    frameData.renderCmdBuffer.drawIndexed(cmdDrawIndexed);
+                    stats.triangles += uint64_t(primitive.triangleCount) * cmdDrawIndexed.instanceCount;
+                } else {
+                    const API::CommandBuffer::CmdDraw cmdDraw {
+                        /* cmdDrawIndexed.vertexCount   */ primitiveSet.position->buffer.elementsCount,
+                        /* cmdDrawIndexed.instanceCount */ 1,
+                    };
+
+                    frameData.renderCmdBuffer.draw(cmdDraw);
+                    stats.triangles += uint64_t(primitive.triangleCount) * cmdDraw.instanceCount;
+                }
+                ++stats.sceneDrawCalls;
             }
         }
     }
@@ -630,15 +594,6 @@ bool Forward::render(
         }
     }
 
-    // Free and replace previous lightBuffers
-    {
-        for (const auto& subBuffer : frameData.lightBuffers) {
-            _pools.lightBuffers.free(subBuffer);
-        }
-
-        frameData.lightBuffers = lightBuffers;
-    }
-
     // Free and replace previous materialBuffers
     {
         for (const auto& subBuffer : frameData.materialBuffers) {
@@ -646,15 +601,6 @@ bool Forward::render(
         }
 
         frameData.materialBuffers = materialBuffers;
-    }
-
-    // Free and replace previous lightDescriptorSets
-    {
-        for (const auto& descriptorSet : frameData.lightDescriptorSets) {
-            _pools.lightSets.free(descriptorSet);
-        }
-
-        frameData.lightDescriptorSets = lightDescriptorSets;
     }
 
     // Free and replace previous materialDescriptorSets
@@ -770,13 +716,14 @@ bool Forward::render(
         return false;
     }
 
-    if (!_transferQueue->submit(
+    // Leave the slot reusable on any earlier preparation or recording failure.
+    if (!frameData.transferFence.reset() || !_transferQueue->submit(
         frameData.transferCmdBuffer,
         {static_cast<VkSemaphore>(frameData.transferSemaphore)},
         {static_cast<VkSemaphore>(imageReadySemaphore)},
         {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT},
         static_cast<VkFence>(frameData.transferFence)
-    ) || !_graphicsQueue->submit(
+    ) || !frameData.renderFence.reset() || !_graphicsQueue->submit(
         frameData.renderCmdBuffer,
         {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)},
         {static_cast<VkSemaphore>(frameData.transferSemaphore)},
@@ -925,9 +872,7 @@ void Forward::destroyFrameData() {
     for (const auto& frame : _framesData) {
         _pools.cameraSets.free(frame.cameraDescriptorSet);
         _pools.skyBoxSets.free(frame.skyBoxDescriptorSet);
-        for (auto* set : frame.lightDescriptorSets) {
-            _pools.lightSets.free(set);
-        }
+        _pools.lightSets.free(frame.lightDescriptorSet);
         for (auto* set : frame.materialDescriptorSets) {
             _pools.materialSets.free(set);
         }
@@ -937,12 +882,7 @@ void Forward::destroyFrameData() {
 
         _pools.bloomBuffers.free(frame.bloomBuffer);
         _pools.cameraBuffers.free(frame.cameraBuffer);
-        for (auto* buffer : frame.lightBuffers) {
-            _pools.lightBuffers.free(buffer);
-        }
-        for (auto* buffer : frame.shadowBuffers) {
-            _pools.shadowBuffers.free(buffer);
-        }
+        _pools.shadowBuffers.free(frame.shadowBuffer);
         for (auto* buffer : frame.materialBuffers) {
             _pools.materialBuffers.free(buffer);
         }

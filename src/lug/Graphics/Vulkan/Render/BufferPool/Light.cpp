@@ -1,7 +1,9 @@
 #include <lug/Graphics/Vulkan/Render/BufferPool/Light.hpp>
 
+#include <cassert>
 #include <cstring>
-#include <type_traits>
+#include <lug/Graphics/Vulkan/API/Builder/Buffer.hpp>
+#include <lug/Graphics/Vulkan/API/Builder/DeviceMemory.hpp>
 #include <lug/Graphics/Render/ShadowCascade.hpp>
 #include <lug/Graphics/Vulkan/API/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
@@ -18,10 +20,10 @@ Shadow::Shadow(Renderer& renderer) : BufferPool(renderer, {
 }) {}
 
 ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascades& cascades,
-                          int32_t lightIndex, ::lug::Graphics::Render::ShadowFilter filter,
+                          int32_t lightIndex, size_t lightCount, ::lug::Graphics::Render::ShadowFilter filter,
                           ::lug::Graphics::Render::ShadowDebugMode debugMode, bool blendEnabled) {
     const auto count = cascades.layout.count;
-    if (lightIndex < 0 || lightIndex >= static_cast<int32_t>(LightsPerBatch) ||
+    if (lightIndex < 0 || static_cast<size_t>(lightIndex) >= lightCount ||
         !count || count > cascades.layers.size() ||
         cascades.error != ::lug::Graphics::Render::DirectionalShadowCascades::Error::None) {
         return {};
@@ -49,7 +51,7 @@ ShadowData makeShadowData(const ::lug::Graphics::Render::DirectionalShadowCascad
 }
 
 const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands, const ShadowData& data) {
-    // All disabled batches share immutable data. Never overwrite another view's in-flight projection.
+    // All views without shadow sampling share immutable data. Never overwrite another view's in-flight projection.
     const bool enabled = data.lightIndex >= 0;
     const auto slot = BufferPool::allocate(enabled ? 1 : 0, enabled);
     const auto* buffer = std::get<1>(slot);
@@ -59,47 +61,59 @@ const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands, const Shad
     return buffer;
 }
 
-Light::Light(Renderer& renderer) : BufferPool(renderer, {
-    renderer.getDevice().getQueue("queue_graphics")->getQueueFamily()->getIdx(),
-    renderer.getDevice().getQueue("queue_transfer")->getQueueFamily()->getIdx()
-}) {}
-
-const SubBuffer* Light::allocate(const API::CommandBuffer& cmdBuffer, const Data* lights, uint32_t count) {
-    if (!lights || !count || count > LightsPerBatch) {
+std::unique_ptr<LightBuffer> LightBuffer::create(Renderer& renderer, size_t count) {
+    auto& device = renderer.getDevice();
+    const auto limit = renderer.getPhysicalDeviceInfo()->properties.limits.maxStorageBufferRange;
+    const auto capacity = lightCapacity(count, limit);
+    if (!capacity) {
+        LUG_LOG.error("Forward: {} lights exceed maxStorageBufferRange ({} bytes)", count, limit);
         return nullptr;
     }
 
-    // Compare the exact uploaded bytes, excluding the std140 padding between lights.
-    static_assert(std::is_trivially_copyable<Data>::value && sizeof(Data) == 16 * sizeof(float) + sizeof(uint32_t),
-                  "Light data must be tightly packed");
-    size_t slot = 0;
-    for (const auto& entry : _subBuffersInUse) {
-        const auto& previous = _batches[entry.first];
-        if (previous.size() == count && std::memcmp(previous.data(), lights, count * sizeof(Data)) == 0) {
-            // Acquire another reference to this immutable batch, including across views.
-            return std::get<1>(BufferPool::allocate(entry.first, false));
-        }
-        // The pool map is ordered. Keep the first unused key for a new batch.
-        if (entry.first == slot) {
-            ++slot;
-        }
-    }
-
-    const auto* buffer = std::get<1>(BufferPool::allocate(slot, false));
-    if (!buffer) {
+    auto result = std::make_unique<LightBuffer>();
+    result->_capacity = capacity;
+    API::Builder::Buffer buffer{device};
+    buffer.setQueueFamilyIndices({device.getQueue("queue_graphics")->getQueueFamily()->getIdx()});
+    buffer.setSize(sizeof(LightHeader) + sizeof(PackedLight) * capacity);
+    buffer.setUsage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    API::Builder::DeviceMemory memory{device};
+    if (!buffer.build(result->_buffer) || !memory.addBuffer(result->_buffer)) {
         return nullptr;
     }
-    if (slot == _batches.size()) {
-        _batches.emplace_back();
-    }
-    _batches[slot].assign(lights, lights + count);
 
-    constexpr auto stride = ::lug::Graphics::Render::Light::strideShader;
-    for (uint32_t i = 0; i < count; ++i) {
-        cmdBuffer.updateBuffer(*buffer->getBuffer(), &lights[i], sizeof(Data), buffer->getOffset() + stride * i);
+    constexpr auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    constexpr auto local = host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    const auto bits = result->_buffer.getRequirements().memoryTypeBits;
+    const auto flags = memory.findMemoryType(device, bits, local) != UINT32_MAX ? local : host;
+    memory.setMemoryFlags(flags);
+    if (!memory.build(result->_memory)) {
+        return nullptr;
     }
-    cmdBuffer.updateBuffer(*buffer->getBuffer(), &count, sizeof(count), buffer->getOffset() + stride * LightsPerBatch);
-    return buffer;
+    result->_mapped = static_cast<unsigned char*>(result->_memory.mapBuffer(result->_buffer));
+    if (!result->_mapped) {
+        return nullptr;
+    }
+    return result;
+}
+
+LightBuffer::~LightBuffer() {
+    if (_mapped) _memory.unmap();
+}
+
+VkDescriptorBufferInfo LightBuffer::descriptor() const {
+    return {static_cast<VkBuffer>(_buffer), 0, sizeof(LightHeader) + sizeof(PackedLight) * _capacity};
+}
+
+void LightBuffer::write(const std::vector<::lug::Graphics::Render::Light::Data>& lights) {
+    assert(_mapped && fits(lights.size()));
+    const LightHeader header{static_cast<uint32_t>(lights.size())};
+    std::memcpy(_mapped, &header, sizeof(header));
+    auto* dst = _mapped + sizeof(header);
+    for (const auto& light : lights) {
+        const auto packed = packLight(light);
+        std::memcpy(dst, &packed, sizeof(packed));
+        dst += sizeof(packed);
+    }
 }
 
 } // BufferPool

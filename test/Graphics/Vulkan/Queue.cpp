@@ -77,14 +77,14 @@ TEST_F(VulkanQueue, DepthOnlyPreservesTheSunAndCasterSelectionButSkipsSampling) 
         ASSERT_NE(snapshot.getShadowLight(), nullptr);
         queue.build(snapshot, visible, {0, 0, 0}, renderer);
         ASSERT_EQ(queue.getLights().size(), 1u);
-        EXPECT_EQ(queue.getShadowLightIndex(0, 1), sample ? 0 : -1);
+        EXPECT_EQ(queue.getShadowLightIndex(), sample ? 0 : -1);
     }
     settings.enabled = false;
     sun->setDirectionalShadowSettings(settings);
     extract();
     EXPECT_EQ(snapshot.getShadowLight(), nullptr);
     queue.build(snapshot, visible, {0, 0, 0}, renderer);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 1), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(), -1);
 }
 
 TEST_F(VulkanQueue, RemapsTheShadowOwnerAfterFilteringAndDoesNotSubstituteAnotherSun) {
@@ -106,24 +106,24 @@ TEST_F(VulkanQueue, RemapsTheShadowOwnerAfterFilteringAndDoesNotSubstituteAnothe
     extract();
     ASSERT_EQ(snapshot.getShadowLight(), &snapshot.getLights()[1]);
     queue.build(snapshot, visible, {0, 0, 0}, renderer);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 3), 1);
+    EXPECT_EQ(queue.getShadowLightIndex(), 1);
     queue.build(snapshot, visible, {2, 0, 0}, renderer);
     ASSERT_EQ(queue.getLights().size(), 2u);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 2), 0);
+    EXPECT_EQ(queue.getShadowLightIndex(), 0);
     queue.build(snapshot, visible, {8, 0, 0}, renderer);
     ASSERT_EQ(queue.getLights().size(), 1u);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 1), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(), -1);
 
     sun->setDirectionalShadowSettings({});
     extract();
     ASSERT_EQ(snapshot.getShadowLight(), &snapshot.getLights()[2]);
     queue.build(snapshot, visible, {0, 0, 0}, renderer);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 3), 2);
+    EXPECT_EQ(queue.getShadowLightIndex(), 2);
     queue.clear();
-    EXPECT_EQ(queue.getShadowLightIndex(0, 3), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(), -1);
 }
 
-TEST_F(VulkanQueue, OnlyTheOwningBatchHasAShadowLight) {
+TEST_F(VulkanQueue, ShadowLightUsesItsIndexInTheWholeView) {
     auto lamp = Builder::Light(renderer).build();
     lamp->setType(Render::Light::Type::Point);
     lamp->setDistance(0.f);
@@ -138,8 +138,7 @@ TEST_F(VulkanQueue, OnlyTheOwningBatchHasAShadowLight) {
     extract();
     EXPECT_EQ(snapshot.getShadowLight(), nullptr);
     queue.build(snapshot, visible, {0, 0, 0}, renderer);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 50), -1);
-    EXPECT_EQ(queue.getShadowLightIndex(50, 2), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(), -1);
 
     Render::DirectionalShadowSettings settings;
     settings.enabled = true;
@@ -147,9 +146,7 @@ TEST_F(VulkanQueue, OnlyTheOwningBatchHasAShadowLight) {
     extract();
     queue.build(snapshot, visible, {0, 0, 0}, renderer);
     ASSERT_EQ(queue.getLights().size(), 52u);
-    EXPECT_EQ(queue.getShadowLightIndex(0, 50), -1);
-    EXPECT_EQ(queue.getShadowLightIndex(50, 2), 1);
-    EXPECT_EQ(queue.getShadowLightIndex(50, 1), -1);
+    EXPECT_EQ(queue.getShadowLightIndex(), 51);
 
     scene->getRoot().attachLight(nullptr);
     extract();
@@ -191,7 +188,7 @@ TEST_F(VulkanQueue, PreservesDrawOrderAfterCullingAndSkippingMissingMaterials) {
     EXPECT_EQ(draws[1].material, last.get());
 }
 
-TEST_F(VulkanQueue, RetainsMoreThanOneLightBatchAndSkipsMissingMaterials) {
+TEST_F(VulkanQueue, RetainsAllLightsAndSkipsMissingMaterials) {
     TestMesh mesh{Math::Geometry::BoundingBoxf{}};
     scene->getRoot().attachMeshInstance(&mesh);
     auto light = Builder::Light(renderer).build();

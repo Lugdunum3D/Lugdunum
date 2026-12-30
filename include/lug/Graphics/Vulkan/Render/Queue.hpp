@@ -41,10 +41,10 @@ public:
 
     const Batches& getPrimitiveSets() const { return _primitiveSets; }
     const std::vector<LightData>& getLights() const { return _lights; }
-    // Return the shader's batch-local index, or -1 when this batch has no shadow light.
-    int32_t getShadowLightIndex(std::size_t first, uint32_t count) const {
-        return _shadowLightIndex >= first && _shadowLightIndex - first < count
-            ? static_cast<int32_t>(_shadowLightIndex - first) : -1;
+    // Index in the filtered list uploaded for this view. The storage range
+    // limits the number of packed lights to less than INT32_MAX.
+    int32_t getShadowLightIndex() const {
+        return _shadowLightIndex < _lights.size() ? static_cast<int32_t>(_shadowLightIndex) : -1;
     }
     const Resource::SharedPtr<Render::SkyBox>& getSkyBox() const { return _skyBox; }
 

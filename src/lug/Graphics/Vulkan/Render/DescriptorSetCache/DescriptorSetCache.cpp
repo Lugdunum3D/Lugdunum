@@ -50,11 +50,11 @@ const DescriptorSet* DescriptorSetCache::allocateBuffers(const API::DescriptorSe
     return getOrCreate(layout);
 }
 
-const DescriptorSet* DescriptorSetCache::allocateBuffersAndImage(const API::DescriptorSetLayout& layout,
-    std::initializer_list<VkDescriptorBufferInfo> buffers, const VkDescriptorImageInfo& image) {
-    _lookup.buffers = buffers;
+const DescriptorSet* DescriptorSetCache::allocateStorageAndUniform(const API::DescriptorSetLayout& layout,
+    VkDescriptorBufferInfo storage, VkDescriptorBufferInfo uniform, const VkDescriptorImageInfo& image) {
+    _lookup.buffers = {storage, uniform};
     _lookup.images = {image};
-    return getOrCreate(layout);
+    return getOrCreate(layout, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 }
 
 const DescriptorSet* DescriptorSetCache::allocateImage(const API::DescriptorSetLayout& layout, const API::ImageView& view, const API::Sampler& sampler) {
@@ -69,7 +69,7 @@ const DescriptorSet* DescriptorSetCache::allocateImages(const API::DescriptorSet
     return getOrCreate(layout);
 }
 
-const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLayout& layout) {
+const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLayout& layout, VkDescriptorType firstBufferType) {
     _lookup.layout = static_cast<VkDescriptorSetLayout>(layout);
     auto it = _descriptorSetsInUse.find(_lookup);
     if (it != _descriptorSetsInUse.end()) {
@@ -84,10 +84,10 @@ const DescriptorSet* DescriptorSetCache::getOrCreate(const API::DescriptorSetLay
         return nullptr;
     }
 
-    // Camera and bloom occupy separate bindings with different shader stages.
+    // The layout in the key fixes the binding types. Only binding zero may be storage.
     const auto& set = allocation.getDescriptorSet();
     for (uint32_t i = 0; i < _lookup.buffers.size(); ++i) {
-        set.updateBuffers(i, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {_lookup.buffers[i]});
+        set.updateBuffers(i, 0, i == 0 ? firstBufferType : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, {_lookup.buffers[i]});
     }
     if (!_lookup.images.empty()) {
         set.updateImages(static_cast<uint32_t>(_lookup.buffers.size()), 0,

@@ -35,13 +35,13 @@ layout(std140, set = 0, binding = 1) uniform bloomBlock {
 struct Light {
     vec3 position;
     float distance;
-    vec4 color;
+    vec3 color;
+    float falloffExponent;
     vec3 direction;
+    float falloffAngle;
     float constantAttenuation;
     float linearAttenuation;
     float quadraticAttenuation;
-    float falloffAngle;
-    float falloffExponent;
     uint type;
 };
 
@@ -55,9 +55,9 @@ struct Material {
     float alphaCutoff;
 };
 
-layout(std140, set = 1, binding = 0) uniform lightDataBlock {
-    Light lights[50];
+layout(std430, set = 1, binding = 0) readonly buffer lightDataBlock {
     uint lightsNb;
+    Light lights[];
 };
 
 layout(std140, set = 1, binding = 1) uniform shadowBlock {
@@ -557,7 +557,7 @@ void main() {
         // Spotlight (3) : Position + Direction + fallOffAngle
 
         if (lights[i].type == 0) { // Ambient Light
-            ambient += (lights[i].color * albedo).xyz;
+            ambient += lights[i].color * albedo.rgb;
             continue;
         }
 
@@ -581,7 +581,7 @@ void main() {
 
             // Calculate light radiance
             const float attenuation = lights[i].type == 1 ? 1.0 : lights[i].constantAttenuation + lights[i].linearAttenuation * lightDistance + lights[i].quadraticAttenuation * (lightDistance * lightDistance);
-            const vec3 radiance = lights[i].color.xyz / attenuation;
+            const vec3 radiance = lights[i].color / attenuation;
 
             // cook-torrance brdf
             const float NDF = DistributionGGX(NdotH, roughness); // Normal distribution (Distribution of the microfacets)

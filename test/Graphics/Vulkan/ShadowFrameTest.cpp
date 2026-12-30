@@ -180,17 +180,19 @@ struct ShadowFrameTest {
             CHECK(forward._bloomPass->releaseSwapchainResources(false));
             view.update();
             {
+                size_t lightAllocations = 0;
+                for (const auto& frame : forward._framesData) lightAllocations += frame.lights != nullptr;
                 AllocationProbe calls;
                 CHECK(forward.rebuildFrameResources(chain.getImagesViews(), false));
-                // Forward owns seven images and one allocation per slot.
+                // Each slot owns seven images in one allocation plus its lazy light buffer.
                 // Shadows add one depth array per slot and a single allocation.
                 CHECK(!calls.overlap);
                 CHECK(calls.created == (changed ? count * (pass ? 8 : 7) : 0));
                 CHECK(calls.destroyed == (changed ? before * (pass ? 8 : 7) : 0));
                 CHECK(calls.allocated == (changed ? count + settings.enabled : 0));
-                CHECK(calls.freed == (changed ? before + settings.enabled : 0));
+                CHECK(calls.freed == (changed ? before + lightAllocations + settings.enabled : 0));
                 if (changed) {
-                    for (const auto& frame : forward._framesData) CHECK(frame.lightDescriptorSets.empty());
+                    for (const auto& frame : forward._framesData) CHECK(!frame.lightDescriptorSet && !frame.lights);
                 }
             }
             CHECK(forward._bloomPass->onSwapchainRecreated(false));

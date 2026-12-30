@@ -1,6 +1,9 @@
 #pragma once
 
+#include <memory>
 #include <vector>
+#include <lug/Graphics/Vulkan/API/Buffer.hpp>
+#include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/BufferPool.hpp>
 #include <lug/Graphics/Vulkan/Render/BufferPool/LightData.hpp>
 
@@ -21,25 +24,22 @@ public:
     const SubBuffer* allocate(const API::CommandBuffer& commands, const ShadowData& data);
 };
 
-class LUG_GRAPHICS_API Light : public BufferPool<10, ::lug::Graphics::Render::Light::strideShader * LightsPerBatch + sizeof(uint32_t)> {
-    using Data = ::lug::Graphics::Render::Light::Data;
-
+// Owned by a single Forward view and swapchain image. Keep the allocation
+// at a stable address because API::Buffer retains a pointer to its memory.
+class LightBuffer {
 public:
-    Light(Renderer& renderer);
+    static std::unique_ptr<LightBuffer> create(Renderer& renderer, size_t count);
+    ~LightBuffer();
 
-    Light(const Light&) = delete;
-    Light(Light&&) = delete;
-
-    Light& operator=(const Light&) = delete;
-    Light& operator=(Light&&) = delete;
-
-    ~Light() = default;
-
-    const SubBuffer* allocate(const API::CommandBuffer& cmdBuffer, const Data* lights, uint32_t count);
+    bool fits(size_t count) const { return count <= _capacity; }
+    void write(const std::vector<::lug::Graphics::Render::Light::Data>& lights);
+    VkDescriptorBufferInfo descriptor() const;
 
 private:
-    // One CPU copy per live pool slot. Reuse storage as old frames retire.
-    std::vector<std::vector<Data>> _batches;
+    API::DeviceMemory _memory;
+    API::Buffer _buffer;
+    unsigned char* _mapped{nullptr};
+    uint32_t _capacity{0};
 };
 
 } // BufferPool
