@@ -8,13 +8,12 @@ namespace Vulkan {
 namespace Render {
 
 void Queue::build(const RenderScene& scene, const ::lug::Graphics::Render::Visibility& visibility,
-                  const Math::Vec3f& eye, const ::lug::Graphics::Renderer& renderer) {
+                  const Math::Geometry::Frustumf& lightFrustum, const ::lug::Graphics::Renderer& renderer) {
     clear();
     _skyBox = Resource::SharedPtr<Render::SkyBox>::cast(scene.getSkyBox());
 
-    // Light range follows the live camera even when the culling frustum is frozen.
     for (const auto& light : scene.getLights()) {
-        if (light.range == 0.f || light.range >= Math::Vec3f(light.worldPosition - eye).length()) {
+        if (light.isVisible(lightFrustum)) {
             if (&light == scene.getShadowLight() && light.shadows.samplingEnabled) {
                 _shadowLightIndex = _lights.size();
             }

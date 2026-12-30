@@ -39,6 +39,7 @@ public:
     void setDirection(const Math::Vec3f& direction);
     void setDirectionalShadowSettings(const Render::DirectionalShadowSettings& settings);
     void setConstantAttenuation(float constantAttenuation);
+    /// Point/spot radius in world units, or zero for unlimited range.
     void setDistance(float distance);
     void setLinearAttenuation(float linearAttenuation);
     void setQuadraticAttenuation(float quadraticAttenuation);

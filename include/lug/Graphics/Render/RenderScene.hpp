@@ -31,13 +31,20 @@ public:
         bool castShadows{true};
     };
 
-    // The scene's distance filter applies to every light type. Shader data only
-    // stores a range for point and spot lights and no position for ambient ones.
     struct LightInstance {
         Math::Vec3f worldPosition;
         float range;
         Light::Data data{};
         DirectionalShadowSettings shadows{};
+
+        bool isVisible(const Math::Geometry::Frustumf& frustum) const {
+            const auto type = static_cast<Light::Type>(data.type);
+            if (type == Light::Type::Ambient || type == Light::Type::Directional || range == 0.f) {
+                return true;
+            }
+            // A sphere also encloses the spot cone. The fragment shader tests the cone.
+            return range > 0.f && frustum.intersectsSphere(worldPosition, range);
+        }
     };
 
     /// Replace the snapshot and invalidate all previous visibility indices.

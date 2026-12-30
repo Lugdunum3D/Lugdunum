@@ -46,7 +46,7 @@ void drawCulling(lug::Graphics::Render::View& view, const lug::Graphics::RenderS
     if (ImGui::Checkbox("Freeze frustum", &frozen)) {
         view.setFrustumFrozen(frozen);
     }
-    ImGui::SetItemTooltip("Keep testing against this volume as you move the camera.");
+    ImGui::SetItemTooltip("Freeze geometry only. Lights and shadows follow the camera.");
     ImGui::EndDisabled();
 
     if (ImGui::BeginTable("##Visibility", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchSame)) {
@@ -74,6 +74,13 @@ void drawCulling(lug::Graphics::Render::View& view, const lug::Graphics::RenderS
     reduction("triangles", stats.culledTriangles, stats.candidateTriangles);
     ImGui::PopStyleColor();
     counter("Invalid bounds", stats.invalidBounds);
+    if (ImGui::TreeNode("Lights")) {
+        counter("Candidates", stats.candidateLights);
+        counter("Kept", stats.candidateLights - stats.culledLights);
+        counter("Culled", stats.culledLights);
+        reduction("lights", stats.culledLights, stats.candidateLights);
+        ImGui::TreePop();
+    }
     ImGui::Text("CPU traversal + queue   %.3f ms", stats.queueBuildTimeMs);
 }
 

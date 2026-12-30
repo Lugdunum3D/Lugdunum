@@ -13,11 +13,12 @@ namespace Render {
 View::View(const Target* renderTarget) : _renderTarget{renderTarget} {}
 
 Math::Geometry::Frustumf View::getCullingFrustum() const {
+    return isFrustumFrozen() ? _frozenFrustum : getLiveCullingFrustum();
+}
+
+Math::Geometry::Frustumf View::getLiveCullingFrustum() const {
     if (!_frustumCullingEnabled || !_camera || !_camera->getParent()) {
         return {};
-    }
-    if (isFrustumFrozen()) {
-        return _frozenFrustum;
     }
     return Math::Geometry::Frustumf::fromViewProjection(_camera->getProjectionMatrix() * _camera->getViewMatrix());
 }

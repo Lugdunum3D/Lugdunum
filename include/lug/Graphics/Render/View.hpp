@@ -130,12 +130,12 @@ public:
      */
     Resource::SharedPtr<Camera::Camera> getCamera() const;
 
-    /// Toggle per-primitive frustum culling for this view only.
+    /// Toggle primitive and local light culling for this view only.
     void setFrustumCullingEnabled(bool enabled);
     bool isFrustumCullingEnabled() const;
     Math::Geometry::Frustumf getCullingFrustum() const;
 
-    /// Freeze only visibility tests. The camera still moves and renders normally.
+    /// Freeze primitive visibility only. Lights and cascades follow the live camera.
     void setFrustumFrozen(bool frozen);
     bool isFrustumFrozen() const;
     /// Maps the frozen clip volume back to world space when isFrustumFrozen().
@@ -159,6 +159,7 @@ public:
     virtual bool endFrame() = 0;
 
 protected:
+    Math::Geometry::Frustumf getLiveCullingFrustum() const;
     void updateShadowCascade(const RenderScene& scene);
 
     const Target* _renderTarget;

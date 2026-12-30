@@ -36,7 +36,7 @@ public:
     Queue& operator=(Queue&&) = delete;
 
     void build(const RenderScene& scene, const ::lug::Graphics::Render::Visibility& visibility,
-               const Math::Vec3f& eye, const ::lug::Graphics::Renderer& renderer);
+               const Math::Geometry::Frustumf& lightFrustum, const ::lug::Graphics::Renderer& renderer);
     void clear();
 
     const Batches& getPrimitiveSets() const { return _primitiveSets; }

@@ -109,11 +109,8 @@ public:
      * @param[in]  constantAttenuation  The constant attenuation
      */
     void setConstantAttenuation(float constantAttenuation);
-    /**
-     * @brief      Sets the distance.
-     *
-     * @param[in]  distance  The distance
-     */
+    /// Point/spot influence radius in world units. Zero means unlimited.
+    /// Ambient and directional lights ignore this setting.
     void setDistance(float distance);
     /**
      * @brief      Sets the linear attenuation.
