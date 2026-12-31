@@ -14,7 +14,7 @@ This guide covers **Windows 11 x64, Visual Studio 2026 and Ninja** in Release mo
 
 - Git for Windows.
 - Visual Studio with **Desktop development with C++**, including the MSVC x64 compiler, Windows SDK, C++ CMake tools for Windows (CMake 3.25+ and Ninja) and vcpkg.
-- A Vulkan-capable GPU and driver to run the samples. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
+- A Vulkan 1.4 loader and driver, with graphics and compute on the same queue family. The samples also require swapchain presentation support. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
 
 For a new build, set the console to UTF-8 before configuring either project. Repeat `chcp 65001` in each new build terminal. If you use an IDE, keep the same encoding for configuration and compilation. Existing builds can keep a consistent encoding such as CP850.
 
@@ -222,9 +222,9 @@ The glTF loader treats base color and emissive RGB as sRGB. Alpha, normal maps, 
 
 For textures created in C++, use `builder.addLayer(path, Render::Texture::Format::R8G8B8A8_SRGB)` for sRGB color files. The single-argument overload loads linear UNORM data. The PBR shader expects the sampled color to be linear. Use `builder.setGenerateMipmaps(true)` on a single RGBA8 2D layer and `builder.setMipMapFilter(Render::Texture::Filter::Linear)` for interpolation between levels. Explicit render targets and prefiltered environment maps keep their own mip chains.
 
-Vulkan generates the chain once during upload. The sample targets package `shaders/mipmap.comp.spv`. Custom applications should ship it under `shadersRoot`. The [compute shader](./resources/shaders/mipmap.comp) averages in linear space and weights odd-sized edges by area. If compute is unavailable, the renderer tries linear blits, then level zero. Blits can give different results on odd-sized images. Alpha is averaged without preserving the area above an alpha cutoff.
+Vulkan generates the chain once during upload. The sample targets package `shaders/mipmap.comp.spv`. Ship this file under `shadersRoot` in custom applications that generate RGBA8 mipmaps. The [compute shader](./resources/shaders/mipmap.comp) averages in linear space and weights odd-sized edges by area. If the storage image or compute pipeline is unavailable, texture creation fails with a diagnostic. Single-pixel textures and textures with generation disabled need no compute shader. Alpha is averaged without preserving the area above an alpha cutoff.
 
-To compare filters, set `Vulkan::Renderer::getPreferences()` fields before loading the scene. Set `textureAnisotropy` to `1.0f` to disable anisotropy or `useComputeMipmaps` to `false` to try blits. With `BUILD_SAMPLES` and `BUILD_GPU_TESTS` enabled, run the headless mipmap checks from the repository root.
+To disable anisotropy, set `Vulkan::Renderer::getPreferences().textureAnisotropy` to `1.0f` before loading the scene. With `BUILD_SAMPLES` and `BUILD_GPU_TESTS` enabled, run the headless mipmap checks from the repository root.
 
 ```bat
 cmake --build build --target lug-mipmap-tests --parallel 6

@@ -59,7 +59,8 @@
 #define LUG_INSTANCE_VULKAN_FUNCTIONS(macro)            \
     macro(vkEnumeratePhysicalDevices)                   \
     macro(vkGetPhysicalDeviceProperties)                \
-    macro(vkGetPhysicalDeviceFeatures)                  \
+    macro(vkGetPhysicalDeviceProperties2)               \
+    macro(vkGetPhysicalDeviceFeatures2)                 \
     macro(vkGetPhysicalDeviceQueueFamilyProperties)     \
     macro(vkGetPhysicalDeviceFormatProperties)          \
     macro(vkGetPhysicalDeviceImageFormatProperties)     \

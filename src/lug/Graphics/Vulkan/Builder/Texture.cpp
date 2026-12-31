@@ -6,6 +6,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Fence.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
+#include <lug/Graphics/Vulkan/API/RTTI/Enum.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/Texture.hpp>
 
@@ -43,7 +44,10 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
     }
 
     Render::Mipmaps mipmaps;
-    auto method = Render::Mipmaps::Method::None;
+    const bool generate = builder._generateMipmaps && builder._mipLevels == 1 && builder._layers.size() == 1 &&
+        builder._layers.front().data && builder._type == ::lug::Graphics::Builder::Texture::Type::Texture2D &&
+        (builder._width > 1 || builder._height > 1) &&
+        (builder._format == Render::Texture::Format::R8G8B8A8_UNORM || builder._format == Render::Texture::Format::R8G8B8A8_SRGB);
     VkFormat sampledFormat = VK_FORMAT_UNDEFINED;
     // Create the API::Image
     {
@@ -72,25 +76,23 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
         }(builder._format);
 
         sampledFormat = format;
-        if (builder._generateMipmaps && builder._mipLevels == 1 && builder._layers.size() == 1 &&
-            builder._layers.front().data && builder._type == ::lug::Graphics::Builder::Texture::Type::Texture2D) {
-            method = mipmaps.select(renderer, format, builder._width, builder._height);
+        if (generate) {
+            if (!mipmaps.prepare(renderer, format, builder._width, builder._height)) {
+                LUG_LOG.error("Vulkan::Texture::build: cannot prepare mipmaps for '{}' ({}x{}, {})",
+                              builder._name, builder._width, builder._height, API::RTTI::toStr(format));
+                return nullptr;
+            }
+            imageBuilder.setCreateFlags(mipmaps.flags());
+            imageBuilder.setUsage(Render::Mipmaps::usage);
+            imageBuilder.setPreferedFormats({VK_FORMAT_R8G8B8A8_UNORM});
+        } else {
+            imageBuilder.setUsage(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+            imageBuilder.setPreferedFormats({format});
         }
-        const bool compute = method == Render::Mipmaps::Method::Compute;
-        const bool generate = method != Render::Mipmaps::Method::None;
-        const uint32_t levels = generate ? mipmaps.levels() : builder._mipLevels;
-        VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        usage |= generate ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-        if (compute) {
-            usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-            if (format == VK_FORMAT_R8G8B8A8_SRGB) imageBuilder.setCreateFlags(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT);
-        }
-        imageBuilder.setUsage(usage);
-        imageBuilder.setPreferedFormats({compute ? VK_FORMAT_R8G8B8A8_UNORM : format});
         imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
         imageBuilder.setQueueFamilyIndices({ uploadQueue->getQueueFamily()->getIdx() });
         imageBuilder.setTiling(VK_IMAGE_TILING_OPTIMAL);
-        imageBuilder.setMipLevels(levels);
+        imageBuilder.setMipLevels(generate ? mipmaps.levels() : builder._mipLevels);
         imageBuilder.setArrayLayers(static_cast<uint32_t>(builder._layers.size()));
 
         API::Builder::DeviceMemory deviceMemoryBuilder(device);
@@ -298,9 +300,10 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
                 bufferCopyRegions.data()
             );
 
-            if (method != Render::Mipmaps::Method::None) {
+            if (generate) {
                 if (!mipmaps.record(renderer, texture->_image, commandBuffer)) {
-                    LUG_LOG.error("Vulkan::Texture::build: Failed to generate mipmaps for {}", builder._name);
+                    LUG_LOG.error("Vulkan::Texture::build: cannot record mipmaps for '{}' ({}x{}, {})",
+                                  builder._name, builder._width, builder._height, API::RTTI::toStr(sampledFormat));
                     return nullptr;
                 }
             } else {
@@ -390,7 +393,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
 
         // A zero clamp always selects magFilter, even during minification.
         samplerBuilder.setMaxLod(texture->_image.getMipLevels() == 1 ? 0.25f : float(texture->_image.getMipLevels() - 1));
-        if (method != Render::Mipmaps::Method::None && renderer.getTextureAnisotropy() > 1.0f &&
+        if (generate && renderer.getTextureAnisotropy() > 1.0f &&
             builder._magFilter == Render::Texture::Filter::Linear && builder._minFilter == Render::Texture::Filter::Linear &&
             builder._mipMapFilter == Render::Texture::Filter::Linear) {
             samplerBuilder.enableAnisotropy(renderer.getTextureAnisotropy());

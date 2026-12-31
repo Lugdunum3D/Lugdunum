@@ -29,6 +29,13 @@ const std::unordered_map<Module::Type, Renderer::Requirements> Renderer::modules
 #undef LUG_INIT_GRAPHICS_MODULES_REQUIREMENTS
 };
 
+static constexpr uint32_t requiredApiVersion = VK_API_VERSION_1_4;
+static constexpr VkQueueFlags graphicsQueueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+
+static bool supportsApi(uint32_t version) {
+    return VK_API_VERSION_VARIANT(version) == 0 && version >= requiredApiVersion;
+}
+
 static VKAPI_ATTR VkBool32 VKAPI_CALL debugReportCallback(
     VkDebugReportFlagsEXT flags,
     VkDebugReportObjectTypeEXT /*objType*/,
@@ -77,7 +84,6 @@ float Renderer::getTextureAnisotropy() const {
 
 void Renderer::destroyDevice() {
     _mipmapPipeline.reset();
-    _mipmapPipelineTried = false;
     _forwardPools.reset();
     _skyBoxMesh = nullptr;
     _brdfLut = nullptr;
@@ -146,9 +152,13 @@ bool Renderer::finishInit() {
         LUG_LOG.warn("No depth format guarantees bilinear filtering. Using manual hard shadows.");
     }
 
-#if defined(LUG_DEBUG)
-    LUG_LOG.info("RendererVulkan: Use device {}", _physicalDeviceInfo->properties.deviceName);
-#endif
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 gpu{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
+    vkGetPhysicalDeviceProperties2(_physicalDeviceInfo->handle, &gpu);
+    const auto version = gpu.properties.apiVersion;
+    LUG_LOG.info("Vulkan 1.4: {} (API {}.{}.{}, {} {})", gpu.properties.deviceName,
+                 VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version), VK_API_VERSION_PATCH(version),
+                 driver.driverName, driver.driverInfo);
 
     _resourceManager = std::make_unique<::lug::Graphics::ResourceManager>(*this);
 
@@ -164,6 +174,23 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
             LUG_LOG.error("RendererVulkan: Can't load core vulkan functions");
             return false;
         }
+    }
+
+    // The entry point is absent on 1.0 loaders. Check the loader independently of each GPU.
+    const auto enumerateVersion = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+        vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"));
+    uint32_t loaderVersion = VK_API_VERSION_1_0;
+    if (enumerateVersion) {
+        result = enumerateVersion(&loaderVersion);
+        if (result != VK_SUCCESS) {
+            LUG_LOG.error("RendererVulkan: Can't query the Vulkan loader version: {}", result);
+            return false;
+        }
+    }
+    if (!supportsApi(loaderVersion)) {
+        LUG_LOG.error("Vulkan 1.4 required, loader reports {}.{}.{}",
+                      VK_API_VERSION_MAJOR(loaderVersion), VK_API_VERSION_MINOR(loaderVersion), VK_API_VERSION_PATCH(loaderVersion));
+        return false;
     }
 
     // Load instance properties
@@ -221,7 +248,7 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
 
         instanceBuilder.setApplicationInfo(appName, appVersion);
         instanceBuilder.setEngineInfo(LUG_NAME, {LUG_VERSION_MAJOR, LUG_VERSION_MINOR, LUG_VERSION_PATCH});
-        instanceBuilder.setRequiredVulkanVersion({1, 0, 0});
+        instanceBuilder.setRequiredVulkanVersion(Core::Version::fromInt(requiredApiVersion));
 
         instanceBuilder.setLayers(_loadedInstanceLayers);
         instanceBuilder.setExtensions(_loadedInstanceExtensions);
@@ -270,8 +297,6 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
             return false;
         }
 
-        _physicalDeviceInfos.resize(physicalDevicesCount);
-
         std::vector<VkPhysicalDevice> physicalDevices(physicalDevicesCount);
         result = vkEnumeratePhysicalDevices(static_cast<VkInstance>(_instance), &physicalDevicesCount, physicalDevices.data());
 
@@ -280,11 +305,17 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
             return false;
         }
 
-        for (uint8_t idx = 0; idx < physicalDevicesCount; ++idx) {
-            _physicalDeviceInfos[idx].handle = physicalDevices[idx];
+        _physicalDeviceInfos.resize(physicalDevicesCount);
+        for (uint32_t idx = 0; idx < physicalDevicesCount; ++idx) {
+            auto& gpu = _physicalDeviceInfos[idx];
+            gpu.handle = physicalDevices[idx];
+            // A 1.4 loader can also enumerate older devices.
+            vkGetPhysicalDeviceProperties(gpu.handle, &gpu.properties);
+            if (!supportsApi(gpu.properties.apiVersion)) continue;
 
-            vkGetPhysicalDeviceProperties(physicalDevices[idx], &(_physicalDeviceInfos[idx].properties));
-            vkGetPhysicalDeviceFeatures(physicalDevices[idx], &(_physicalDeviceInfos[idx].features));
+            VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            vkGetPhysicalDeviceFeatures2(gpu.handle, &features);
+            gpu.features = features.features;
 
             // Load queue families
             {
@@ -336,58 +367,47 @@ bool Renderer::initDevice() {
     _loadedDeviceFeatures = {};
     VkResult result{VK_SUCCESS};
 
+    const auto compatible = [&](const PhysicalDeviceInfo& gpu) {
+        const auto version = gpu.properties.apiVersion;
+        if (!supportsApi(version)) {
+            LUG_LOG.warn("Skipping {}: Vulkan 1.4 required, device reports {}.{}.{} (variant {})", gpu.properties.deviceName,
+                         VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version), VK_API_VERSION_PATCH(version),
+                         VK_API_VERSION_VARIANT(version));
+            return false;
+        }
+
+        int8_t family;
+        if (!gpu.containsQueueFlags(graphicsQueueFlags, family)) {
+            LUG_LOG.warn("Skipping {}: no queue family supports both graphics and compute", gpu.properties.deviceName);
+            return false;
+        }
+        return checkRequirementsDevice(gpu, _graphics.getLoadedMandatoryModules(), false, false);
+    };
+
+    _physicalDeviceInfo = nullptr;
     if (_preferences.device) {
+        if (!compatible(*_preferences.device)) {
+            LUG_LOG.error("RendererVulkan: Requested device is incompatible");
+            return false;
+        }
         _physicalDeviceInfo = _preferences.device;
-
-        // Set the loaded informations of the device
-        {
-            if (!checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedMandatoryModules(), true, false)) {
-                return false;
-            }
-
-            checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedOptionalModules(), true, false);
-        }
     } else {
-        // Select device
-        {
-            uint8_t matchedDeviceIdx = 0;
-            std::vector<uint8_t> matchedDevicesIdx{};
-
-            for (uint8_t idx = 0; idx < _physicalDeviceInfos.size(); ++idx) {
-                if (!checkRequirementsDevice(_physicalDeviceInfos[idx], _graphics.getLoadedMandatoryModules(), false, false)) {
-                    continue;
-                }
-
-                checkRequirementsDevice(_physicalDeviceInfos[idx], _graphics.getLoadedOptionalModules(), false, false);
-
-                matchedDevicesIdx.push_back(idx);
-
+        for (auto& gpu : _physicalDeviceInfos) {
+            if (!compatible(gpu)) continue;
+            if (!_physicalDeviceInfo) _physicalDeviceInfo = &gpu;
+            if (gpu.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+                _physicalDeviceInfo = &gpu;
+                break;
             }
-
-            if (matchedDevicesIdx.size() == 0) {
-                LUG_LOG.error("RendererVulkan: Can't find a compatible device");
-                return false;
-            }
-
-            // TODO: Add score
-            matchedDeviceIdx = matchedDevicesIdx[0];
-
-            for (uint8_t idx : matchedDevicesIdx) {
-                if (_physicalDeviceInfos[idx].properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-                    matchedDeviceIdx = idx;
-                    break;
-                }
-            }
-
-            _physicalDeviceInfo = &(_physicalDeviceInfos[matchedDeviceIdx]);
         }
-
-        // Set the loaded informations of the matched device
-        {
-            checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedMandatoryModules(), true, true);
-            checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedOptionalModules(), true, true);
+        if (!_physicalDeviceInfo) {
+            LUG_LOG.error("RendererVulkan: No compatible Vulkan 1.4 device with a graphics + compute queue");
+            return false;
         }
     }
+
+    checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedMandatoryModules(), true, true);
+    checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedOptionalModules(), true, false);
 
     // Create device
     {
@@ -398,9 +418,9 @@ bool Renderer::initDevice() {
         deviceBuilder.setFeatures(_loadedDeviceFeatures);
 
         // Texture uploads, mip generation and sampling share a queue family.
-        if ((!deviceBuilder.addQueues(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, {"queue_graphics"}) &&
-             !deviceBuilder.addQueues(VK_QUEUE_GRAPHICS_BIT, {"queue_graphics"})) ||
+        if (!deviceBuilder.addQueues(graphicsQueueFlags, {"queue_graphics"}) ||
             !deviceBuilder.addQueues(VK_QUEUE_TRANSFER_BIT, {"queue_transfer"})) {
+            LUG_LOG.error("RendererVulkan: Can't assign graphics + compute and transfer queues");
             return false;
         }
 

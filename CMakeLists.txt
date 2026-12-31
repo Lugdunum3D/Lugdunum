@@ -49,7 +49,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER "CMake")
 
 # Dependencies
-find_package(VulkanHeaders CONFIG REQUIRED)
+find_package(VulkanHeaders 1.4 CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 find_package(unofficial-shaderc CONFIG REQUIRED)
 find_package(Freetype REQUIRED)
@@ -111,6 +111,13 @@ if(BUILD_GPU_TESTS)
     enable_testing()
     # The Vulkan debug callback routes warnings and errors through LUG_LOG.
     set(validation_failures "Validation Error|Validation Warning|SYNC-HAZARD|VUID-|DebugReport:")
+    add_executable(lug-device-selection-tests test/Graphics/Vulkan/DeviceSelection.cpp)
+    target_link_libraries(lug-device-selection-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
+    set_target_properties(lug-device-selection-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
+    add_test(NAME graphics.device-selection COMMAND lug-device-selection-tests)
+    set_tests_properties(graphics.device-selection PROPERTIES
+        LABELS "gpu;vulkan" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "${validation_failures}")
+
     add_executable(lug-image-readback-tests test/Graphics/Vulkan/ImageReadback.cpp)
     target_link_libraries(lug-image-readback-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
     set_target_properties(lug-image-readback-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
