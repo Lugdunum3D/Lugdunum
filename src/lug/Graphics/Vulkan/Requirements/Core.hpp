@@ -38,7 +38,7 @@ const Renderer::Requirements requirements{
     },
 
     // optionalDeviceExtensions
-    {},
+    {VK_KHR_MAINTENANCE2_EXTENSION_NAME},
 
     // mandatoryFeatures
     {
@@ -120,7 +120,7 @@ const Renderer::Requirements requirements{
         VK_FALSE, // largePoints
         VK_FALSE, // alphaToOne
         VK_FALSE, // multiViewport
-        VK_FALSE, // samplerAnisotropy
+        VK_TRUE, // samplerAnisotropy
         VK_FALSE, // textureCompressionETC2
         VK_FALSE, // textureCompressionASTC_LDR
         VK_FALSE, // textureCompressionBC

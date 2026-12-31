@@ -16,6 +16,7 @@ class Buffer;
 class CommandPool;
 class DescriptorSet;
 class Framebuffer;
+class ComputePipeline;
 class GraphicsPipeline;
 class Image;
 class PipelineLayout;

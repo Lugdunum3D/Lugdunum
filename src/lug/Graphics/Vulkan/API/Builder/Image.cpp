@@ -60,6 +60,7 @@ bool Image::build(API::Image& image, VkResult* returnResult) {
     }
 
     image = API::Image(vkImage, &_device, {_extent.width, _extent.height}, imageFormat, false);
+    image._mipLevels = _mipLevels;
     image._usage = _usage;
     image._sampleCount = _sampleCount;
 

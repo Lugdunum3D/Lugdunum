@@ -11,6 +11,8 @@ using namespace lug::Graphics;
 Resource::SharedPtr<Render::Texture> loadTexture(Renderer& renderer, const char* path, Render::Texture::Format format = Render::Texture::Format::R8G8B8A8_UNORM) {
     Builder::Texture builder{renderer};
     builder.setName(path);
+    builder.setGenerateMipmaps(true);
+    builder.setMipMapFilter(Render::Texture::Filter::Linear);
     builder.setMagFilter(Render::Texture::Filter::Linear);
     builder.setMinFilter(Render::Texture::Filter::Linear);
     builder.setWrapS(Render::Texture::WrappingMode::Repeat);

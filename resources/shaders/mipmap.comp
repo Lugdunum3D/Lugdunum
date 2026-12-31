@@ -1,0 +1,41 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, rgba8) uniform readonly image2D sourceImage;
+layout(binding = 1, rgba8) uniform writeonly image2D destinationImage;
+layout(push_constant) uniform Parameters { uint srgb; };
+
+vec3 decode(vec3 c) {
+    return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThanEqual(c, vec3(0.04045)));
+}
+
+vec3 encode(vec3 c) {
+    return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, lessThanEqual(c, vec3(0.0031308)));
+}
+
+void main() {
+    ivec2 dst = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(destinationImage);
+    if (any(greaterThanEqual(dst, size))) return;
+
+    // Integrate the whole footprint, including the last row/column of odd-sized images.
+    // In units of 1/size source texels the overlap is exact and spans at most 3x3 texels.
+    ivec2 src = imageSize(sourceImage);
+    ivec2 lo = dst * src;
+    ivec2 hi = lo + src;
+    ivec2 first = lo / size;
+    ivec2 last = (hi - 1) / size;
+    vec4 sum = vec4(0.0);
+    for (int y = first.y; y <= last.y; ++y) {
+        for (int x = first.x; x <= last.x; ++x) {
+            ivec2 p = ivec2(x, y);
+            ivec2 w = min(hi, (p + 1) * size) - max(lo, p * size);
+            vec4 c = imageLoad(sourceImage, p);
+            if (srgb != 0u) c.rgb = decode(c.rgb);
+            sum += c * float(w.x * w.y);
+        }
+    }
+    vec4 average = sum / float(src.x * src.y);
+    if (srgb != 0u) average.rgb = encode(average.rgb);
+    imageStore(destinationImage, dst, average);
+}

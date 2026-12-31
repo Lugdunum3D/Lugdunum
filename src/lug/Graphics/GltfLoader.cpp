@@ -141,6 +141,8 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     // glTF defaults apply here only. Render targets and UI have separate policies.
     textureBuilder.setMagFilter(Render::Texture::Filter::Linear);
     textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
+    textureBuilder.setGenerateMipmaps(true);
+    textureBuilder.setMipMapFilter(Render::Texture::Filter::Linear);
     textureBuilder.setWrapS(Render::Texture::WrappingMode::Repeat);
     textureBuilder.setWrapT(Render::Texture::WrappingMode::Repeat);
     if (gltfTexture.sampler != -1) {
@@ -160,9 +162,11 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
             case gltf2::Sampler::MinFilter::None:
                 break;
             case gltf2::Sampler::MinFilter::Nearest:
+                textureBuilder.setGenerateMipmaps(false);
                 textureBuilder.setMinFilter(Render::Texture::Filter::Nearest);
                 break;
             case gltf2::Sampler::MinFilter::Linear:
+                textureBuilder.setGenerateMipmaps(false);
                 textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
                 break;
             case gltf2::Sampler::MinFilter::NearestMipMapNearest:

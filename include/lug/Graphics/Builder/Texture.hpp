@@ -47,6 +47,8 @@ public:
     void setType(Type type);
 
     void setMipLevels(uint32_t mipLevels);
+    // Generate a full chain on upload for a single RGBA8 2D layer. Leave explicit target levels alone.
+    void setGenerateMipmaps(bool generate) { _generateMipmaps = generate; }
 
     void setMagFilter(Render::Texture::Filter magFilter);
     void setMinFilter(Render::Texture::Filter minFilter);
@@ -73,6 +75,7 @@ protected:
     Render::Texture::Format _format{Render::Texture::Format::Undefined};
 
     uint32_t _mipLevels{1};
+    bool _generateMipmaps{false};
 
     Render::Texture::Filter _magFilter{Render::Texture::Filter::Nearest};
     Render::Texture::Filter _minFilter{Render::Texture::Filter::Nearest};

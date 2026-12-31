@@ -1,5 +1,6 @@
 #include <lug/Graphics/Vulkan/Builder/Texture.hpp>
 
+#include "../Render/Mipmaps.hpp"
 #include <lug/Graphics/Builder/Texture.hpp>
 #include <lug/Graphics/Renderer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
@@ -27,27 +28,23 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
     Vulkan::Renderer& renderer = static_cast<Vulkan::Renderer&>(builder._renderer);
     API::Device &device = renderer.getDevice();
 
-    // Get transfer queue family and retrieve the first queue
-    const API::Queue* transferQueue = nullptr;
-    {
-        transferQueue = device.getQueue("queue_transfer");
-        if (!transferQueue) {
-            LUG_LOG.error("Vulkan::Texture::build: Can't find transfer queue");
-            return nullptr;
-        }
-    }
+    // Copy, reduce and sample on one family. A dedicated transfer queue cannot dispatch compute.
+    const API::Queue* uploadQueue = device.getQueue("queue_graphics");
+    if (!uploadQueue) return nullptr;
 
-    // Create command pool of transfer queue
-    API::CommandPool transferQueueCommandPool;
+    API::CommandPool uploadQueueCommandPool;
     {
         VkResult result{VK_SUCCESS};
-        API::Builder::CommandPool commandPoolBuilder(device, *transferQueue->getQueueFamily());
-        if (!commandPoolBuilder.build(transferQueueCommandPool, &result)) {
+        API::Builder::CommandPool commandPoolBuilder(device, *uploadQueue->getQueueFamily());
+        if (!commandPoolBuilder.build(uploadQueueCommandPool, &result)) {
             LUG_LOG.error("Vulkan::Texture::build: Can't create a command pool: {}", result);
             return nullptr;
         }
     }
 
+    Render::Mipmaps mipmaps;
+    auto method = Render::Mipmaps::Method::None;
+    VkFormat sampledFormat = VK_FORMAT_UNDEFINED;
     // Create the API::Image
     {
         API::Builder::Image imageBuilder(device);
@@ -74,13 +71,26 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             };
         }(builder._format);
 
-        // TODO: Take the usage from the builder (TRANSFER_DST only if we want to copy image to it, etc)
-        imageBuilder.setUsage(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-        imageBuilder.setPreferedFormats({format});
+        sampledFormat = format;
+        if (builder._generateMipmaps && builder._mipLevels == 1 && builder._layers.size() == 1 &&
+            builder._layers.front().data && builder._type == ::lug::Graphics::Builder::Texture::Type::Texture2D) {
+            method = mipmaps.select(renderer, format, builder._width, builder._height);
+        }
+        const bool compute = method == Render::Mipmaps::Method::Compute;
+        const bool generate = method != Render::Mipmaps::Method::None;
+        const uint32_t levels = generate ? mipmaps.levels() : builder._mipLevels;
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        usage |= generate ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (compute) {
+            usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+            if (format == VK_FORMAT_R8G8B8A8_SRGB) imageBuilder.setCreateFlags(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT);
+        }
+        imageBuilder.setUsage(usage);
+        imageBuilder.setPreferedFormats({compute ? VK_FORMAT_R8G8B8A8_UNORM : format});
         imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
-        imageBuilder.setQueueFamilyIndices({ transferQueue->getQueueFamily()->getIdx() });
+        imageBuilder.setQueueFamilyIndices({ uploadQueue->getQueueFamily()->getIdx() });
         imageBuilder.setTiling(VK_IMAGE_TILING_OPTIMAL);
-        imageBuilder.setMipLevels(builder._mipLevels);
+        imageBuilder.setMipLevels(levels);
         imageBuilder.setArrayLayers(static_cast<uint32_t>(builder._layers.size()));
 
         API::Builder::DeviceMemory deviceMemoryBuilder(device);
@@ -122,10 +132,13 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
     {
         API::Builder::ImageView imageViewBuilder(device, texture->_image);
 
-        imageViewBuilder.setFormat(texture->_image.getFormat());
+        imageViewBuilder.setFormat(sampledFormat);
+        if (sampledFormat != texture->_image.getFormat()) {
+            imageViewBuilder.setUsage(VK_IMAGE_USAGE_SAMPLED_BIT);
+        }
         imageViewBuilder.setAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT);
         imageViewBuilder.setLayerCount(static_cast<uint32_t>(builder._layers.size()));
-        imageViewBuilder.setLevelCount(builder._mipLevels);
+        imageViewBuilder.setLevelCount(texture->_image.getMipLevels());
 
         if (builder._type == ::lug::Graphics::Builder::Texture::Type::CubeMap) {
             imageViewBuilder.setViewType(VK_IMAGE_VIEW_TYPE_CUBE);
@@ -154,7 +167,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
 
         API::Buffer stagingBuffer;
         API::DeviceMemory stagingBufferMemory;
-        std::set<uint32_t> queueFamilyIndices = { transferQueue->getQueueFamily()->getIdx() };
+        std::set<uint32_t> queueFamilyIndices = { uploadQueue->getQueueFamily()->getIdx() };
 
         // Create staging buffer
         {
@@ -203,7 +216,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             VkResult result{VK_SUCCESS};
             API::CommandBuffer commandBuffer;
 
-            API::Builder::CommandBuffer commandBufferBuilder(device, transferQueueCommandPool);
+            API::Builder::CommandBuffer commandBufferBuilder(device, uploadQueueCommandPool);
             commandBufferBuilder.setLevel(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
 
             if (!commandBufferBuilder.build(commandBuffer, &result)) {
@@ -222,12 +235,13 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
                 }
             }
 
-            commandBuffer.begin();
+            if (!commandBuffer.begin()) return nullptr;
 
             // Prepare for transfer
             {
                 API::CommandBuffer::CmdPipelineBarrier pipelineBarrier;
                 pipelineBarrier.imageMemoryBarriers.resize(1);
+                pipelineBarrier.imageMemoryBarriers[0].subresourceRange.levelCount = texture->_image.getMipLevels();
                 pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = 0;
                 pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
                 pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -284,8 +298,12 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
                 bufferCopyRegions.data()
             );
 
-            // Prepare for shader read
-            {
+            if (method != Render::Mipmaps::Method::None) {
+                if (!mipmaps.record(renderer, texture->_image, commandBuffer)) {
+                    LUG_LOG.error("Vulkan::Texture::build: Failed to generate mipmaps for {}", builder._name);
+                    return nullptr;
+                }
+            } else {
                 API::CommandBuffer::CmdPipelineBarrier pipelineBarrier;
                 pipelineBarrier.imageMemoryBarriers.resize(1);
                 pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -303,21 +321,22 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
                 return nullptr;
             }
 
-            if (transferQueue->submit(commandBuffer, {}, {}, {}, static_cast<VkFence>(fence)) == false) {
+            if (uploadQueue->submit(commandBuffer, {}, {}, {}, static_cast<VkFence>(fence)) == false) {
                 LUG_LOG.error("Vulkan::Texture::build: Can't submit commandBuffer");
                 return nullptr;
             }
 
             // TODO(saveman71): set a define for the fence timeout
             if (!fence.wait()) {
+                uploadQueue->waitIdle();
                 LUG_LOG.error("Vulkan::Texture::build: Can't vkWaitForFences");
                 return nullptr;
             }
 
             // Properly destroy everything in the right order
             fence.destroy();
-            stagingBufferMemory.destroy();
             stagingBuffer.destroy();
+            stagingBufferMemory.destroy();
             commandBuffer.destroy();
         }
     }
@@ -369,7 +388,12 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
         }(builder._mipMapFilter));
 
         // A zero clamp always selects magFilter, even during minification.
-        samplerBuilder.setMaxLod(builder._mipLevels == 1 ? 0.25f : float(builder._mipLevels - 1));
+        samplerBuilder.setMaxLod(texture->_image.getMipLevels() == 1 ? 0.25f : float(texture->_image.getMipLevels() - 1));
+        if (method != Render::Mipmaps::Method::None && renderer.getTextureAnisotropy() > 1.0f &&
+            builder._magFilter == Render::Texture::Filter::Linear && builder._minFilter == Render::Texture::Filter::Linear &&
+            builder._mipMapFilter == Render::Texture::Filter::Linear) {
+            samplerBuilder.enableAnisotropy(renderer.getTextureAnisotropy());
+        }
 
         VkResult result{VK_SUCCESS};
         if (!samplerBuilder.build(texture->_sampler, &result)) {
