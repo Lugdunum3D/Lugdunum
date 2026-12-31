@@ -46,9 +46,9 @@ public:
     static bool supports(const API::Image& image);
 
     // Outside a render pass, on the same queue as both accesses. Restores layout.
-    // Only mip 0, layer 0 of a resolved color image with TRANSFER_SRC usage.
+    // One mip, layer 0 of a resolved color image with TRANSFER_SRC usage.
     bool record(const API::CommandBuffer& commands, const API::Image& image,
-                VkImageLayout layout, Access producer, Access consumer);
+                VkImageLayout layout, Access producer, Access consumer, uint32_t mipLevel = 0);
 
     // Call after successful submission. Keep this fence alive and do not reset
     // it until tryRead succeeds or discard returns.
