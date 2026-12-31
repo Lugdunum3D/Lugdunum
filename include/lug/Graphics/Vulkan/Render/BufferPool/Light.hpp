@@ -29,7 +29,8 @@ public:
 // at a stable address because API::Buffer retains a pointer to its memory.
 class LightBuffer {
 public:
-    static std::unique_ptr<LightBuffer> create(Renderer& renderer, size_t count, size_t maskWords);
+    static std::unique_ptr<LightBuffer> create(Renderer& renderer, size_t count, size_t maskWords,
+                                               const LightBuffer* previous);
     ~LightBuffer();
 
     bool fits(size_t count, size_t maskWords) const { return count <= _capacity && maskWords <= _maskCapacity; }

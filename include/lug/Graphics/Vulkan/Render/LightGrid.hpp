@@ -20,6 +20,8 @@ struct LightGrid {
     } header{};
     static_assert(sizeof(Header) == 32 && offsetof(Header, originX) == 16, "Invalid light grid layout");
 
+    // Number of light/tile pairs before the depth test.
+    uint32_t coveredTiles{0};
     std::vector<uint32_t> masks; // row-major tiles, then depth slices
 
     LUG_GRAPHICS_API void build(const std::vector<::lug::Graphics::Render::Light::Data>& lights,
@@ -27,6 +29,10 @@ struct LightGrid {
                                 float nearDepth, float farDepth, float width, float height);
 
 private:
+    struct Boundary {
+        float ndc, support;
+    };
+    std::vector<Boundary> boundaries;
     std::vector<uint32_t> axes;
 };
 

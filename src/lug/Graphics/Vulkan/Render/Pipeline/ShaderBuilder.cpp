@@ -76,6 +76,7 @@ std::vector<uint32_t> Pipeline::ShaderBuilder::buildShaderFromString(
     std::string filename, std::string content, Pipeline::ShaderBuilder::Type type, Pipeline::Id id, bool shadowComparison) {
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
+    options.AddMacroDefinition("FORWARD_PLUS", id.getType() == Pipeline::Type::ModelForwardPlus ? "1" : "0");
     options.AddMacroDefinition("SHADOW_COMPARISON", shadowComparison ? "1" : "0");
 
     // Set macros according to the pipeline ID

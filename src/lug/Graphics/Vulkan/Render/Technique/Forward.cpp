@@ -170,6 +170,12 @@ bool Forward::render(
         _lightGrid.header.originY = static_cast<float>(origin.y);
     } else {
         _lightGrid.header = {};
+    }
+    // Highly overlapping lights leave the shader paying for both paths.
+    // Use the uniform list when the tile test discards less than one eighth.
+    const auto& grid = _lightGrid.header;
+    if (!grid.words || 8u * _lightGrid.coveredTiles > 7u * lights.size() * grid.columns * grid.rows) {
+        _lightGrid.header = {};
         _lightGrid.masks.clear();
     }
 
@@ -177,7 +183,7 @@ bool Forward::render(
     // succeeds, releasing the cached set while its old buffer is still alive.
     const auto maskWords = _lightGrid.masks.size();
     if (!frameData.lights || !frameData.lights->fits(lights.size(), maskWords)) {
-        auto replacement = BufferPool::LightBuffer::create(_renderer, lights.size(), maskWords);
+        auto replacement = BufferPool::LightBuffer::create(_renderer, lights.size(), maskWords, frameData.lights.get());
         if (!replacement) {
             LUG_LOG.error("Forward::render: Can't allocate storage for {} lights", lights.size());
             return false;
@@ -382,7 +388,13 @@ bool Forward::render(
 
         for (const auto& it : renderQueue.getPrimitiveSets()) {
             // Bind pipeline
-            Resource::SharedPtr<Render::Pipeline> pipeline = _renderer.getPipeline(it.first);
+            // Keep the original uniform loop on the fast path. The two
+            // pipelines share descriptor layouts and compile on first use.
+            auto pipeline = _renderer.getPipeline(maskWords ? it.first.withForwardPlus() : it.first);
+            if (!pipeline) {
+                LUG_LOG.error("Forward::render: Can't create model pipeline");
+                return false;
+            }
             frameData.renderCmdBuffer.bindPipeline(pipeline->getPipelineAPI());
 
             // Display primitive set by primitive set

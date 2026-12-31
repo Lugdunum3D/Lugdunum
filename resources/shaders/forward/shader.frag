@@ -72,6 +72,7 @@ layout(std140, set = 1, binding = 1) uniform shadowBlock {
     uint debugMode;
 } shadow;
 
+#if FORWARD_PLUS
 layout(std430, set = 1, binding = 2) readonly buffer lightGridBlock {
     uint words;
     uint columns;
@@ -82,6 +83,7 @@ layout(std430, set = 1, binding = 2) readonly buffer lightGridBlock {
     float depthScale;
     uint masks[];
 } grid;
+#endif
 
 #if SHADOW_COMPARISON
 layout(set = 1, binding = 3) uniform sampler2DArrayShadow shadowMap;
@@ -561,28 +563,24 @@ void main() {
     if (shadow.debugMode != 0u) {
         selection = selectSunCascade(inPositionWorldSpace);
     }
-    // XY tiles followed by logarithmic Z slices. Keep the original light
-    // indices and accumulation order, including the shadow-casting sun.
-    uint xy = 0u, z = 0u, word = 0u, bits = 0u;
-    if (grid.words != 0u) {
-        uvec2 tile = uvec2(max(gl_FragCoord.xy - grid.origin, vec2(0.0))) / 64u;
-        tile = min(tile, uvec2(grid.columns, grid.rows) - 1u);
-        const float depth = -(camera.view * vec4(inPositionWorldSpace, 1.0)).z;
-        const float slice = log2(max(depth, grid.nearDepth) / grid.nearDepth) * grid.depthScale;
-        xy = (tile.y * grid.columns + tile.x) * grid.words;
-        z = (grid.columns * grid.rows + uint(clamp(slice, 0.0, float(grid.slices - 1u)))) * grid.words;
-    }
+#if FORWARD_PLUS
+    // Each lane visits the same light index, even when its mask differs.
+    // Empty words can skip 32 lights at a time. Keep the original order.
+    uvec2 tile = uvec2(max(gl_FragCoord.xy - grid.origin, vec2(0.0))) / 64u;
+    tile = min(tile, uvec2(grid.columns, grid.rows) - 1u);
+    const float depth = -(camera.view * vec4(inPositionWorldSpace, 1.0)).z;
+    const float slice = log2(max(depth, grid.nearDepth) / grid.nearDepth) * grid.depthScale;
+    const uint xy = (tile.y * grid.columns + tile.x) * grid.words;
+    const uint z = (grid.columns * grid.rows + uint(clamp(slice, 0.0, float(grid.slices - 1u)))) * grid.words;
+    for (uint word = 0u; word < grid.words; ++word) {
+        const uint bits = grid.masks[xy + word] & grid.masks[z + word];
+        if (bits == 0u) continue;
+        const int last = int(min((word + 1u) * 32u, lightsNb));
+        for (int i = int(word * 32u); i < last; ++i) {
+            if ((bits & (1u << (i & 31))) == 0u) continue;
+#else
     for (int i = 0; i < lightsNb; ++i) {
-        if (grid.words != 0u) {
-            while (bits == 0u && word < grid.words) {
-                bits = grid.masks[xy + word] & grid.masks[z + word];
-                ++word;
-            }
-            if (bits == 0u) break;
-            i = int((word - 1u) * 32u) + findLSB(bits);
-            bits &= bits - 1u;
-        }
-
+#endif
         // Ambient Light (0) : No position + No direction
         // Direction (1) : Position + Direction + No falloffAngle
         // Point (2) : Position + No direction
@@ -641,6 +639,9 @@ void main() {
                 Lo += lightFinalColor;
             }
         }
+#if FORWARD_PLUS
+        }
+#endif
     }
 
     vec3 color = mix(ambient, ambient * occlusion, material.occlusionTextureStrength) + Lo;

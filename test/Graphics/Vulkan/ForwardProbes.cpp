@@ -15,6 +15,7 @@
 #include <lug/Graphics/Builder/SkyBox.hpp>
 #include <lug/Graphics/Builder/Texture.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
+#include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
 #include <lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -561,6 +562,30 @@ void checkLightGrid(vk::Renderer& renderer, vk::Render::Window& window, Capture&
         nodes[i] = &node;
     }
     const auto dark = readFrame(renderer, window, capture);
+
+    // Grow the list while masks are disabled. Re-enabling them on the smaller
+    // list must not force the two capacities to alternate on every frame.
+    std::array<gfx::Scene::Node*, 128> extra{};
+    for (unsigned i = 0; i < extra.size(); ++i) {
+        extra[i] = &addNode(scene, "extra" + std::to_string(i));
+        extra[i]->setPosition({0.f, 0.f, -1.f});
+    }
+    const auto cycle = [&]() {
+        for (bool enabled : {false, true}) {
+            view.setForwardPlusEnabled(enabled);
+            for (auto* node : extra) node->attachLight(enabled ? nullptr : point);
+            for (size_t i = 0; i < window.getSwapchain().getImages().size() + 1; ++i) {
+                drawFrame(renderer, window);
+            }
+            CHECK(renderer.getRenderStats().frame.forwardPlusViews == (enabled ? 1u : 0u));
+        }
+    };
+    cycle();
+    cycle();
+    const auto allocations = vk::API::DeviceMemory::getStats().allocations;
+    cycle();
+    CHECK(vk::API::DeviceMemory::getStats().allocations == allocations);
+
     const auto compare = [&](vk::Render::View& target, Capture& output, uint32_t expectedViews) {
         target.setForwardPlusEnabled(false);
         const auto full = readFrame(renderer, window, output);
@@ -577,6 +602,14 @@ void checkLightGrid(vk::Renderer& renderer, vk::Render::Window& window, Capture&
         CHECK(compare(view, capture, 1).before.bytes != dark.before.bytes);
         nodes[i]->setPosition({0.f, 0.f, -1.f});
     }
+    // No tile can reject a light when all spheres enclose the camera.
+    point->setDistance(10.f);
+    spot->setDistance(10.f);
+    const auto dense = readFrame(renderer, window, capture);
+    CHECK(renderer.getRenderStats().frame.forwardPlusViews == 0);
+    CHECK(dense.before.bytes != dark.before.bytes);
+    point->setDistance(0.55f);
+    spot->setDistance(0.55f);
     for (auto* node : nodes) node->setPosition({-1.4f, 1.f, -3.75f});
     CHECK(compare(view, capture, 1).before.bytes != dark.before.bytes);
 

@@ -31,7 +31,8 @@ public:
         Skybox,         // Able to render the skybox
         IrradianceMap,  // Able to render the irradiance map
         PrefilteredMap, // Able to render the prefiltered map
-        BrdfLut         // Able to render the brdf lut
+        BrdfLut,        // Able to render the brdf lut
+        ModelForwardPlus // Model layout with tiled lighting
     };
 
 public:
@@ -206,8 +207,19 @@ public:
             return value < other.value;
         }
 
+        bool isModel() const {
+            return static_cast<Type>(type) == Type::Model || static_cast<Type>(type) == Type::ModelForwardPlus;
+        }
+
+        Id withForwardPlus() const {
+            LUG_ASSERT(isModel(), "Forward+ requires a model pipeline");
+            Id result = *this;
+            result.type = static_cast<uint8_t>(Type::ModelForwardPlus);
+            return result;
+        }
+
         Model::PrimitivePart getModelPrimitivePart() {
-            LUG_ASSERT(static_cast<Type>(type) == Type::Model, "Must be of type Model to use getModelPrimitivePart()");
+            LUG_ASSERT(isModel(), "Must be of type Model to use getModelPrimitivePart()");
 
             Model::PrimitivePart tmp;
 
@@ -220,7 +232,7 @@ public:
         }
 
         Model::MaterialPart getModelMaterialPart() {
-            LUG_ASSERT(static_cast<Type>(type) == Type::Model, "Must be of type Model to use getModelMaterialPart()");
+            LUG_ASSERT(isModel(), "Must be of type Model to use getModelMaterialPart()");
 
             Model::MaterialPart tmp;
 
@@ -233,7 +245,7 @@ public:
         }
 
         Model::ExtraPart getModelExtraPart() {
-            LUG_ASSERT(static_cast<Type>(type) == Type::Model, "Must be of type Model to use getModelExtraPart()");
+            LUG_ASSERT(isModel(), "Must be of type Model to use getModelExtraPart()");
 
             Model::ExtraPart tmp;
 

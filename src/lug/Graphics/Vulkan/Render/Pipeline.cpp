@@ -23,6 +23,7 @@ bool Pipeline::init() {
 
     switch(type) {
         case Pipeline::Type::Model:
+        case Pipeline::Type::ModelForwardPlus:
             return initModel();
         case Pipeline::Type::Skybox:
             return initSkybox();

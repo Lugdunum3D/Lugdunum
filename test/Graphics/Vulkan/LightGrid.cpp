@@ -7,6 +7,7 @@
 namespace {
 using namespace lug;
 using Light = Graphics::Render::Light::Data;
+constexpr auto pointType = static_cast<uint32_t>(Graphics::Render::Light::Type::Point);
 using Graphics::Vulkan::Render::LightGrid;
 const auto perspective = Math::Geometry::perspective(Math::Geometry::radians(90.f), 1.f, 0.05f, 100.f);
 const auto identity = Math::Mat4x4f::identity();
@@ -22,6 +23,7 @@ bool candidate(const LightGrid& grid, unsigned i, unsigned x, unsigned y, float 
 TEST(LightGrid, KeepsOriginalIndicesAndSeparatesXYFromDepth) {
     std::vector<Light> lights(202);
     for (auto i : {31, 32, 33, 63, 64, 65, 199}) {
+        lights[i].type = pointType;
         lights[i].distance = 0.1f;
         lights[i].position = {-2.f, 2.f, -4.f};
     }
@@ -54,6 +56,7 @@ TEST(LightGrid, ContainsEverySphereTouchingAPixelAcrossTileAndSliceBoundaries) {
                                     (d * ((2*x + 1.f) / 193.f - 1.f) - 5.f) / 2.f};
             std::vector<Light> lights(6);
             for (unsigned i = 0; i < lights.size(); ++i) {
+                lights[i].type = pointType;
                 lights[i].position = point;
                 lights[i].distance = 0.25f;
                 lights[i].position(static_cast<uint8_t>(i / 2)) += i % 2 ? 0.25f : -0.25f;
@@ -74,10 +77,16 @@ TEST(LightGrid, ReusingStorageDoesNotLeakBitsOrTruncateOverBudgetViews) {
         grid.build(lights, identity, proj, 0.05f, 100.f, size, size);
     };
     build(257, perspective);
+    EXPECT_EQ(grid.coveredTiles, 25u * 200u);
+    lights[0].type = pointType;
     lights[0].position = {0, 0, -90};
     lights[0].distance = 1.f;
     build(257, perspective);
     EXPECT_FALSE(candidate(grid, 0, 128, 128, 1.f));
+    EXPECT_LT(grid.coveredTiles, 25u * 200u);
+    lights[0].type = static_cast<uint32_t>(Graphics::Render::Light::Type::Ambient);
+    build(257, perspective);
+    EXPECT_TRUE(candidate(grid, 0, 128, 128, 1.f));
     build(257, identity);
     EXPECT_EQ(grid.header.words, 0u);
     build(16384, perspective);
