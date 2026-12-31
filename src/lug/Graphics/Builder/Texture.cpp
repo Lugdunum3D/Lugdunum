@@ -96,6 +96,15 @@ bool Texture::addLayer(uint32_t width, uint32_t height, Render::Texture::Format 
 
 
 bool Texture::addLayer(const std::string& filename, bool hdr) {
+    return addLayer(filename, hdr ? Render::Texture::Format::R32G32B32A32_SFLOAT : Render::Texture::Format::R8G8B8A8_UNORM);
+}
+
+bool Texture::addLayer(const std::string& filename, Render::Texture::Format format) {
+    const bool hdr = format == Render::Texture::Format::R32G32B32A32_SFLOAT;
+    if (!hdr && format != Render::Texture::Format::R8G8B8A8_UNORM && format != Render::Texture::Format::R8G8B8A8_SRGB) {
+        return false;
+    }
+
     int texWidth{0};
     int texHeight{0};
     int texChannels{0};
@@ -142,7 +151,6 @@ bool Texture::addLayer(const std::string& filename, bool hdr) {
         return false;
     }
 
-    Render::Texture::Format format = hdr ? Render::Texture::Format::R32G32B32A32_SFLOAT : Render::Texture::Format::R8G8B8A8_UNORM;
     if (!addLayer(texWidth, texHeight, format, pixels)) {
         stbi_image_free(pixels);
         return false;

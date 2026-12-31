@@ -32,6 +32,7 @@ inline Render::Texture::WrappingMode Texture::getWrapT() const {
 
 inline size_t Texture::formatToSize(Render::Texture::Format format) {
     switch(format) {
+        case Texture::Format::R8G8B8A8_SRGB:
         case Texture::Format::R8G8B8A8_UNORM:
         case Texture::Format::R16G16_SFLOAT:
             return 4;

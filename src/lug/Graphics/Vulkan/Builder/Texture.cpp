@@ -54,6 +54,9 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
 
         const VkFormat format = [](Render::Texture::Format format) {
             switch(format) {
+                case Render::Texture::Format::R8G8B8A8_SRGB:
+                    return VK_FORMAT_R8G8B8A8_SRGB;
+
                 case Render::Texture::Format::R8G8B8A8_UNORM:
                     return VK_FORMAT_R8G8B8A8_UNORM;
 
@@ -365,7 +368,8 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             return VkSamplerMipmapMode{};
         }(builder._mipMapFilter));
 
-        samplerBuilder.setMaxLod(static_cast<float>(builder._mipLevels));
+        // A zero clamp always selects magFilter, even during minification.
+        samplerBuilder.setMaxLod(builder._mipLevels == 1 ? 0.25f : float(builder._mipLevels - 1));
 
         VkResult result{VK_SUCCESS};
         if (!samplerBuilder.build(texture->_sampler, &result)) {

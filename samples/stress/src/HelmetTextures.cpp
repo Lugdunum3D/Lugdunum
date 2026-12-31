@@ -78,7 +78,7 @@ bool HelmetTextures::prepare(lug::Graphics::Renderer& renderer, std::size_t coun
         builder.setName("helmet_paint_" + std::to_string(i));
         builder.setMagFilter(Render::Texture::Filter::Linear);
         builder.setMinFilter(Render::Texture::Filter::Linear);
-        if (!builder.addLayer(resolution, resolution, Render::Texture::Format::R8G8B8A8_UNORM, pixels.front().data())) {
+        if (!builder.addLayer(resolution, resolution, Render::Texture::Format::R8G8B8A8_SRGB, pixels.front().data())) {
             return false;
         }
         auto texture = builder.build();
