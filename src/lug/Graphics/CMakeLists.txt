@@ -103,6 +103,7 @@ set(SRC
     ${SRCROOT}/Vulkan/Render/BufferPool/Bloom.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Camera.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Light.cpp
+    ${SRCROOT}/Vulkan/Render/LightGrid.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Material.cpp
     ${SRCROOT}/Vulkan/Render/DescriptorSetAllocator.cpp
     ${SRCROOT}/Vulkan/Render/DescriptorSetCache/BloomSampler.cpp
@@ -318,6 +319,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/BufferPool/Chunk.inl
     ${INCROOT}/Vulkan/Render/BufferPool/Light.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/LightData.hpp
+    ${INCROOT}/Vulkan/Render/LightGrid.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/Material.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/SubBuffer.inl

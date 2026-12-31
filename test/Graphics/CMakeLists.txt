@@ -29,6 +29,7 @@ set(SRC
     ${SRC_ROOT}/Vulkan/SwapchainConfig.cpp
     ${SRC_ROOT}/Vulkan/SwapchainStatus.cpp
     ${SRC_ROOT}/Vulkan/Shaders.cpp
+    ${SRC_ROOT}/Vulkan/LightGrid.cpp
     ${SRC_ROOT}/Vulkan/ShadowData.cpp
 )
 source_group("src" FILES ${SRC})
