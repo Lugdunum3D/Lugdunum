@@ -14,6 +14,7 @@
 #include <lug/Graphics/Render/Light.hpp>
 #include <lug/Graphics/Vulkan/API/RTTI/Enum.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
+#include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/System/Logger/Logger.hpp>
 #if defined(LUG_SYSTEM_WINDOWS)
 #include <direct.h>
@@ -81,6 +82,8 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             options.vsync = true;
         } else if (arg == "--msaa4x" && !options.msaa4x) {
             options.msaa4x = true;
+        } else if (arg == "--no-forward-plus" && !options.exhaustiveLights) {
+            options.exhaustiveLights = true;
         } else if (arg == "--1080p" && !options.fullHD) {
             options.fullHD = true;
         } else if (!hasProfile && (arg == "--benchmark-lights" || arg == "--benchmark-lights-quick")) {
@@ -128,7 +131,7 @@ bool SampleBenchmark::parseOptions(int argc, char* argv[], Options& options) {
             return false;
         }
     }
-    return hasProfile && (!options.fullHD || options.lights) &&
+    return hasProfile && ((!options.fullHD && !options.exhaustiveLights) || options.lights) &&
            (!options.msaa4x || options.postProcess || options.lights);
 }
 
@@ -256,6 +259,10 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         LUG_LOG.error("Benchmark: unexpected light benchmark extent {}x{}", _width, _height);
         return false;
     }
+    if (isLights()) {
+        auto* view = static_cast<lug::Graphics::Vulkan::Render::View*>(renderer.getWindow()->getRenderViews().front().get());
+        view->setForwardPlusEnabled(!_options.exhaustiveLights);
+    }
     const auto suffix = isLights() ? "-lights" : isPostProcess() ? "-postprocess" :
                         isSampling() ? "-shadow-sampling" : isCascades() ? "-shadow-cascades" :
                         isFiltering() ? "-shadow-filtering" :
@@ -296,7 +303,8 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         _csv << ",view,run,shadow_resolution,shadow_distance,selected_casters,shadow_draw_calls";
     }
     if (isLights()) {
-        _csv << ",local_lights,point_lights,spot_lights,candidate_lights,kept_lights,culled_lights";
+        _csv << ",local_lights,point_lights,spot_lights,candidate_lights,kept_lights,culled_lights"
+                ",forward_plus_enabled,forward_plus_views,median_light_upload_ms,p95_light_upload_ms";
     }
     if (isPostProcess() || isLights()) {
         _csv << ",view,run,shadow_layers,shadow_draw_calls";
@@ -361,6 +369,7 @@ bool SampleBenchmark::prepare() {
     _warmupFrames = 0;
     _warmupMs = _measuredMs = 0;
     _times.clear();
+    _lightTimes.clear();
     _hits = _misses = 0;
     _queueBuildMs = 0;
     return true;
@@ -499,6 +508,7 @@ bool SampleBenchmark::advance(const lug::Graphics::RenderStats& stats, double el
         }
     }
     _times.push_back(elapsedMs);
+    if (isLights()) _lightTimes.push_back(stats.frame.lightGridMs);
     _measuredMs += elapsedMs;
     _queueBuildMs += stats.frame.culling.queueBuildTimeMs;
     _hits += stats.frame.descriptorCacheHits;
@@ -608,6 +618,9 @@ bool SampleBenchmark::writeResult(const lug::Graphics::RenderStats& stats) {
         _csv << ',' << scenario.localLights << ',' << scenario.localLights - scenario.spotLights()
              << ',' << scenario.spotLights() << ',' << c.candidateLights
              << ',' << c.candidateLights - c.culledLights << ',' << c.culledLights;
+        const auto upload = ShadowBenchmark::summarize(_lightTimes);
+        _csv << ',' << !_options.exhaustiveLights << ',' << frame.forwardPlusViews
+             << ',' << std::setprecision(6) << upload.median << ',' << upload.p95 << std::setprecision(4);
     }
     if (isPostProcess() || isLights()) {
         _csv << ',' << scenario.view << ',' << 1 + _index / _scenariosPerRun

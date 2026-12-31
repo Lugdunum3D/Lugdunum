@@ -39,7 +39,7 @@ bool Application::init(int argc, char* argv[]) {
     } else if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.lights && !options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | --night | (--benchmark-lights[-quick] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+            LUG_LOG.error("Usage: sponza [--bounds | --night | (--benchmark-lights[-quick] [--no-forward-plus] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _night = options.lights;

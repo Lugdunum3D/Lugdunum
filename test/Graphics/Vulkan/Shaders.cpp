@@ -8,10 +8,17 @@ namespace Graphics {
 
 TEST(ShadowShaders, CompilesArraySamplingWithHardwareAndManualComparison) {
     using Pipeline = Vulkan::Render::Pipeline;
-    for (bool comparison : {true, false}) {
-        const auto code = Pipeline::ShaderBuilder::buildShader(LUG_TEST_SHADER_DIR, Render::Technique::Type::Forward,
-            Pipeline::ShaderBuilder::Type::Fragment, Pipeline::getModelBaseId(), comparison);
-        EXPECT_FALSE(code.empty());
+    auto model = Pipeline::getModelBaseId();
+    auto tiled = model.withForwardPlus();
+    EXPECT_NE(model, tiled);
+    EXPECT_EQ(model, Pipeline::Id::createModel(tiled.getModelPrimitivePart(), tiled.getModelMaterialPart(),
+                                               tiled.getModelExtraPart()));
+    for (auto id : {model, tiled}) {
+        for (bool comparison : {true, false}) {
+            const auto code = Pipeline::ShaderBuilder::buildShader(LUG_TEST_SHADER_DIR, Render::Technique::Type::Forward,
+                Pipeline::ShaderBuilder::Type::Fragment, id, comparison);
+            EXPECT_FALSE(code.empty());
+        }
     }
 }
 

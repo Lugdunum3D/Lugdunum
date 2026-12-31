@@ -216,6 +216,21 @@ The first 20 lights use the lantern intensities and ranges (5.9 m for points, 5.
 
 The benchmark requires hardware shadow comparisons for 3×3 PCF. It uses a borderless window and defaults to 1280 × 720 at 1×. The benchmark checks the actual swapchain size and writes `benchmarks/sponza-lights-*.csv`. The candidate and retained counts include the ambient light and the moon. Subtract two from `kept_lights` to get the local count after frustum culling. Use `--benchmark-lights` for three longer runs in different orders. Add `--vsync` to request FIFO.
 
+#### Compare Forward and Forward+
+
+For a matched pair, run the same light benchmark twice from the Sponza executable directory.
+
+```bat
+sponza.exe --benchmark-lights-quick --1080p --no-forward-plus
+sponza.exe --benchmark-lights-quick --1080p
+```
+
+The first command shades every light retained by the camera. The second allows Forward+ to intersect 64 × 64 pixel tile masks with 128 logarithmic depth slices. Both paths preserve the light order and use the same range, cone, BRDF and shadow tests. The renderer compiles the grid variant of each material pipeline on first use.
+
+Compare rows by view, layout, light count and run. The CSV distinguishes whether Forward+ was allowed (`forward_plus_enabled`) from how many views used it (`forward_plus_views`). The two light upload columns report median and P95 CPU time in milliseconds, including light packing, mask construction and writing the mapped buffer.
+
+The default policy keeps the full list at 32 retained lights or fewer, when fewer than one in eight light/tile pairs can be rejected, when frustum culling is off, for unsupported projections and when the active masks exceed 1 MiB. These are selection limits, not light count limits. The interactive walkthrough has 22 lights including the two globals, so use the benchmark to exercise Forward+.
+
 #### Inspect frustum culling
 
 Both Stress and Sponza test one world-space bounding box per mesh primitive instance. The renderer keeps an entire primitive whenever its box might intersect the view. Several walls in Sponza share a primitive, so a wall behind the camera can survive this test. Objects hidden behind a wall can also survive.

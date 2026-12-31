@@ -57,6 +57,8 @@ struct RenderStats {
         uint32_t drawCalls{0};
         uint32_t sceneDrawCalls{0};
         uint32_t shadowDrawCalls{0};
+        uint32_t forwardPlusViews{0}; // Views that actually used the per-fragment light masks.
+        float lightGridMs{0.f}; // CPU construction and upload, summed across views.
         uint32_t shadowLayers{0}; // Depth layers recorded across all views, including clear-only layers.
         uint32_t shadowFilterMask{0}; // One bit per ShadowFilter submitted for lighting across all views.
         uint32_t skyBoxDrawCalls{0};

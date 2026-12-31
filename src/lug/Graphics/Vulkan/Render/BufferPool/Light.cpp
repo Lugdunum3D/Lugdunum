@@ -1,6 +1,8 @@
 #include <lug/Graphics/Vulkan/Render/BufferPool/Light.hpp>
 
+#include <algorithm>
 #include <cassert>
+#include <lug/Graphics/Vulkan/Render/LightGrid.hpp>
 #include <cstring>
 #include <lug/Graphics/Vulkan/API/Builder/Buffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/DeviceMemory.hpp>
@@ -61,9 +63,11 @@ const SubBuffer* Shadow::allocate(const API::CommandBuffer& commands, const Shad
     return buffer;
 }
 
-std::unique_ptr<LightBuffer> LightBuffer::create(Renderer& renderer, size_t count) {
+std::unique_ptr<LightBuffer> LightBuffer::create(Renderer& renderer, size_t count, size_t maskWords,
+                                                 const LightBuffer* previous) {
     auto& device = renderer.getDevice();
-    const auto limit = renderer.getPhysicalDeviceInfo()->properties.limits.maxStorageBufferRange;
+    const auto& limits = renderer.getPhysicalDeviceInfo()->properties.limits;
+    const auto limit = limits.maxStorageBufferRange;
     const auto capacity = lightCapacity(count, limit);
     if (!capacity) {
         LUG_LOG.error("Forward: {} lights exceed maxStorageBufferRange ({} bytes)", count, limit);
@@ -71,10 +75,21 @@ std::unique_ptr<LightBuffer> LightBuffer::create(Renderer& renderer, size_t coun
     }
 
     auto result = std::make_unique<LightBuffer>();
-    result->_capacity = capacity;
+    // The list and the grid can grow on different frames. Retain the other
+    // high-water mark when toggling selection or changing the viewport.
+    result->_capacity = previous ? std::max(capacity, previous->_capacity) : capacity;
     API::Builder::Buffer buffer{device};
     buffer.setQueueFamilyIndices({device.getQueue("queue_graphics")->getQueueFamily()->getIdx()});
-    buffer.setSize(sizeof(LightHeader) + sizeof(PackedLight) * capacity);
+    // Two independent descriptor ranges, one mapping and one lifetime. Keep a
+    // valid grid header even for an empty view or the exhaustive path.
+    const VkDeviceSize bytes = sizeof(LightHeader) + sizeof(PackedLight) * result->_capacity;
+    const auto alignment = limits.minStorageBufferOffsetAlignment;
+    result->_gridOffset = (bytes + alignment - 1) & ~(alignment - 1);
+    const size_t maskLimit = (limit - sizeof(LightGrid::Header)) / sizeof(uint32_t);
+    if (maskWords > maskLimit) return nullptr;
+    result->_maskCapacity = std::min(maskLimit, maskWords + maskWords / 2);
+    if (previous) result->_maskCapacity = std::max(result->_maskCapacity, previous->_maskCapacity);
+    buffer.setSize(result->_gridOffset + sizeof(LightGrid::Header) + result->_maskCapacity * sizeof(uint32_t));
     buffer.setUsage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     API::Builder::DeviceMemory memory{device};
     if (!buffer.build(result->_buffer) || !memory.addBuffer(result->_buffer)) {
@@ -114,8 +129,12 @@ VkDescriptorBufferInfo LightBuffer::descriptor() const {
     return {static_cast<VkBuffer>(_buffer), 0, sizeof(LightHeader) + sizeof(PackedLight) * _capacity};
 }
 
-void LightBuffer::write(const std::vector<::lug::Graphics::Render::Light::Data>& lights) {
-    assert(_mapped && fits(lights.size()));
+VkDescriptorBufferInfo LightBuffer::gridDescriptor() const {
+    return {static_cast<VkBuffer>(_buffer), _gridOffset, sizeof(LightGrid::Header) + _maskCapacity * sizeof(uint32_t)};
+}
+
+void LightBuffer::write(const std::vector<::lug::Graphics::Render::Light::Data>& lights, const LightGrid& grid) {
+    assert(_mapped && fits(lights.size(), grid.masks.size()));
     const LightHeader header{static_cast<uint32_t>(lights.size())};
     std::memcpy(_mapped, &header, sizeof(header));
     auto* dst = _mapped + sizeof(header);
@@ -123,6 +142,10 @@ void LightBuffer::write(const std::vector<::lug::Graphics::Render::Light::Data>&
         const auto packed = packLight(light);
         std::memcpy(dst, &packed, sizeof(packed));
         dst += sizeof(packed);
+    }
+    std::memcpy(_mapped + _gridOffset, &grid.header, sizeof(grid.header));
+    if (!grid.masks.empty()) {
+        std::memcpy(_mapped + _gridOffset + sizeof(grid.header), grid.masks.data(), grid.masks.size() * sizeof(uint32_t));
     }
 }
 

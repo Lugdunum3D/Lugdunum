@@ -15,6 +15,7 @@
 #include <lug/Graphics/Builder/SkyBox.hpp>
 #include <lug/Graphics/Builder/Texture.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
+#include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
 #include <lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -534,6 +535,97 @@ void checkLightSources(vk::Renderer& renderer, vk::Render::Window& window, Captu
     CHECK(ok);
 }
 
+void checkLightGrid(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene,
+                    vk::Render::View& view, gfx::Builder::Camera& camera) {
+    addPanel(renderer, scene, "receiver", 0.f, -4.f, 4.f, makeWhite(renderer));
+    gfx::Builder::Light builder{renderer};
+    builder.setConstantAttenuation(1.f);
+    builder.setType(Light::Type::Point);
+    builder.setColor({1.f, 0.f, 0.f, 1.f});
+    builder.setDistance(0.55f);
+    auto point = builder.build();
+    builder.setType(Light::Type::Spot);
+    builder.setColor({0.f, 1.f, 0.f, 1.f});
+    builder.setDirection({0.f, 0.f, -1.f});
+    builder.setFalloffAngle(1.f);
+    builder.setFalloffExponent(1.f);
+    auto spot = builder.build();
+    CHECK(point && spot);
+
+    // The unlit records lie inside the camera, well in front of the receiver.
+    // Move one across word boundaries and verify its footprint independently.
+    std::array<gfx::Scene::Node*, 202> nodes{};
+    for (unsigned i = 0; i < nodes.size(); ++i) {
+        auto& node = addNode(scene, "lamp" + std::to_string(i));
+        node.setPosition({0.f, 0.f, -1.f});
+        node.attachLight(point);
+        nodes[i] = &node;
+    }
+    const auto dark = readFrame(renderer, window, capture);
+
+    // Grow the list while masks are disabled. Re-enabling them on the smaller
+    // list must not force the two capacities to alternate on every frame.
+    std::array<gfx::Scene::Node*, 128> extra{};
+    for (unsigned i = 0; i < extra.size(); ++i) {
+        extra[i] = &addNode(scene, "extra" + std::to_string(i));
+        extra[i]->setPosition({0.f, 0.f, -1.f});
+    }
+    const auto cycle = [&]() {
+        for (bool enabled : {false, true}) {
+            view.setForwardPlusEnabled(enabled);
+            for (auto* node : extra) node->attachLight(enabled ? nullptr : point);
+            for (size_t i = 0; i < window.getSwapchain().getImages().size() + 1; ++i) {
+                drawFrame(renderer, window);
+            }
+            CHECK(renderer.getRenderStats().frame.forwardPlusViews == (enabled ? 1u : 0u));
+        }
+    };
+    cycle();
+    cycle();
+    const auto allocations = vk::API::DeviceMemory::getStats().allocations;
+    cycle();
+    CHECK(vk::API::DeviceMemory::getStats().allocations == allocations);
+
+    const auto compare = [&](vk::Render::View& target, Capture& output, uint32_t expectedViews) {
+        target.setForwardPlusEnabled(false);
+        const auto full = readFrame(renderer, window, output);
+        CHECK(renderer.getRenderStats().frame.forwardPlusViews == expectedViews - 1);
+        target.setForwardPlusEnabled(true);
+        const auto tiled = readFrame(renderer, window, output);
+        CHECK(renderer.getRenderStats().frame.forwardPlusViews == expectedViews);
+        CHECK(tiled.before.bytes == full.before.bytes && tiled.after.bytes == full.after.bytes);
+        return tiled;
+    };
+    for (unsigned i : {0u, 31u, 32u, 33u, 63u, 64u, 65u, 199u, 201u}) {
+        nodes[i]->setPosition({i % 2 ? 2.f : -2.f, i % 3 ? 2.f : -2.f, -3.75f});
+        nodes[i]->attachLight(i % 2 ? spot : point);
+        CHECK(compare(view, capture, 1).before.bytes != dark.before.bytes);
+        nodes[i]->setPosition({0.f, 0.f, -1.f});
+    }
+    // No tile can reject a light when all spheres enclose the camera.
+    point->setDistance(10.f);
+    spot->setDistance(10.f);
+    const auto dense = readFrame(renderer, window, capture);
+    CHECK(renderer.getRenderStats().frame.forwardPlusViews == 0);
+    CHECK(dense.before.bytes != dark.before.bytes);
+    point->setDistance(0.55f);
+    spot->setDistance(0.55f);
+    for (auto* node : nodes) node->setPosition({-1.4f, 1.f, -3.75f});
+    CHECK(compare(view, capture, 1).before.bytes != dark.before.bytes);
+
+    auto info = view.getInfo();
+    info.camera = camera.build();
+    CHECK(info.camera);
+    auto& secondCamera = addNode(scene, "second camera");
+    secondCamera.attachCamera(info.camera);
+    secondCamera.setPosition({-1.f, 0.5f, 0.f});
+    auto* second = static_cast<vk::Render::View*>(window.createView(info));
+    CHECK(second);
+    auto* sub = second->getRenderTechnique()->getToneMappingCapture();
+    CHECK(sub && sub->isSupported());
+    CHECK(compare(*second, *sub, 2).before.bytes != dark.before.bytes);
+}
+
 void checkLightRange(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture, gfx::Scene::Scene& scene,
                      vk::Render::View& view, gfx::Builder::Camera& camera) {
     // Orthographic x in [-1.5, 1.5]. Both local centres lie outside the view.
@@ -701,7 +793,7 @@ int run(int argc, char** argv) {
     const std::string mode = tangents ? "" : argv[1];
     CHECK(tangents || (args == 3 && (mode == "--ibl" || mode == "--light-accumulation")) ||
           (args == 2 && (mode == "--direct" || mode == "--light-bloom" ||
-                         mode == "--light-sources" || mode == "--light-views" || mode == "--light-range")));
+                         mode == "--light-sources" || mode == "--light-views" || mode == "--light-range" || mode == "--light-grid")));
     ProbeApp app{tangents, msaa};
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
@@ -716,7 +808,11 @@ int run(int argc, char** argv) {
     auto scene = gfx::Builder::Scene{renderer}.build();
     CHECK(scene);
     gfx::Builder::Camera camera{renderer};
-    camera.setType(gfx::Builder::Camera::Type::Orthographic);
+    if (mode == "--light-grid") {
+        camera.setFovY(90.f);
+    } else {
+        camera.setType(gfx::Builder::Camera::Type::Orthographic);
+    }
     camera.setXMag(tangents ? 9.f : 3.f);
     camera.setYMag(tangents ? 2.f : 3.f);
     camera.setZNear(0.1f);
@@ -736,6 +832,8 @@ int run(int argc, char** argv) {
         checkLightBloom(renderer, window, *capture, *scene);
     } else if (mode == "--light-sources") {
         checkLightSources(renderer, window, *capture, *scene);
+    } else if (mode == "--light-grid") {
+        checkLightGrid(renderer, window, *capture, *scene, view, camera);
     } else if (mode == "--light-range") {
         checkLightRange(renderer, window, *capture, *scene, view, camera);
     } else if (mode == "--light-views") {
