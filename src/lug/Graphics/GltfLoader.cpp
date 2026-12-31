@@ -213,6 +213,7 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     }
 
     cached = textureBuilder.build();
+    if (!cached) LUG_LOG.error("GltfLoader::createTexture: cannot build {}", asset.images[gltfTexture.source].uri);
     return cached;
 }
 

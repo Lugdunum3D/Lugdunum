@@ -84,7 +84,6 @@ float Renderer::getTextureAnisotropy() const {
 
 void Renderer::destroyDevice() {
     _mipmapPipeline.reset();
-    _mipmapPipelineTried = false;
     _forwardPools.reset();
     _skyBoxMesh = nullptr;
     _brdfLut = nullptr;

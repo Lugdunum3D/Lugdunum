@@ -60,7 +60,6 @@ public:
             std::vector<VkFormat> formats;                              // By order of preference
             std::vector<VkCompositeAlphaFlagBitsKHR> compositeAlphas;   // By order of preference
         } swapchain;
-        bool useComputeMipmaps{true}; // Set to false to exercise the linear blit fallback.
         float textureAnisotropy{4.0f};
     };
 
@@ -144,7 +143,6 @@ private:
     API::Instance _instance{};
     API::Device _device{};
     std::unique_ptr<API::ComputePipeline> _mipmapPipeline;
-    bool _mipmapPipelineTried{false};
     bool _shadowComparison{false};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
     std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;
