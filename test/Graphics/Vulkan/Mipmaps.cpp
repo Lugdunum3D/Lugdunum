@@ -88,15 +88,12 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
     }
     const bool compute = (image.getUsage() & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
     const auto gpu = renderer.getPhysicalDeviceInfo()->handle;
-    const auto queue = renderer.getDevice().getQueue("queue_graphics");
     VkImageFormatProperties props{};
     const auto usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     const bool storage = vkGetPhysicalDeviceImageFormatProperties(gpu, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
         VK_IMAGE_TILING_OPTIMAL, usage | VK_IMAGE_USAGE_STORAGE_BIT, srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0,
         &props) == VK_SUCCESS;
-    const bool canCompute = storage && (queue->getQueueFamily()->getFlags() & VK_QUEUE_COMPUTE_BIT) &&
-                            (!srgb || renderer.isDeviceExtensionLoaded(VK_KHR_MAINTENANCE2_EXTENSION_NAME));
-    CHECK(compute == (shader && renderer.getPreferences().useComputeMipmaps && canCompute));
+    CHECK(compute == (shader && renderer.getPreferences().useComputeMipmaps && storage));
     if (image.getMipLevels() == 1) {
         VkFormatProperties features{};
         vkGetPhysicalDeviceFormatProperties(gpu, image.getFormat(), &features);

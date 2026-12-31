@@ -65,9 +65,7 @@ Mipmaps::Method Mipmaps::select(Renderer& renderer, VkFormat format, uint32_t wi
     };
 
     // sRGB is sampled through a restricted view. Storage writes use the compatible UNORM format.
-    const auto queue = renderer.getDevice().getQueue("queue_graphics");
-    if (renderer.getPreferences().useComputeMipmaps && (queue->getQueueFamily()->getFlags() & VK_QUEUE_COMPUTE_BIT) &&
-        (!_srgb || renderer.isDeviceExtensionLoaded(VK_KHR_MAINTENANCE2_EXTENSION_NAME)) &&
+    if (renderer.getPreferences().useComputeMipmaps &&
         supports(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT, _srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0) &&
         renderer.getMipmapPipeline()) {
         _method = Method::Compute;

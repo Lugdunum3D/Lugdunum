@@ -35,7 +35,7 @@ public:
     void setLayerCount(uint32_t layerCount);
     void setLevelCount(uint32_t levelCount);
     void setBaseMipLevel(uint32_t level) { _baseMipLevel = level; }
-    // Requires Vulkan 1.1 or VK_KHR_maintenance2 when non-zero.
+    // Restrict the view to a subset of the image usage flags.
     void setUsage(VkImageUsageFlags usage) { _usage = usage; }
 
     // Build methods

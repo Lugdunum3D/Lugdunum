@@ -13,7 +13,7 @@ ImageView::ImageView(const API::Device& device, const API::Image& image) : _devi
 
 bool ImageView::build(API::ImageView& imageView, VkResult* returnResult) {
     // Create the imageView creation information for vkCreateImageView
-    const VkImageViewUsageCreateInfoKHR usage{VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO_KHR, nullptr, _usage};
+    const VkImageViewUsageCreateInfo usage{VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO, nullptr, _usage};
     const VkImageViewCreateInfo createInfo{
         /* createInfo.sType */ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         /* createInfo.pNext */ _usage ? &usage : nullptr,

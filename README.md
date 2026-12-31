@@ -14,7 +14,7 @@ This guide covers **Windows 11 x64, Visual Studio 2026 and Ninja** in Release mo
 
 - Git for Windows.
 - Visual Studio with **Desktop development with C++**, including the MSVC x64 compiler, Windows SDK, C++ CMake tools for Windows (CMake 3.25+ and Ninja) and vcpkg.
-- A Vulkan-capable GPU and driver to run the samples. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
+- A Vulkan 1.4 loader and driver, with graphics and compute on the same queue family. The samples also require swapchain presentation support. The build obtains Vulkan headers and the `glslc` shader compiler from vcpkg. The standalone Vulkan SDK is optional.
 
 For a new build, set the console to UTF-8 before configuring either project. Repeat `chcp 65001` in each new build terminal. If you use an IDE, keep the same encoding for configuration and compilation. Existing builds can keep a consistent encoding such as CP850.
 

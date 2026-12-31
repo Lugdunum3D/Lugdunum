@@ -33,12 +33,12 @@ const Renderer::Requirements requirements{
     // optionalInstanceLayers
     {
 #if defined(LUG_DEBUG)
-        "VK_LAYER_LUNARG_standard_validation"
+        "VK_LAYER_KHRONOS_validation"
 #endif
     },
 
     // optionalDeviceExtensions
-    {VK_KHR_MAINTENANCE2_EXTENSION_NAME},
+    {},
 
     // mandatoryFeatures
     {
@@ -61,7 +61,7 @@ const Renderer::Requirements requirements{
         VK_FALSE, // largePoints
         VK_FALSE, // alphaToOne
         VK_FALSE, // multiViewport
-        VK_FALSE, // samplerAnisotropy
+        VK_TRUE, // samplerAnisotropy
         VK_FALSE, // textureCompressionETC2
         VK_FALSE, // textureCompressionASTC_LDR
         VK_FALSE, // textureCompressionBC
@@ -120,7 +120,7 @@ const Renderer::Requirements requirements{
         VK_FALSE, // largePoints
         VK_FALSE, // alphaToOne
         VK_FALSE, // multiViewport
-        VK_TRUE, // samplerAnisotropy
+        VK_FALSE, // samplerAnisotropy
         VK_FALSE, // textureCompressionETC2
         VK_FALSE, // textureCompressionASTC_LDR
         VK_FALSE, // textureCompressionBC

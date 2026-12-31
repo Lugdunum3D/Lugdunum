@@ -67,10 +67,11 @@ bool Device::build(API::Device& device, VkResult* returnResult) {
         queueCreateInfos.push_back(std::move(queueCreateInfo));
     }
 
-    // Create the device creation information for vkCreateDevice
+    // Only enable features requested by the loaded modules.
+    const VkPhysicalDeviceFeatures2 enabled{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, nullptr, _features};
     const VkDeviceCreateInfo createInfo{
         /* createInfo.sType */ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        /* createInfo.pNext */ nullptr,
+        /* createInfo.pNext */ &enabled,
         /* createInfo.flags */ 0,
         /* createInfo.queueCreateInfoCount */ static_cast<uint32_t>(queueCreateInfos.size()),
         /* createInfo.pQueueCreateInfos */ queueCreateInfos.data(),
@@ -78,7 +79,7 @@ bool Device::build(API::Device& device, VkResult* returnResult) {
         /* createInfo.ppEnabledLayerNames */ nullptr, // Deprecated
         /* createInfo.enabledExtensionCount */ static_cast<uint32_t>(_extensions.size()),
         /* createInfo.ppEnabledExtensionNames */ _extensions.data(),
-        /* createInfo.pEnabledFeatures */ &_features
+        /* createInfo.pEnabledFeatures */ nullptr
     };
 
     // Create the device
