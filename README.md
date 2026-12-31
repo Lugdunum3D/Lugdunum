@@ -197,6 +197,25 @@ popd
 
 CMake skips the target when the glTF or binary file is missing at configure time. The camera controls match [Hello](#hello). Press **Home** to return to the entrance. Use `sponza.exe --bounds` to start with boxes visible. See the [Sponza bindings](./resources/config/sponza.ini) for local overrides in `config\sponza.local.ini`.
 
+Run `sponza.exe --night` for a moonlit walkthrough with 20 lanterns (15 point lights and 5 spotlights). Only the moon casts shadows. Press **B** to toggle bloom and **Home** to return to the lanterns. The overlay starts hidden at night. Press **F3** and expand **Frustum culling > Lights** to see how many lights the renderer keeps. The 22 candidates include the ambient light and the moon.
+
+#### Sponza night lighting benchmarks
+
+Run these commands from the Sponza executable directory.
+
+```bat
+sponza.exe --benchmark-lights-quick
+sponza.exe --benchmark-lights-quick --msaa4x
+sponza.exe --benchmark-lights-quick --1080p
+sponza.exe --benchmark-lights-quick --1080p --msaa4x
+```
+
+Each profile runs 42 cases across the atrium, gallery and corner. The 20 lantern meshes stay in place. Each view tests 0, 1, 4, 20, 50, 100 and 200 local lights, first distributed across the scene, then concentrated in front of the camera. The two zero-light cases provide matching baselines. At 200 lights, 150 are point lights and 50 are spotlights. The moon keeps its three shadow cascades. Bloom and the overlay stay off.
+
+The first 20 lights use the lantern intensities and ranges (5.9 m for points, 5.5 m for spots). Additional lights are dimmer and have a 3.2 m range. Compare the same light count and layout across runs. The cost per light can change above 20.
+
+The benchmark requires hardware shadow comparisons for 3×3 PCF. It uses a borderless window and defaults to 1280 × 720 at 1×. The benchmark checks the actual swapchain size and writes `benchmarks/sponza-lights-*.csv`. The candidate and retained counts include the ambient light and the moon. Subtract two from `kept_lights` to get the local count after frustum culling. Use `--benchmark-lights` for three longer runs in different orders. Add `--vsync` to request FIFO.
+
 #### Inspect frustum culling
 
 Both Stress and Sponza test one world-space bounding box per mesh primitive instance. The renderer keeps an entire primitive whenever its box might intersect the view. Several walls in Sponza share a primitive, so a wall behind the camera can survive this test. Objects hidden behind a wall can also survive.

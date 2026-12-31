@@ -293,6 +293,7 @@ if(BUILD_GPU_TESTS)
                     test/Graphics/Vulkan/ShadowFrameTest.cpp
                     test/Graphics/Vulkan/SwapchainFrameTest.cpp
                     samples/sponza/src/Application.cpp
+                    samples/sponza/src/Night.cpp
                     samples/common/BoundsOverlay.cpp)
                 target_include_directories(lug-shadow-frame-tests PRIVATE samples/sponza/include)
                 target_link_libraries(lug-shadow-frame-tests PRIVATE

@@ -10,6 +10,9 @@
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
+#if defined(LUG_SYSTEM_WINDOWS)
+#include <windows.h>
+#endif
 
 Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
     auto& window = getRenderWindowInfo().windowInitInfo;
@@ -26,17 +29,38 @@ Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
 bool Application::init(int argc, char* argv[]) {
     if (argc == 2 && std::string(argv[1]) == "--bounds") {
         _bounds.toggle();
+    } else if (argc == 2 && std::string(argv[1]) == "--night") {
+        _night = true;
+        _showGui = false;
+        getRenderWindowInfo().windowInitInfo.title = "Lugdunum / Sponza at night";
+        auto& renderer = getGraphicsInfo().rendererInitInfo;
+        renderer.bloomEnabled = true;
+        renderer.bloomOptions.blurThreshold = 0.91f;
     } else if (argc > 1) {
         SampleBenchmark::Options options;
-        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | (--benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+        if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.lights && !options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
+            LUG_LOG.error("Usage: sponza [--bounds | --night | (--benchmark-lights[-quick] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
+        }
+        _night = options.lights;
+#if defined(LUG_SYSTEM_WINDOWS)
+        // Request physical pixels even on a desktop with display scaling.
+        if (options.lights) {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+#endif
+        if (options.lights) {
+            // Keep the client extent independent of the desktop's scaled window borders.
+            auto& window = getRenderWindowInfo().windowInitInfo;
+            window.style = lug::Window::Style::None;
+            window.width = options.fullHD ? 1920 : 1280;
+            window.height = options.fullHD ? 1080 : 720;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
         getGraphicsInfo().rendererInitInfo.gpuProfiling = _benchmark->usesTimings();
     }
 
-    if (_benchmark && _benchmark->isPostProcess()) {
+    if (_benchmark && (_benchmark->isPostProcess() || _benchmark->isLights())) {
         _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
     }
     if (!beginInit(argc, argv)) {
@@ -51,14 +75,16 @@ bool Application::init(int argc, char* argv[]) {
         return false;
     }
     if (_benchmark) {
-        const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target) {
+        const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target, lug::Math::Vec3f focus) {
             SampleBenchmark::Scenario scenario{name, true, [this, eye, target]() {
                 using Space = lug::Graphics::Node::TransformSpace;
                 _camera->setPosition(eye, Space::Parent);
                 _camera->getCamera()->lookAt(target, {0.0f, 1.0f, 0.0f}, Space::World);
                 return true;
             }};
-            if (_benchmark->isPostProcess()) {
+            if (_benchmark->isLights()) {
+                addLightCases(scenario, focus);
+            } else if (_benchmark->isPostProcess()) {
                 _benchmark->addPostProcessPair(scenario);
             } else if (_benchmark->isShadows()) {
                 _benchmark->addShadowCases(scenario, *_sun, 30.f);
@@ -68,15 +94,16 @@ bool Application::init(int argc, char* argv[]) {
                 _benchmark->addCullingPair(scenario);
             }
         };
-        addView("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f});
-        addView("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f});
-        addView("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f});
+        addView("atrium", {0.0f, 1.55f, -0.3f}, {-8.5f, 2.5f, -0.3f}, {-3.5f, 1.8f, -0.3f});
+        addView("gallery", {6.5f, 1.55f, -3.8f}, {-7.0f, 1.65f, -3.8f}, {3.0f, 1.8f, -3.8f});
+        addView("corner", {7.7f, 1.55f, 2.65f}, {10.3f, 1.55f, 4.4f}, {9.3f, 1.8f, 3.75f});
         return _benchmark->start(renderer, "sponza");
     }
 
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
     _resetCamera = actions.registerAction("Camera.Reset");
+    _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
     _toggleBounds = actions.registerAction("Debug.ToggleBounds");
     _toggleShadowMap = actions.registerAction("Debug.ToggleShadowMap");
@@ -118,19 +145,21 @@ bool Application::initScene() {
     _cameraMover.setTargetNode(*_camera);
     resetCamera();
     views.front()->attachCamera(camera);
-    views.front()->setClearColor({0.36f, 0.60f, 0.92f});
+    using lug::Math::Vec3f;
+    using lug::Math::Vec4f;
+    views.front()->setClearColor(_night ? Vec3f{0.012f, 0.027f, 0.074f} : Vec3f{0.36f, 0.60f, 0.92f});
 
     Builder::Light lightBuilder(renderer);
     lightBuilder.setType(Render::Light::Type::Ambient);
-    lightBuilder.setColor({0.30f, 0.34f, 0.42f, 1.0f});
+    lightBuilder.setColor(_night ? Vec4f{0.012f, 0.026f, 0.073f, 1.f} : Vec4f{0.30f, 0.34f, 0.42f, 1.0f});
     auto ambient = lightBuilder.build();
     lightBuilder.setType(Render::Light::Type::Directional);
-    lightBuilder.setColor({2.8f, 2.45f, 2.1f, 1.0f});
+    lightBuilder.setColor(_night ? Vec4f{0.21f, 0.54f, 1.35f, 1.f} : Vec4f{2.8f, 2.45f, 2.1f, 1.0f});
     // Match the walkthrough for shadow timings. Keep the older benchmarks reproducible.
     lightBuilder.setDirection({-0.45f, -1.0f, _benchmark && !_benchmark->usesTimings() ? 0.55f : 0.12f});
     Render::DirectionalShadowSettings shadows;
     shadows.enabled = true;
-    if (!_benchmark || _benchmark->isPostProcess()) {
+    if (!_benchmark || _benchmark->isPostProcess() || _benchmark->isLights()) {
         shadows.cascadeCount = 3;
         shadows.filter = Render::ShadowFilter::PCF3x3;
     }
@@ -144,13 +173,15 @@ bool Application::initScene() {
     auto* sunNode = _scene->createSceneNode("sun");
     _scene->getRoot().attachChild(*sunNode);
     sunNode->attachLight(_sun);
-    return true;
+    return !_night || initLanterns();
 }
 
 void Application::resetCamera() {
     using Space = lug::Graphics::Node::TransformSpace;
-    _camera->setPosition({8.5f, 1.55f, -0.3f}, Space::Parent);
-    _camera->getCamera()->lookAt({-5.0f, 2.75f, -0.3f}, {0.0f, 1.0f, 0.0f}, Space::World);
+    using lug::Math::Vec3f;
+    const auto eye = _night ? Vec3f{6.10f, 1.52f, -0.3f} : Vec3f{8.5f, 1.55f, -0.3f};
+    _camera->setPosition(eye, Space::Parent);
+    _camera->getCamera()->lookAt({-5.0f, _night ? 3.05f : 2.75f, -0.3f}, {0.0f, 1.0f, 0.0f}, Space::World);
 }
 
 void Application::onEvent(const lug::Window::Event& event) {
@@ -170,10 +201,18 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     if (stats.frame.frameNumber == 1) {
         LUG_LOG.info("Sponza: first frame, {} scene draws, {} triangles",
                      stats.frame.sceneDrawCalls, stats.frame.triangles);
+        if (_night) {
+            LUG_LOG.info("Sponza night: {} lights including ambient and moon, {} culled, {} shadow layers",
+                         stats.frame.culling.candidateLights, stats.frame.culling.culledLights, stats.frame.shadowLayers);
+        }
     }
     _overlay.record(stats);
 
     const auto& input = getInput();
+    if (input.wasPressed(_toggleBloom)) {
+        auto* renderer = _graphics.getRenderer();
+        renderer->isBloomEnabled(!renderer->isBloomEnabled());
+    }
     if (input.wasPressed(_toggleBounds)) {
         _bounds.toggle();
     }
@@ -206,6 +245,9 @@ void Application::drawOverlay() {
     if (ImGui::Begin("Lugdunum  /  Sponza", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextDisabled("Vulkan   %.0f x %.0f", size.x, size.y);
         auto& view = *getWindow()->getRenderViews().front();
+        if (_night) {
+            ImGui::TextDisabled("Night   Bloom %s", _graphics.getRenderer()->isBloomEnabled() ? "on" : "off");
+        }
         _overlay.draw(view);
         _bounds.drawControls(view);
         if (ImGui::CollapsingHeader("Controls")) {
@@ -214,6 +256,7 @@ void Application::drawOverlay() {
                                    "Space / LShift  Up / down\n"
                                    "C / LAlt        Capture / release\n"
                                    "Home            Reset camera\n"
+                                   "B               Toggle bloom\n"
                                    "F3              Toggle overlay\n"
                                    "F4              Toggle bounds\n"
                                    "F5              Shadow map inspector");

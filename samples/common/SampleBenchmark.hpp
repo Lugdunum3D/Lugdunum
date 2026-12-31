@@ -34,6 +34,8 @@ public:
         bool culling{false};
         bool postProcess{false};
         bool msaa4x{false};
+        bool lights{false};
+        bool fullHD{false};
         Shadows shadows{Shadows::None};
         std::string inspectorModes; // A alone (no ImGui), or an ordered sequence of B through F.
     };
@@ -47,6 +49,8 @@ public:
         const char* mode{""};
         bool bloom{false};
         ShadowBenchmark::Case shadow{};
+        unsigned localLights{0};
+        unsigned spotLights() const { return localLights / 4; }
     };
 
     static bool parseOptions(int argc, char* argv[], Options& options);
@@ -57,7 +61,8 @@ public:
     void add(Scenario scenario);
     void addCullingPair(Scenario scenario);
     bool isPostProcess() const { return _options.postProcess; }
-    bool usesTimings() const { return isShadows() || isPostProcess(); }
+    bool isLights() const { return _options.lights; }
+    bool usesTimings() const { return isShadows() || isPostProcess() || isLights(); }
     void configurePostProcess(lug::Graphics::Renderer::InitInfo& info) const;
     void addPostProcessPair(Scenario scenario);
     bool isInspector() const { return !_options.inspectorModes.empty(); }
