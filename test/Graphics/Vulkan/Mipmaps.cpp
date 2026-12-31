@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -107,6 +108,21 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
               << ", alpha=" << int(previous.bytes[3]) << '\n';
 }
 
+void checkRejected(Renderer& renderer, const char* name, uint32_t width, uint32_t height, Format format) {
+    const auto memory = API::DeviceMemory::getStats();
+    const auto resources = renderer.getResourceManager()->getStats().total;
+    const auto sets = renderer.getDescriptorSetAllocator().getStats().descriptorSets;
+    const std::vector<uint8_t> pixels(size_t(width) * height * 4);
+    lug::Graphics::Builder::Texture builder(renderer);
+    builder.setName(name);
+    builder.setGenerateMipmaps(true);
+    CHECK(builder.addLayer(width, height, format, pixels.data()));
+    CHECK(!builder.build());
+    CHECK(renderer.getResourceManager()->getStats().total == resources);
+    CHECK(renderer.getDescriptorSetAllocator().getStats().descriptorSets == sets);
+    CHECK(API::DeviceMemory::getStats().live == memory.live && API::DeviceMemory::getStats().bytes == memory.bytes);
+}
+
 void checkMissingShader(Renderer& renderer, const std::string& source) {
     // None of these cases should need a pipeline, even with no shader installed.
     check(renderer, 1, 1, true);
@@ -122,19 +138,8 @@ void checkMissingShader(Renderer& renderer, const std::string& source) {
         CHECK(image.getMipLevels() == 3 && !(image.getUsage() & VK_IMAGE_USAGE_STORAGE_BIT));
     }
 
-    const auto memory = API::DeviceMemory::getStats();
-    const auto resources = renderer.getResourceManager()->getStats().total;
-    const auto sets = renderer.getDescriptorSetAllocator().getStats().descriptorSets;
-    const unsigned char pixels[16]{};
     for (auto format : {Format::R8G8B8A8_SRGB, Format::R8G8B8A8_UNORM}) {
-        lug::Graphics::Builder::Texture builder(renderer);
-        builder.setName("missing-shader");
-        builder.setGenerateMipmaps(true);
-        CHECK(builder.addLayer(2, 2, format, pixels));
-        CHECK(!builder.build());
-        CHECK(renderer.getResourceManager()->getStats().total == resources);
-        CHECK(renderer.getDescriptorSetAllocator().getStats().descriptorSets == sets);
-        CHECK(API::DeviceMemory::getStats().live == memory.live && API::DeviceMemory::getStats().bytes == memory.bytes);
+        checkRejected(renderer, "missing-shader", 2, 2, format);
     }
 
     // Restore a private copy in the test working directory and retry on the same device.
@@ -142,14 +147,17 @@ void checkMissingShader(Renderer& renderer, const std::string& source) {
     {
         std::ifstream input(source + "mipmap.comp.spv", std::ios::binary);
         CHECK(input.good() && !std::ifstream(path, std::ios::binary));
+        struct RemoveCopy {
+            const std::string& filename;
+            ~RemoveCopy() { std::remove(filename.c_str()); }
+        } cleanup{path};
         std::ofstream output(path, std::ios::binary);
         output << input.rdbuf();
         output.close();
         CHECK(output.good());
+        CHECK(renderer.getMipmapPipeline());
     }
-    const auto* pipeline = renderer.getMipmapPipeline();
-    CHECK(std::remove(path.c_str()) == 0);
-    CHECK(pipeline);
+    CHECK(!std::ifstream(path, std::ios::binary));
     check(renderer, 7, 5, true);
     std::cout << "PASS single level, explicit levels, missing shader, retry and pipeline reuse\n";
 }
@@ -158,7 +166,9 @@ void run(const char* root, bool shader) {
     lug::Graphics::Graphics graphics{"Mipmaps", {1, 0, 0}};
     lug::Graphics::Graphics::InitInfo info{};
     info.rendererType = lug::Graphics::Renderer::Type::Vulkan;
-    info.rendererInitInfo.shadersRoot = shader ? root : "mipmap-retry-";
+    // An interrupted run must not supply the shader for the next negative test.
+    info.rendererInitInfo.shadersRoot = shader ? root :
+        "mipmap-retry-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-";
     info.mandatoryModules = {lug::Graphics::Module::Type::Core};
     CHECK(graphics.init(info));
     auto& renderer = static_cast<Renderer&>(*graphics.getRenderer());
@@ -173,6 +183,10 @@ void run(const char* root, bool shader) {
         check(renderer, 1, 17, srgb);
         check(renderer, 31, 1, srgb);
     }
+    // Use a valid cached pipeline so only the oversized image can cause this rejection.
+    const auto limit = renderer.getPhysicalDeviceInfo()->properties.limits.maxImageDimension2D;
+    checkRejected(renderer, "oversized", limit + 1, 1, Format::R8G8B8A8_UNORM);
+    std::cout << "PASS oversized mipmap image rejected without allocations\n";
     CHECK(graphics.finishInit());
     check(renderer, 19, 7, true);
 }

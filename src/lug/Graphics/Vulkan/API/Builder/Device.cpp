@@ -15,34 +15,21 @@ Device::Device(const PhysicalDeviceInfo& physicalDeviceInfo): _physicalDeviceInf
     // Initialize the list of queues to the available queues
     _queueFamiliesInfos.resize(_physicalDeviceInfo.queueFamilies.size());
     for (uint32_t i = 0; i < _physicalDeviceInfo.queueFamilies.size(); ++i) {
-        _queueFamiliesInfos[i].flags = _physicalDeviceInfo.queueFamilies[i].queueFlags;
+        // Transfer is implicit on graphics and compute families. Keep the requested role
+        // separate so a single queue can serve both graphics and transfer.
+        auto& flags = _queueFamiliesInfos[i].flags;
+        flags = _physicalDeviceInfo.queueFamilies[i].queueFlags;
+        if (flags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) flags |= VK_QUEUE_TRANSFER_BIT;
         _queueFamiliesInfos[i].queues.resize(_physicalDeviceInfo.queueFamilies[i].queueCount);
     }
 }
 
 uint8_t Device::addQueues(VkQueueFlags queueFlags, const std::vector<std::string>& queuesNames) {
-    int8_t queuesNb = 0;
-
-    for (const std::string& queueName: queuesNames) {
-        if (!addQueue(queueFlags, queueName)) {
-            // If queueFlags contains VK_QUEUE_TRANSFER_BIT and queue is not found,
-            // we can use either VK_QUEUE_GRAPHICS_BIT or VK_QUEUE_COMPUTE_BIT instead of VK_QUEUE_TRANSFER_BIT
-            if (queueFlags & VK_QUEUE_TRANSFER_BIT) {
-                // We try to find a queue first by replacing VK_QUEUE_TRANSFER_BIT with VK_QUEUE_GRAPHICS_BIT
-                // then with VK_QUEUE_COMPUTE_BIT
-                VkQueueFlags queueFlagsTmp = queueFlags & ~VK_QUEUE_TRANSFER_BIT;
-                if (!addQueue(queueFlagsTmp | VK_QUEUE_GRAPHICS_BIT, queueName) &&
-                    !addQueue(queueFlagsTmp | VK_QUEUE_COMPUTE_BIT, queueName)) {
-                    return queuesNb;
-                }
-            } else {
-                return queuesNb;
-            }
-        }
-
+    uint8_t queuesNb = 0;
+    for (const auto& name : queuesNames) {
+        if (!addQueue(queueFlags, name)) break;
         ++queuesNb;
     }
-
     return queuesNb;
 }
 
@@ -104,13 +91,15 @@ bool Device::build(API::Device& device, VkResult* returnResult) {
 
     // Create queues
     {
-        for (uint32_t i = 0; i <  _queueFamiliesInfos.size(); ++i) {
+        // Each queue stores its parent's address. No family may move during construction.
+        device._queueFamilies.reserve(queueCreateInfos.size());
+        for (uint32_t i = 0; i < _queueFamiliesInfos.size(); ++i) {
             if (_queueFamiliesInfos[i].queuesUsed == 0) {
                 continue;
             }
 
-            VkQueueFlags queueFlags = _queueFamiliesInfos[i].flags;
-            device._queueFamilies.push_back(API::QueueFamily(i, queueFlags));
+            // Expose the flags reported by the driver, not the builder's effective capabilities.
+            device._queueFamilies.push_back(API::QueueFamily(i, _physicalDeviceInfo.queueFamilies[i].queueFlags));
 
             auto& queueFamily = device._queueFamilies.back();
 

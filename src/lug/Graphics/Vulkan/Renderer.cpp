@@ -370,8 +370,9 @@ bool Renderer::initDevice() {
     const auto compatible = [&](const PhysicalDeviceInfo& gpu) {
         const auto version = gpu.properties.apiVersion;
         if (!supportsApi(version)) {
-            LUG_LOG.warn("Skipping {}: Vulkan 1.4 required, device reports {}.{}.{}", gpu.properties.deviceName,
-                         VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version), VK_API_VERSION_PATCH(version));
+            LUG_LOG.warn("Skipping {}: Vulkan 1.4 required, device reports {}.{}.{} (variant {})", gpu.properties.deviceName,
+                         VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version), VK_API_VERSION_PATCH(version),
+                         VK_API_VERSION_VARIANT(version));
             return false;
         }
 
