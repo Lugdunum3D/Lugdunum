@@ -212,7 +212,9 @@ sponza.exe --benchmark-lights-quick --1080p --msaa4x
 
 Each profile runs 42 cases across the atrium, gallery and corner. The 20 lantern meshes stay in place. Each view tests 0, 1, 4, 20, 50, 100 and 200 local lights, first distributed across the scene, then concentrated in front of the camera. The two zero-light cases provide matching baselines. At 200 lights, 150 are point lights and 50 are spotlights. The moon keeps its three shadow cascades. Bloom and the overlay stay off.
 
-The default is 1280 × 720 at 1×. The benchmark checks the actual swapchain size and writes `benchmarks/sponza-lights-*.csv`. The candidate and retained counts include the ambient light and the moon. Subtract two from `kept_lights` to get the local count after frustum culling. Use `--benchmark-lights` for three longer runs in different orders. Add `--vsync` to request FIFO.
+The first 20 lights use the lantern intensities and ranges (5.9 m for points, 5.5 m for spots). Additional lights are dimmer and have a 3.2 m range. Compare the same light count and layout across runs. The cost per light can change above 20.
+
+The benchmark requires hardware shadow comparisons for 3×3 PCF. It uses a borderless window and defaults to 1280 × 720 at 1×. The benchmark checks the actual swapchain size and writes `benchmarks/sponza-lights-*.csv`. The candidate and retained counts include the ambient light and the moon. Subtract two from `kept_lights` to get the local count after frustum culling. Use `--benchmark-lights` for three longer runs in different orders. Add `--vsync` to request FIFO.
 
 #### Inspect frustum culling
 

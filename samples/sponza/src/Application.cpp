@@ -49,11 +49,12 @@ bool Application::init(int argc, char* argv[]) {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
 #endif
-        if (options.fullHD) {
+        if (options.lights) {
+            // Keep the client extent independent of the desktop's scaled window borders.
             auto& window = getRenderWindowInfo().windowInitInfo;
             window.style = lug::Window::Style::None;
-            window.width = 1920;
-            window.height = 1080;
+            window.width = options.fullHD ? 1920 : 1280;
+            window.height = options.fullHD ? 1080 : 720;
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
         getGraphicsInfo().rendererInitInfo.gpuProfiling = _benchmark->usesTimings();

@@ -251,8 +251,8 @@ bool SampleBenchmark::start(lug::Graphics::Vulkan::Renderer& renderer, const cha
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
     }
-    if (isSampling() && !renderer.usesShadowComparison()) {
-        LUG_LOG.error("Benchmark: shadow sampling requires hardware PCF 3x3");
+    if ((isSampling() || isLights()) && !renderer.usesShadowComparison()) {
+        LUG_LOG.error("Benchmark: this profile requires hardware PCF 3x3");
         return false;
     }
     if (isLights() && (_width != (_options.fullHD ? 1920u : 1280u) || _height != (_options.fullHD ? 1080u : 720u))) {
