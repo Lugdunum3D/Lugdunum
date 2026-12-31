@@ -34,6 +34,9 @@ public:
     void setBaseArrayLayer(uint32_t baseArrayLayer);
     void setLayerCount(uint32_t layerCount);
     void setLevelCount(uint32_t levelCount);
+    void setBaseMipLevel(uint32_t level) { _baseMipLevel = level; }
+    // Requires Vulkan 1.1 or VK_KHR_maintenance2 when non-zero.
+    void setUsage(VkImageUsageFlags usage) { _usage = usage; }
 
     // Build methods
     bool build(API::ImageView& instance, VkResult* returnResult = nullptr);
@@ -49,6 +52,8 @@ private:
     uint32_t _baseArrayLayer{0};
     uint32_t _layerCount{1};
     uint32_t _levelCount{1};
+    uint32_t _baseMipLevel{0};
+    VkImageUsageFlags _usage{0};
 };
 
 #include <lug/Graphics/Vulkan/API/Builder/ImageView.inl>

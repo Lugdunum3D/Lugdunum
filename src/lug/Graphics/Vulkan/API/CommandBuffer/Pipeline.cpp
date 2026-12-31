@@ -4,6 +4,7 @@
 
 #include <lug/Graphics/Vulkan/API/Buffer.hpp>
 #include <lug/Graphics/Vulkan/API/Image.hpp>
+#include <lug/Graphics/Vulkan/API/ComputePipeline.hpp>
 #include <lug/Graphics/Vulkan/API/GraphicsPipeline.hpp>
 
 namespace lug {
@@ -152,6 +153,14 @@ void CommandBuffer::bindPipeline(const API::GraphicsPipeline& pipeline, VkPipeli
         pipelineBindPoint,
         static_cast<VkPipeline>(pipeline)
     );
+}
+
+void CommandBuffer::bindPipeline(const API::ComputePipeline& pipeline) const {
+    vkCmdBindPipeline(_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, static_cast<VkPipeline>(pipeline));
+}
+
+void CommandBuffer::dispatch(uint32_t x, uint32_t y, uint32_t z) const {
+    vkCmdDispatch(_commandBuffer, x, y, z);
 }
 
 void CommandBuffer::bindVertexBuffer(const API::Buffer& buffer, VkDeviceSize offset, uint32_t binding) const {

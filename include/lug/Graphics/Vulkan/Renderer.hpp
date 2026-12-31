@@ -21,6 +21,8 @@ namespace lug {
 namespace Graphics {
 namespace Vulkan {
 
+namespace API { class ComputePipeline; }
+
 namespace Render {
 class Texture;
 
@@ -58,6 +60,8 @@ public:
             std::vector<VkFormat> formats;                              // By order of preference
             std::vector<VkCompositeAlphaFlagBitsKHR> compositeAlphas;   // By order of preference
         } swapchain;
+        bool useComputeMipmaps{true}; // Set to false to exercise the linear blit fallback.
+        float textureAnisotropy{4.0f};
     };
 
 public:
@@ -84,6 +88,8 @@ public:
     const API::Instance& getInstance() const;
     API::Device& getDevice();
     const API::Device& getDevice() const;
+    API::ComputePipeline* getMipmapPipeline();
+    float getTextureAnisotropy() const;
     bool usesShadowComparison() const { return _shadowComparison; }
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
     Render::Technique::ForwardPools& getForwardPools();
@@ -137,6 +143,8 @@ private:
 
     API::Instance _instance{};
     API::Device _device{};
+    std::unique_ptr<API::ComputePipeline> _mipmapPipeline;
+    bool _mipmapPipelineTried{false};
     bool _shadowComparison{false};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
     std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;

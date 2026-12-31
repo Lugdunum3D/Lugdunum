@@ -75,6 +75,7 @@ set(SRC
     ${SRCROOT}/Vulkan/API/DeviceMemory.cpp
     ${SRCROOT}/Vulkan/API/Fence.cpp
     ${SRCROOT}/Vulkan/API/Framebuffer.cpp
+    ${SRCROOT}/Vulkan/API/ComputePipeline.cpp
     ${SRCROOT}/Vulkan/API/GraphicsPipeline.cpp
     ${SRCROOT}/Vulkan/API/Image.cpp
     ${SRCROOT}/Vulkan/API/ImageView.cpp
@@ -130,6 +131,7 @@ set(SRC
     ${SRCROOT}/Vulkan/Render/Pipeline/ShaderBuilder.cpp
     ${SRCROOT}/Vulkan/Render/Pipeline/Skybox.cpp
     ${SRCROOT}/Vulkan/Render/GpuProfiler.cpp
+    ${SRCROOT}/Vulkan/Render/Mipmaps.cpp
     ${SRCROOT}/Vulkan/Render/ImageReadback.cpp
     ${SRCROOT}/Vulkan/Render/ToneMappingCapture.cpp
     ${SRCROOT}/Vulkan/Render/Queue.cpp
@@ -280,6 +282,7 @@ set(INC
     ${INCROOT}/Vulkan/API/Fence.hpp
     ${INCROOT}/Vulkan/API/Fence.inl
     ${INCROOT}/Vulkan/API/Framebuffer.hpp
+    ${INCROOT}/Vulkan/API/ComputePipeline.hpp
     ${INCROOT}/Vulkan/API/GraphicsPipeline.hpp
     ${INCROOT}/Vulkan/API/Image.hpp
     ${INCROOT}/Vulkan/API/Image.inl

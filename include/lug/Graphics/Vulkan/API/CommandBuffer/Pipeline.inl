@@ -61,6 +61,8 @@ void pipelineBarrier(
     VkPipelineStageFlags dstStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
 ) const;
 
+void bindPipeline(const API::ComputePipeline& pipeline) const;
+void dispatch(uint32_t x, uint32_t y, uint32_t z = 1) const;
 void bindPipeline(const API::GraphicsPipeline& pipeline, VkPipelineBindPoint pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS) const;
 void bindVertexBuffer(const API::Buffer& buffer, VkDeviceSize offset = 0, uint32_t binding = 0) const;
 void bindVertexBuffers(

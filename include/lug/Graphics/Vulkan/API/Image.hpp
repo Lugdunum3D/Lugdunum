@@ -56,6 +56,7 @@ public:
     const DeviceMemory* getDeviceMemory() const;
     VkDeviceSize getDeviceMemoryOffset() const;
     VkFormat getFormat() const;
+    uint32_t getMipLevels() const { return _mipLevels; }
     VkImageUsageFlags getUsage() const { return _usage; }
     bool isSwapchainImage() const { return _swapchainImage; }
     VkSampleCountFlagBits getSampleCount() const { return _sampleCount; }
@@ -77,6 +78,7 @@ private:
 
     Extent _extent{};
     VkFormat _format{VK_FORMAT_UNDEFINED};
+    uint32_t _mipLevels{1};
     VkImageUsageFlags _usage{0};
     VkSampleCountFlagBits _sampleCount{VK_SAMPLE_COUNT_1_BIT};
     bool _swapchainImage{false};

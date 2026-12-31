@@ -107,6 +107,8 @@
     macro(vkCreateFramebuffer)                          \
     macro(vkCreateShaderModule)                         \
     macro(vkCreatePipelineLayout)                       \
+    macro(vkCreateComputePipelines)                     \
+    macro(vkCmdDispatch)                                \
     macro(vkCreateGraphicsPipelines)                    \
     macro(vkCmdBeginRenderPass)                         \
     macro(vkCmdBindPipeline)                            \

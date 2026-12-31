@@ -352,7 +352,7 @@ void main() {
 
     #if TEXTURE_COLOR
     vec4 baseColor = texture(textureColor, TEXTURE_COLOR_UV);
-    albedo.rgb *= pow(baseColor.rgb, vec3(2.2));
+    albedo.rgb *= baseColor.rgb; // sRGB textures decode before filtering
     albedo.a *= baseColor.a;
     #endif
 
@@ -498,7 +498,7 @@ void main() {
     //////////////////////////////////////////////////////////////////////
 
     #if TEXTURE_EMISSIVE
-    const vec3 emissive = material.emissive * pow(texture(textureEmissive, TEXTURE_EMISSIVE_UV).rgb, vec3(2.2));
+    const vec3 emissive = material.emissive * texture(textureEmissive, TEXTURE_EMISSIVE_UV).rgb;
     #else
     const vec3 emissive = material.emissive;
     #endif

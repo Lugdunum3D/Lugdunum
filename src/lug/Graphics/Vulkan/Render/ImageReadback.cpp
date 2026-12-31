@@ -1,5 +1,6 @@
 #include <lug/Graphics/Vulkan/Render/ImageReadback.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -21,6 +22,7 @@ namespace {
 
 size_t texelSize(VkFormat format) {
     switch (format) {
+        case VK_FORMAT_R8G8B8A8_SRGB:
         case VK_FORMAT_R8G8B8A8_UNORM:
         case VK_FORMAT_B8G8R8A8_UNORM:
             return 4;
@@ -112,8 +114,13 @@ bool ImageReadback::supports(const API::Image& image) {
 }
 
 bool ImageReadback::record(const API::CommandBuffer& commands, const API::Image& image,
-                           VkImageLayout layout, Access producer, Access consumer) {
-    const auto extent = image.getExtent();
+                           VkImageLayout layout, Access producer, Access consumer, uint32_t mipLevel) {
+    if (mipLevel >= image.getMipLevels()) return false;
+    auto extent = image.getExtent();
+    if (mipLevel != 0) {
+        extent.width = std::max(1u, extent.width >> mipLevel);
+        extent.height = std::max(1u, extent.height >> mipLevel);
+    }
     const size_t stride = texelSize(image.getFormat());
     const uint64_t count = static_cast<uint64_t>(extent.width) * extent.height;
     if (_size || !supports(image) || !count || count > SIZE_MAX / stride ||
@@ -130,6 +137,7 @@ bool ImageReadback::record(const API::CommandBuffer& commands, const API::Image&
     barrier.imageMemoryBarriers.resize(1);
     auto& transition = barrier.imageMemoryBarriers.front();
     transition.image = &image;
+    transition.subresourceRange.baseMipLevel = mipLevel;
     transition.oldLayout = layout;
     transition.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     transition.srcAccessMask = producer.access;
@@ -137,7 +145,7 @@ bool ImageReadback::record(const API::CommandBuffer& commands, const API::Image&
     commands.pipelineBarrier(barrier, 0, producer.stages, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
     VkBufferImageCopy copy{};
-    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mipLevel, 0, 1};
     copy.imageExtent = {extent.width, extent.height, 1};
     vkCmdCopyImageToBuffer(static_cast<VkCommandBuffer>(commands), static_cast<VkImage>(image),
                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, static_cast<VkBuffer>(_buffer), 1, &copy);

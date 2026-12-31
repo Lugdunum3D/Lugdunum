@@ -13,17 +13,18 @@ ImageView::ImageView(const API::Device& device, const API::Image& image) : _devi
 
 bool ImageView::build(API::ImageView& imageView, VkResult* returnResult) {
     // Create the imageView creation information for vkCreateImageView
+    const VkImageViewUsageCreateInfoKHR usage{VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO_KHR, nullptr, _usage};
     const VkImageViewCreateInfo createInfo{
         /* createInfo.sType */ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        /* createInfo.pNext */ nullptr,
+        /* createInfo.pNext */ _usage ? &usage : nullptr,
         /* createInfo.flags */ 0,
         /* createInfo.image */ static_cast<VkImage>(_image),
         /* createInfo.viewType */ _viewType,
         /* createInfo.format */ _format,
-        /* createInfo.components */ {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A},
+        /* createInfo.components */ {},
         /* createInfo.subresourceRange */ {
             /* createInfo.subresourceRange.aspectMask */ _aspectFlags,
-            /* createInfo.subresourceRange.baseMipLevel */ 0,
+            /* createInfo.subresourceRange.baseMipLevel */ _baseMipLevel,
             /* createInfo.subresourceRange.levelCount */ _levelCount,
             /* createInfo.subresourceRange.baseArrayLayer */ _baseArrayLayer,
             /* createInfo.subresourceRange.layerCount */ _layerCount

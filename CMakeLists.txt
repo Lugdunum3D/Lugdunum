@@ -122,6 +122,15 @@ if(BUILD_GPU_TESTS)
 
     if(BUILD_SAMPLES)
         # Only the compiled shaders are needed from the samples.
+        add_executable(lug-mipmap-tests test/Graphics/Vulkan/Mipmaps.cpp)
+        target_link_libraries(lug-mipmap-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
+        add_dependencies(lug-mipmap-tests lug-sample-shaders)
+        set_target_properties(lug-mipmap-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
+        add_test(NAME graphics.mipmaps COMMAND lug-mipmap-tests "${PROJECT_BINARY_DIR}/samples/compiled-shaders/")
+        set_tests_properties(graphics.mipmaps PROPERTIES
+            LABELS "gpu;vulkan" TIMEOUT 60 RUN_SERIAL TRUE
+            FAIL_REGULAR_EXPRESSION "${validation_failures}")
+
         add_executable(lug-skybox-lifetime-tests test/Graphics/Vulkan/SkyBoxLifetime.cpp)
         target_link_libraries(lug-skybox-lifetime-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
         add_dependencies(lug-skybox-lifetime-tests lug-sample-shaders)

@@ -47,6 +47,8 @@ public:
     void setType(Type type);
 
     void setMipLevels(uint32_t mipLevels);
+    // Generate a full chain on upload for a single RGBA8 2D layer. Leave explicit target levels alone.
+    void setGenerateMipmaps(bool generate) { _generateMipmaps = generate; }
 
     void setMagFilter(Render::Texture::Filter magFilter);
     void setMinFilter(Render::Texture::Filter minFilter);
@@ -55,7 +57,9 @@ public:
     void setWrapT(Render::Texture::WrappingMode wrapT);
     void setWrapW(Render::Texture::WrappingMode wrapW);
 
+    // The legacy non-HDR overload loads raw UNORM data. Pass R8G8B8A8_SRGB for encoded color.
     bool addLayer(const std::string& filename, bool hdr = false);
+    bool addLayer(const std::string& filename, Render::Texture::Format format);
     bool addLayer(uint32_t width, uint32_t height, Render::Texture::Format format, const unsigned char* data = nullptr);
 
     Resource::SharedPtr<Render::Texture> build();
@@ -72,6 +76,7 @@ protected:
     Render::Texture::Format _format{Render::Texture::Format::Undefined};
 
     uint32_t _mipLevels{1};
+    bool _generateMipmaps{false};
 
     Render::Texture::Filter _magFilter{Render::Texture::Filter::Nearest};
     Render::Texture::Filter _minFilter{Render::Texture::Filter::Nearest};

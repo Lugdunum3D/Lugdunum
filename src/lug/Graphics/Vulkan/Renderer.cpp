@@ -1,6 +1,8 @@
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 
+#include <algorithm>
 #include <lug/Graphics/Graphics.hpp>
+#include <lug/Graphics/Vulkan/API/ComputePipeline.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Device.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Instance.hpp>
 #include <lug/Graphics/Vulkan/API/RTTI/Enum.hpp>
@@ -68,7 +70,14 @@ Render::Technique::ForwardPools& Renderer::getForwardPools() {
     return *_forwardPools;
 }
 
+float Renderer::getTextureAnisotropy() const {
+    if (!_loadedDeviceFeatures.samplerAnisotropy) return 1.0f;
+    return std::min(std::max(1.0f, _preferences.textureAnisotropy), _physicalDeviceInfo->properties.limits.maxSamplerAnisotropy);
+}
+
 void Renderer::destroyDevice() {
+    _mipmapPipeline.reset();
+    _mipmapPipelineTried = false;
     _forwardPools.reset();
     _skyBoxMesh = nullptr;
     _brdfLut = nullptr;
@@ -323,6 +332,8 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
 }
 
 bool Renderer::initDevice() {
+    _loadedDeviceExtensions.clear();
+    _loadedDeviceFeatures = {};
     VkResult result{VK_SUCCESS};
 
     if (_preferences.device) {
@@ -386,7 +397,9 @@ bool Renderer::initDevice() {
         deviceBuilder.setExtensions(_loadedDeviceExtensions);
         deviceBuilder.setFeatures(_loadedDeviceFeatures);
 
-        if (!deviceBuilder.addQueues(VK_QUEUE_GRAPHICS_BIT, {"queue_graphics"}) ||
+        // Texture uploads, mip generation and sampling share a queue family.
+        if ((!deviceBuilder.addQueues(VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, {"queue_graphics"}) &&
+             !deviceBuilder.addQueues(VK_QUEUE_GRAPHICS_BIT, {"queue_graphics"})) ||
             !deviceBuilder.addQueues(VK_QUEUE_TRANSFER_BIT, {"queue_transfer"})) {
             return false;
         }

@@ -8,13 +8,15 @@ namespace materials {
 namespace {
 using namespace lug::Graphics;
 
-Resource::SharedPtr<Render::Texture> loadTexture(Renderer& renderer, const char* path) {
+Resource::SharedPtr<Render::Texture> loadTexture(Renderer& renderer, const char* path, Render::Texture::Format format = Render::Texture::Format::R8G8B8A8_UNORM) {
     Builder::Texture builder{renderer};
     builder.setName(path);
+    builder.setGenerateMipmaps(true);
+    builder.setMipMapFilter(Render::Texture::Filter::Linear);
     builder.setMagFilter(Render::Texture::Filter::Linear);
     builder.setMinFilter(Render::Texture::Filter::Linear);
     builder.setWrapS(Render::Texture::WrappingMode::Repeat);
-    if (!builder.addLayer(path)) {
+    if (!builder.addLayer(path, format)) {
         LUG_LOG.error("Materials: Can't load {}", path);
         return nullptr;
     }
@@ -23,7 +25,7 @@ Resource::SharedPtr<Render::Texture> loadTexture(Renderer& renderer, const char*
 } // namespace
 
 bool RustedIron::load(lug::Graphics::Renderer& renderer) {
-    const auto color = loadTexture(renderer, "textures/rustediron2_basecolor.jpg");
+    const auto color = loadTexture(renderer, "textures/rustediron2_basecolor.jpg", Render::Texture::Format::R8G8B8A8_SRGB);
     const auto metalRough = loadTexture(renderer, "textures/rustediron2_metallic_roughness.jpg");
     const auto normal = loadTexture(renderer, "textures/rustediron2_normal.jpg");
     if (!color || !metalRough || !normal) {

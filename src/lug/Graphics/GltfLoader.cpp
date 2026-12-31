@@ -119,26 +119,34 @@ static uint32_t getAttributeSize(const gltf2::Accessor& accessor) {
     return componentSize;
 }
 
-Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(Renderer& renderer, const gltf2::Asset& asset, GltfLoader::LoadedAssets& loadedAssets, int32_t index) {
-    const gltf2::Texture& gltfTexture = asset.textures[index];
-
-    if (loadedAssets.textures[index]) {
-        return loadedAssets.textures[index];
+Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
+    Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets, int32_t index, bool srgb) {
+    if (index < 0 || size_t(index) >= asset.textures.size()) return nullptr;
+    const auto& gltfTexture = asset.textures[index];
+    auto& variants = loadedAssets.textures[index];
+    auto& cached = srgb ? variants.color : variants.data;
+    if (cached) return cached;
+    if (gltfTexture.source < 0 || size_t(gltfTexture.source) >= asset.images.size() ||
+        gltfTexture.sampler < -1 || (gltfTexture.sampler >= 0 && size_t(gltfTexture.sampler) >= asset.samplers.size())) {
+        return nullptr;
     }
 
     Builder::Texture textureBuilder(renderer);
-
-    if (gltfTexture.source != -1) {
-        // TODO: Handle correctly the load with bufferView / uri data
-        if (!textureBuilder.addLayer(asset.images[gltfTexture.source].uri)) {
-            LUG_LOG.error("GltfLoader::createTexture: Can't load the texture \"{}\"", asset.images[gltfTexture.source].uri);
-            return nullptr;
-        }
+    const auto format = srgb ? Render::Texture::Format::R8G8B8A8_SRGB : Render::Texture::Format::R8G8B8A8_UNORM;
+    if (!textureBuilder.addLayer(asset.images[gltfTexture.source].uri, format)) {
+        LUG_LOG.error("GltfLoader::createTexture: Can't load the texture {}", asset.images[gltfTexture.source].uri);
+        return nullptr;
     }
 
+    // glTF defaults apply here only. Render targets and UI have separate policies.
+    textureBuilder.setMagFilter(Render::Texture::Filter::Linear);
+    textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
+    textureBuilder.setGenerateMipmaps(true);
+    textureBuilder.setMipMapFilter(Render::Texture::Filter::Linear);
+    textureBuilder.setWrapS(Render::Texture::WrappingMode::Repeat);
+    textureBuilder.setWrapT(Render::Texture::WrappingMode::Repeat);
     if (gltfTexture.sampler != -1) {
         const gltf2::Sampler& sampler = asset.samplers[gltfTexture.sampler];
-
         switch(sampler.magFilter) {
             case gltf2::Sampler::MagFilter::None:
                 break;
@@ -154,9 +162,11 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(Renderer& rendere
             case gltf2::Sampler::MinFilter::None:
                 break;
             case gltf2::Sampler::MinFilter::Nearest:
+                textureBuilder.setGenerateMipmaps(false);
                 textureBuilder.setMinFilter(Render::Texture::Filter::Nearest);
                 break;
             case gltf2::Sampler::MinFilter::Linear:
+                textureBuilder.setGenerateMipmaps(false);
                 textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
                 break;
             case gltf2::Sampler::MinFilter::NearestMipMapNearest:
@@ -202,8 +212,8 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(Renderer& rendere
         }
     }
 
-    loadedAssets.textures[index] = textureBuilder.build();
-    return loadedAssets.textures[index];
+    cached = textureBuilder.build();
+    return cached;
 }
 
 Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& renderer, const gltf2::Asset& asset, GltfLoader::LoadedAssets& loadedAssets, int32_t index) {
@@ -233,7 +243,7 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
     });
 
     if (gltfMaterial.pbr.baseColorTexture.index != -1) {
-        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.pbr.baseColorTexture.index);
+        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.pbr.baseColorTexture.index, true);
         if (!texture) {
             LUG_LOG.error("GltfLoader::createMaterial Can't create the texture resource");
             return nullptr;
@@ -276,7 +286,7 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
     }
 
     if (gltfMaterial.emissiveTexture.index != -1) {
-        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.emissiveTexture.index);
+        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.emissiveTexture.index, true);
         if (!texture) {
             LUG_LOG.error("GltfLoader::createMaterial Can't create the texture resource");
             return nullptr;
