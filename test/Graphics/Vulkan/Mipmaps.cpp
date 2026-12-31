@@ -50,7 +50,6 @@ double overlap(unsigned a, unsigned n, unsigned b, unsigned m) {
 }
 
 void checkReduction(const Readback::Pixels& src, const Readback::Pixels& dst, bool srgb) {
-    CHECK(dst.width == std::max(1u, src.width / 2) && dst.height == std::max(1u, src.height / 2));
     for (unsigned y = 0; y < dst.height; ++y) for (unsigned x = 0; x < dst.width; ++x) {
         for (unsigned c = 0; c < 4; ++c) {
             double value = 0;
@@ -66,7 +65,7 @@ void checkReduction(const Readback::Pixels& src, const Readback::Pixels& dst, bo
     }
 }
 
-void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate = true) {
+void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate = true, bool shader = true) {
     std::vector<uint8_t> data(w * h * 4);
     for (unsigned y = 0; y < h; ++y) for (unsigned x = 0; x < w; ++x) {
         auto* p = &data[4 * (y * w + x)];
@@ -78,7 +77,9 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
     builder.setGenerateMipmaps(generate);
     const auto format = srgb ? Format::R8G8B8A8_SRGB : Format::R8G8B8A8_UNORM;
     CHECK(builder.addLayer(w, h, format, data.data()));
+    const auto sets = renderer.getDescriptorSetAllocator().getStats().descriptorSets;
     const auto texture = builder.build();
+    CHECK(renderer.getDescriptorSetAllocator().getStats().descriptorSets == sets);
     CHECK(texture && texture->getFormat() == format);
     const auto& image = static_cast<const Render::Texture&>(*texture.get()).getImage();
     if (!generate || (w == 1 && h == 1)) {
@@ -86,12 +87,37 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
         return;
     }
     const bool compute = (image.getUsage() & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
-    CHECK(compute == renderer.getPreferences().useComputeMipmaps);
+    const auto gpu = renderer.getPhysicalDeviceInfo()->handle;
+    const auto queue = renderer.getDevice().getQueue("queue_graphics");
+    VkImageFormatProperties props{};
+    const auto usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    const bool storage = vkGetPhysicalDeviceImageFormatProperties(gpu, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
+        VK_IMAGE_TILING_OPTIMAL, usage | VK_IMAGE_USAGE_STORAGE_BIT, srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0,
+        &props) == VK_SUCCESS;
+    const bool canCompute = storage && (queue->getQueueFamily()->getFlags() & VK_QUEUE_COMPUTE_BIT) &&
+                            (!srgb || renderer.isDeviceExtensionLoaded(VK_KHR_MAINTENANCE2_EXTENSION_NAME));
+    CHECK(compute == (shader && renderer.getPreferences().useComputeMipmaps && canCompute));
+    if (image.getMipLevels() == 1) {
+        VkFormatProperties features{};
+        vkGetPhysicalDeviceFormatProperties(gpu, image.getFormat(), &features);
+        constexpr auto blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        CHECK(!compute && ((features.optimalTilingFeatures & blit) != blit ||
+              vkGetPhysicalDeviceImageFormatProperties(gpu, image.getFormat(), VK_IMAGE_TYPE_2D,
+                  VK_IMAGE_TILING_OPTIMAL, usage, 0, &props) != VK_SUCCESS));
+        std::cout << "PASS level zero fallback\n";
+        return;
+    }
     auto previous = read(renderer.getDevice(), image, 0);
     CHECK(previous.bytes == data);
     for (unsigned level = 1; level < image.getMipLevels(); ++level) {
         auto next = read(renderer.getDevice(), image, level);
-        checkReduction(previous, next, srgb);
+        // A linear blit samples the center of the footprint. It is not an area filter for odd dimensions.
+        CHECK(next.width == std::max(1u, previous.width / 2) && next.height == std::max(1u, previous.height / 2));
+        if (compute || ((previous.width == 1 || previous.width % 2 == 0) &&
+                        (previous.height == 1 || previous.height % 2 == 0))) {
+            checkReduction(previous, next, srgb);
+        }
         previous = std::move(next);
     }
     CHECK(previous.width == 1 && previous.height == 1);
@@ -100,7 +126,7 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
               << ", alpha=" << int(previous.bytes[3]) << '\n';
 }
 
-void run(const char* root) {
+void run(const char* root, bool shader) {
     lug::Graphics::Graphics graphics{"Mipmaps", {1, 0, 0}};
     lug::Graphics::Graphics::InitInfo info{};
     info.rendererType = lug::Graphics::Renderer::Type::Vulkan;
@@ -108,6 +134,11 @@ void run(const char* root) {
     info.mandatoryModules = {lug::Graphics::Module::Type::Core};
     CHECK(graphics.init(info));
     auto& renderer = static_cast<Renderer&>(*graphics.getRenderer());
+    if (!shader) {
+        check(renderer, 2, 2, true, true, false);
+        check(renderer, 4, 4, false, true, false);
+        return;
+    }
     check(renderer, 1, 1, true);
     check(renderer, 16, 8, false, false);
     for (bool srgb : {false, true}) {
@@ -130,7 +161,8 @@ int main(int argc, char** argv) {
     LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
         CHECK(argc == 2);
-        run(argv[1]);
+        run(argv[1], true);
+        run("missing-mipmap-shaders/", false);
         const auto stats = API::DeviceMemory::getStats();
         CHECK(stats.live == 0 && stats.bytes == 0);
     } catch (const std::exception& error) {

@@ -144,6 +144,7 @@ private:
     API::Instance _instance{};
     API::Device _device{};
     std::unique_ptr<API::ComputePipeline> _mipmapPipeline;
+    bool _mipmapPipelineTried{false};
     bool _shadowComparison{false};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
     std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;

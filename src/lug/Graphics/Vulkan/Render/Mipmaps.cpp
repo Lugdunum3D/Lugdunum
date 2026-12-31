@@ -1,6 +1,8 @@
 #include "Mipmaps.hpp"
 
 #include <algorithm>
+#include <fstream>
+#include <lug/System/Logger/Logger.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/DescriptorSetLayout.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/ImageView.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/PipelineLayout.hpp>
@@ -13,11 +15,19 @@ namespace Graphics {
 namespace Vulkan {
 
 API::ComputePipeline* Renderer::getMipmapPipeline() {
-    if (_mipmapPipeline) return _mipmapPipeline.get();
+    if (_mipmapPipelineTried) return _mipmapPipeline.get();
+    _mipmapPipelineTried = true;
 
+    const auto filename = getInfo().shadersRoot + "mipmap.comp.spv";
+#if !defined(LUG_SYSTEM_ANDROID)
+    if (!std::ifstream(filename, std::ios::binary)) {
+        LUG_LOG.warn("Mipmaps: {} unavailable, falling back to linear blits when supported", filename);
+        return nullptr;
+    }
+#endif
     API::Builder::ShaderModule shader(_device);
     API::ShaderModule module;
-    if (!shader.loadFromFile(getInfo().shadersRoot + "mipmap.comp.spv") || !shader.build(module)) return nullptr;
+    if (!shader.loadFromFile(filename) || !shader.build(module)) return nullptr;
 
     API::Builder::DescriptorSetLayout bindings(_device);
     bindings.setBindings({
@@ -58,14 +68,18 @@ Mipmaps::Method Mipmaps::select(Renderer& renderer, VkFormat format, uint32_t wi
     const auto queue = renderer.getDevice().getQueue("queue_graphics");
     if (renderer.getPreferences().useComputeMipmaps && (queue->getQueueFamily()->getFlags() & VK_QUEUE_COMPUTE_BIT) &&
         (!_srgb || renderer.isDeviceExtensionLoaded(VK_KHR_MAINTENANCE2_EXTENSION_NAME)) &&
-        supports(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT, _srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0)) {
+        supports(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT, _srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0) &&
+        renderer.getMipmapPipeline()) {
         _method = Method::Compute;
     } else {
         VkFormatProperties props{};
         vkGetPhysicalDeviceFormatProperties(device, format, &props);
         constexpr auto required = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
                                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-        if ((props.optimalTilingFeatures & required) != required || !supports(format, 0, 0)) return Method::None;
+        if ((props.optimalTilingFeatures & required) != required || !supports(format, 0, 0)) {
+            LUG_LOG.warn("Mipmaps: linear blit unsupported for format {}, using level zero", int(format));
+            return Method::None;
+        }
         _method = Method::Blit;
     }
     _levels = levels;
@@ -91,7 +105,8 @@ bool Mipmaps::record(Renderer& renderer, const API::Image& image, const API::Com
 
     constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
     constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    constexpr auto fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    // Textures may be sampled outside Forward. ALL_COMMANDS only covers stages supported by this queue.
+    constexpr auto consumers = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     constexpr auto src = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     constexpr auto dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     constexpr auto general = VK_IMAGE_LAYOUT_GENERAL;
@@ -110,8 +125,8 @@ bool Mipmaps::record(Renderer& renderer, const API::Image& image, const API::Com
             commands.blitImage({image, src, image, dst, {region}, VK_FILTER_LINEAR});
         }
         barrier(0, _levels - 1, src, sampled, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_ACCESS_SHADER_READ_BIT, transfer, fragment);
-        barrier(_levels - 1, 1, dst, sampled, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, transfer, fragment);
+                VK_ACCESS_SHADER_READ_BIT, transfer, consumers);
+        barrier(_levels - 1, 1, dst, sampled, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, transfer, consumers);
         return true;
     }
 
@@ -148,7 +163,7 @@ bool Mipmaps::record(Renderer& renderer, const API::Image& image, const API::Com
         }
     }
     barrier(0, _levels, general, sampled, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-            VK_ACCESS_SHADER_READ_BIT, transfer | compute, fragment);
+            VK_ACCESS_SHADER_READ_BIT, transfer | compute, consumers);
     return true;
 }
 

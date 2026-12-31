@@ -77,6 +77,7 @@ float Renderer::getTextureAnisotropy() const {
 
 void Renderer::destroyDevice() {
     _mipmapPipeline.reset();
+    _mipmapPipelineTried = false;
     _forwardPools.reset();
     _skyBoxMesh = nullptr;
     _brdfLut = nullptr;
@@ -331,6 +332,8 @@ bool Renderer::initInstance(const std::string& appName, const Core::Version& app
 }
 
 bool Renderer::initDevice() {
+    _loadedDeviceExtensions.clear();
+    _loadedDeviceFeatures = {};
     VkResult result{VK_SUCCESS};
 
     if (_preferences.device) {

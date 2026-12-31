@@ -162,7 +162,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
     // The number of layers is not neccessarily equals to builder._layers.size() (5 layers and 2 filenames)
     if (nbLayersWithData)
     {
-        const VkDeviceSize layerSize = builder._width * builder._height * Render::Texture::formatToSize(builder._format);
+        const VkDeviceSize layerSize = VkDeviceSize(builder._width) * builder._height * Render::Texture::formatToSize(builder._format);
         const VkDeviceSize bufferSize = layerSize * nbLayersWithData;
 
         API::Buffer stagingBuffer;
@@ -306,6 +306,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             } else {
                 API::CommandBuffer::CmdPipelineBarrier pipelineBarrier;
                 pipelineBarrier.imageMemoryBarriers.resize(1);
+                pipelineBarrier.imageMemoryBarriers[0].subresourceRange.levelCount = texture->_image.getMipLevels();
                 pipelineBarrier.imageMemoryBarriers[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
                 pipelineBarrier.imageMemoryBarriers[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
                 pipelineBarrier.imageMemoryBarriers[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -385,7 +386,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             }
 
             return VkSamplerMipmapMode{};
-        }(builder._mipMapFilter));
+        }(texture->_image.getMipLevels() == 1 ? Render::Texture::Filter::Nearest : builder._mipMapFilter));
 
         // A zero clamp always selects magFilter, even during minification.
         samplerBuilder.setMaxLod(texture->_image.getMipLevels() == 1 ? 0.25f : float(texture->_image.getMipLevels() - 1));

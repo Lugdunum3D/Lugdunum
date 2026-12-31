@@ -59,6 +59,7 @@ Resource::SharedPtr<Render::Texture> Texture::build() {
 }
 
 bool Texture::addLayer(uint32_t width, uint32_t height, Render::Texture::Format format, const unsigned char* data) {
+    if (!width || !height) return false;
     if (!_width && !_height) {
         _width = width;
         _height = height;
@@ -81,13 +82,13 @@ bool Texture::addLayer(uint32_t width, uint32_t height, Render::Texture::Format 
 
     const size_t sizePixel = Render::Texture::formatToSize(format);
 
-    unsigned char* newData = new unsigned char[width * height * sizePixel];
+    unsigned char* newData = new unsigned char[sizePixel * width * height];
 
     if (!newData) {
         return false;
 
     }
-    std::memcpy(newData, data, width * height * sizePixel);
+    std::memcpy(newData, data, sizePixel * width * height);
 
     _layers.push_back({newData});
 

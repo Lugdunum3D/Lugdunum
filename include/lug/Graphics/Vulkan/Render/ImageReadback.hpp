@@ -32,6 +32,7 @@ public:
         uint32_t width{0};
         uint32_t height{0};
         // Native texels, tightly packed, starting at image offset (0, 0).
+        // format describes storage, not a sampled view. sRGB bytes stay encoded, including in rgba().
         std::vector<uint8_t> bytes;
 
         // Decode a single texel without exposure, clamping or a transfer function.

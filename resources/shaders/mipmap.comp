@@ -21,21 +21,23 @@ void main() {
     // Integrate the whole footprint, including the last row/column of odd-sized images.
     // In units of 1/size source texels the overlap is exact and spans at most 3x3 texels.
     ivec2 src = imageSize(sourceImage);
-    ivec2 lo = dst * src;
+    // src = 2 * size + remainder for shrinking axes. Use coordinates relative to
+    // the first contributing texel to avoid products of large image dimensions.
+    ivec2 first = 2 * dst;
+    ivec2 lo = dst * (src % 2);
     ivec2 hi = lo + src;
-    ivec2 first = lo / size;
     ivec2 last = (hi - 1) / size;
     vec4 sum = vec4(0.0);
-    for (int y = first.y; y <= last.y; ++y) {
-        for (int x = first.x; x <= last.x; ++x) {
+    for (int y = 0; y <= last.y; ++y) {
+        for (int x = 0; x <= last.x; ++x) {
             ivec2 p = ivec2(x, y);
             ivec2 w = min(hi, (p + 1) * size) - max(lo, p * size);
-            vec4 c = imageLoad(sourceImage, p);
+            vec4 c = imageLoad(sourceImage, first + p);
             if (srgb != 0u) c.rgb = decode(c.rgb);
-            sum += c * float(w.x * w.y);
+            sum += c * (float(w.x) * float(w.y));
         }
     }
-    vec4 average = sum / float(src.x * src.y);
+    vec4 average = sum / (float(src.x) * float(src.y));
     if (srgb != 0u) average.rgb = encode(average.rgb);
     imageStore(destinationImage, dst, average);
 }

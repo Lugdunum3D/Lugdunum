@@ -216,6 +216,21 @@ The first 20 lights use the lantern intensities and ranges (5.9 m for points, 5.
 
 The benchmark requires hardware shadow comparisons for 3×3 PCF. It uses a borderless window and defaults to 1280 × 720 at 1×. The benchmark checks the actual swapchain size and writes `benchmarks/sponza-lights-*.csv`. The candidate and retained counts include the ambient light and the moon. Subtract two from `kept_lights` to get the local count after frustum culling. Use `--benchmark-lights` for three longer runs in different orders. Add `--vsync` to request FIFO.
 
+#### Material textures and mipmaps
+
+The glTF loader treats base color and emissive RGB as sRGB. Alpha, normal maps, occlusion and metallic-roughness channels stay linear. glTF samplers without an explicit filter use linear magnification and trilinear minification. Explicit `NEAREST` and `LINEAR` minification use only level zero. Anisotropy defaults to 4× for fully linear, mipmapped samplers and is capped by the device.
+
+For textures created in C++, use `builder.addLayer(path, Render::Texture::Format::R8G8B8A8_SRGB)` for sRGB color files. The single-argument overload loads linear UNORM data. The PBR shader expects the sampled color to be linear. Use `builder.setGenerateMipmaps(true)` on a single RGBA8 2D layer and `builder.setMipMapFilter(Render::Texture::Filter::Linear)` for interpolation between levels. Explicit render targets and prefiltered environment maps keep their own mip chains.
+
+Vulkan generates the chain once during upload. The sample targets package `shaders/mipmap.comp.spv`. Custom applications should ship it under `shadersRoot`. The [compute shader](./resources/shaders/mipmap.comp) averages in linear space and weights odd-sized edges by area. If compute is unavailable, the renderer tries linear blits, then level zero. Blits can give different results on odd-sized images. Alpha is averaged without preserving the area above an alpha cutoff.
+
+To compare filters, set `Vulkan::Renderer::getPreferences()` fields before loading the scene. Set `textureAnisotropy` to `1.0f` to disable anisotropy or `useComputeMipmaps` to `false` to try blits. With `BUILD_SAMPLES` and `BUILD_GPU_TESTS` enabled, run the headless mipmap checks from the repository root.
+
+```bat
+cmake --build build --target lug-mipmap-tests --parallel 6
+ctest --test-dir build -R "^graphics[.]mipmaps$" --output-on-failure
+```
+
 #### Compare Forward and Forward+
 
 For a matched pair, run the same light benchmark twice from the Sponza executable directory.
