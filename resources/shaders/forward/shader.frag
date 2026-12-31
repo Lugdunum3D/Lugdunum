@@ -72,10 +72,21 @@ layout(std140, set = 1, binding = 1) uniform shadowBlock {
     uint debugMode;
 } shadow;
 
+layout(std430, set = 1, binding = 2) readonly buffer lightGridBlock {
+    uint words;
+    uint columns;
+    uint rows;
+    uint slices;
+    vec2 origin;
+    float nearDepth;
+    float depthScale;
+    uint masks[];
+} grid;
+
 #if SHADOW_COMPARISON
-layout(set = 1, binding = 2) uniform sampler2DArrayShadow shadowMap;
+layout(set = 1, binding = 3) uniform sampler2DArrayShadow shadowMap;
 #else
-layout(set = 1, binding = 2) uniform sampler2DArray shadowMap;
+layout(set = 1, binding = 3) uniform sampler2DArray shadowMap;
 #endif
 
 layout(std140, set = 2, binding = 0) uniform materialBlock {
@@ -550,7 +561,28 @@ void main() {
     if (shadow.debugMode != 0u) {
         selection = selectSunCascade(inPositionWorldSpace);
     }
+    // XY tiles followed by logarithmic Z slices. Keep the original light
+    // indices and accumulation order, including the shadow-casting sun.
+    uint xy = 0u, z = 0u, word = 0u, bits = 0u;
+    if (grid.words != 0u) {
+        uvec2 tile = uvec2(max(gl_FragCoord.xy - grid.origin, vec2(0.0))) / 64u;
+        tile = min(tile, uvec2(grid.columns, grid.rows) - 1u);
+        const float depth = -(camera.view * vec4(inPositionWorldSpace, 1.0)).z;
+        const float slice = log2(max(depth, grid.nearDepth) / grid.nearDepth) * grid.depthScale;
+        xy = (tile.y * grid.columns + tile.x) * grid.words;
+        z = (grid.columns * grid.rows + uint(clamp(slice, 0.0, float(grid.slices - 1u)))) * grid.words;
+    }
     for (int i = 0; i < lightsNb; ++i) {
+        if (grid.words != 0u) {
+            while (bits == 0u && word < grid.words) {
+                bits = grid.masks[xy + word] & grid.masks[z + word];
+                ++word;
+            }
+            if (bits == 0u) break;
+            i = int((word - 1u) * 32u) + findLSB(bits);
+            bits &= bits - 1u;
+        }
+
         // Ambient Light (0) : No position + No direction
         // Direction (1) : Position + Direction + No falloffAngle
         // Point (2) : Position + No direction

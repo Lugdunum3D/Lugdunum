@@ -46,6 +46,10 @@ public:
 
     VkSurfaceFormatKHR getFormat() const;
 
+    // Disable per-fragment selection without changing the camera's light list.
+    void setForwardPlusEnabled(bool enabled) { _forwardPlus = enabled; }
+    bool isForwardPlusEnabled() const { return _forwardPlus; }
+
 private:
     friend class Window;
     friend struct SwapchainFrameTest;
@@ -60,6 +64,7 @@ private:
 
     ::lug::Graphics::Render::Visibility _visibility;
     Render::Queue _renderQueue;
+    bool _forwardPlus{true};
 };
 
 #include <lug/Graphics/Vulkan/Render/View.inl>

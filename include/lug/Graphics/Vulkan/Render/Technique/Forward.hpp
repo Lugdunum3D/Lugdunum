@@ -21,6 +21,7 @@
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/MaterialTextures.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
+#include <lug/Graphics/Vulkan/Render/LightGrid.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -157,6 +158,7 @@ private:
     bool buildFramebuffer(FrameData& frameData);
 
 private:
+    LightGrid _lightGrid;
     std::vector<FrameData> _framesData;
 
     const API::Queue* _graphicsQueue{nullptr};

@@ -198,7 +198,7 @@ bool Pipeline::initModel() {
             }
         }
 
-        // Set 1: view lights, directional shadow parameters and sampled depth (F)
+        // Set 1: view lights, directional shadow parameters, light grid and sampled depth (F)
         {
             const std::vector<VkDescriptorSetLayoutBinding> bindings{
                 // Read-only light list
@@ -210,7 +210,8 @@ bool Pipeline::initModel() {
                     /* binding.pImmutableSamplers */ nullptr
                 },
                 {1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-                {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
+                {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
             };
 
             descriptorSetLayoutBuilder.setBindings(bindings);

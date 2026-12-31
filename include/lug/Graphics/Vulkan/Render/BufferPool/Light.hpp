@@ -16,6 +16,7 @@ class CommandBuffer;
 } // API
 
 namespace Render {
+struct LightGrid;
 namespace BufferPool {
 
 class LUG_GRAPHICS_API Shadow : public BufferPool<10, sizeof(ShadowData)> {
@@ -28,18 +29,21 @@ public:
 // at a stable address because API::Buffer retains a pointer to its memory.
 class LightBuffer {
 public:
-    static std::unique_ptr<LightBuffer> create(Renderer& renderer, size_t count);
+    static std::unique_ptr<LightBuffer> create(Renderer& renderer, size_t count, size_t maskWords);
     ~LightBuffer();
 
-    bool fits(size_t count) const { return count <= _capacity; }
-    void write(const std::vector<::lug::Graphics::Render::Light::Data>& lights);
+    bool fits(size_t count, size_t maskWords) const { return count <= _capacity && maskWords <= _maskCapacity; }
+    void write(const std::vector<::lug::Graphics::Render::Light::Data>& lights, const LightGrid& grid);
     VkDescriptorBufferInfo descriptor() const;
+    VkDescriptorBufferInfo gridDescriptor() const;
 
 private:
     API::DeviceMemory _memory;
     API::Buffer _buffer;
     unsigned char* _mapped{nullptr};
     uint32_t _capacity{0};
+    VkDeviceSize _gridOffset{0};
+    size_t _maskCapacity{0};
 };
 
 } // BufferPool

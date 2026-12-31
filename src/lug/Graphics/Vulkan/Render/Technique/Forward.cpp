@@ -1,6 +1,8 @@
 #include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <lug/Graphics/Render/Camera/Camera.hpp>
 
 #include <lug/Config.hpp>
 #include <lug/Graphics/Render/Light.hpp>
@@ -153,11 +155,29 @@ bool Forward::render(
     }
     _gpuProfiler.collect(currentImageIndex, stats.gpu);
 
+    const auto& viewport = _renderView.getViewport();
+    const bool offscreen = frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA;
+    const VkOffset2D origin = offscreen ? VkOffset2D{0, 0} :
+        VkOffset2D{static_cast<int32_t>(viewport.offset.x), static_cast<int32_t>(viewport.offset.y)};
+
+    const auto& lights = renderQueue.getLights();
+    const auto start = std::chrono::steady_clock::now();
+    if (_renderView.isForwardPlusEnabled() && _renderView.isFrustumCullingEnabled() && lights.size() > 32) {
+        auto camera = _renderView.getCamera();
+        _lightGrid.build(lights, camera->getViewMatrix(), camera->getProjectionMatrix(),
+                         camera->getZNear(), camera->getZFar(), viewport.extent.width, viewport.extent.height);
+        _lightGrid.header.originX = static_cast<float>(origin.x);
+        _lightGrid.header.originY = static_cast<float>(origin.y);
+    } else {
+        _lightGrid.header = {};
+        _lightGrid.masks.clear();
+    }
+
     // Reuse only this view's retired slot. Publish a replacement after mapping
     // succeeds, releasing the cached set while its old buffer is still alive.
-    const auto& lights = renderQueue.getLights();
-    if (!frameData.lights || !frameData.lights->fits(lights.size())) {
-        auto replacement = BufferPool::LightBuffer::create(_renderer, lights.size());
+    const auto maskWords = _lightGrid.masks.size();
+    if (!frameData.lights || !frameData.lights->fits(lights.size(), maskWords)) {
+        auto replacement = BufferPool::LightBuffer::create(_renderer, lights.size(), maskWords);
         if (!replacement) {
             LUG_LOG.error("Forward::render: Can't allocate storage for {} lights", lights.size());
             return false;
@@ -166,7 +186,9 @@ bool Forward::render(
         frameData.lightDescriptorSet = nullptr;
         frameData.lights = std::move(replacement);
     }
-    frameData.lights->write(lights);
+    frameData.lights->write(lights, _lightGrid);
+    stats.forwardPlusViews += maskWords != 0;
+    stats.lightGridMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     if (!frameData.transferCmdBuffer.reset() || !frameData.transferCmdBuffer.begin()) {
         return false;
@@ -252,16 +274,7 @@ bool Forward::render(
             /* beginRenderPass.clearValues  */ {}
         };
 
-        const auto& viewport = _renderView.getViewport();
-        if (frameData.framebuffer.antialiasing == Renderer::Antialiasing::NoAA) {
-            beginRenderPass.renderArea.offset = {
-                static_cast<int32_t>(viewport.offset.x),
-                static_cast<int32_t>(viewport.offset.y)
-            };
-        }
-        else {
-            beginRenderPass.renderArea.offset = {0, 0};
-        }
+        beginRenderPass.renderArea.offset = origin;
         beginRenderPass.renderArea.extent = {static_cast<uint32_t>(viewport.extent.width), static_cast<uint32_t>(viewport.extent.height)};
 
         const auto& clearColor = _renderView.getClearColor();
@@ -350,7 +363,8 @@ bool Forward::render(
             }
         }
 
-        const auto* set = _pools.lightSets.allocate(frameData.lights->descriptor(), *frameData.shadowBuffer, sampledDepth);
+        const auto* set = _pools.lightSets.allocate(frameData.lights->descriptor(), *frameData.shadowBuffer,
+                                                    frameData.lights->gridDescriptor(), sampledDepth);
         if (!set) {
             LUG_LOG.error("Forward::render: Can't allocate light descriptor set");
             return false;
@@ -627,8 +641,6 @@ bool Forward::render(
 
     // Resolve the image if antialiasing is enabled
     if (resolve) {
-        const auto& viewport = _renderView.getViewport();
-
         const VkImageResolve imageResolve = {
             {
                 VK_IMAGE_ASPECT_COLOR_BIT,
