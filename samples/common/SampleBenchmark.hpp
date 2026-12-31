@@ -35,6 +35,7 @@ public:
         bool postProcess{false};
         bool msaa4x{false};
         bool lights{false};
+        bool exhaustiveLights{false};
         bool fullHD{false};
         Shadows shadows{Shadows::None};
         std::string inspectorModes; // A alone (no ImGui), or an ordered sequence of B through F.
@@ -101,6 +102,7 @@ private:
     unsigned _warmupFrames{0};
     double _measuredMs{0};
     std::vector<double> _times;
+    std::vector<double> _lightTimes;
     ShadowBenchmark::Samples _samples;
     lug::Graphics::RenderStats _lastMeasured;
     std::size_t _drainRemaining{0};
