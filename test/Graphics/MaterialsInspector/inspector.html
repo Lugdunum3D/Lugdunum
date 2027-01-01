@@ -563,7 +563,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
 <dialog id="guide">
   <form method="dialog"><button aria-label="Fermer">×</button></form>
   <h2>Lire une capture</h2>
-  <p>Les deux côtés partagent le cadrage et la même image Vulkan, avant ImGui. L’entrée contient déjà le bloom lorsqu’il est activé. Le fond est la destination mesurée juste avant la composition additive.</p>
+  <p>Les deux côtés partagent le cadrage et la même image Vulkan, avant ImGui. L’entrée contient déjà le bloom lorsqu’il est activé. Le fond sert de témoin de couverture. Seules les anciennes captures l’ajoutent après le gamma.</p>
   <p>La loupe montre toujours la sortie GPU sans interpolation. Les coordonnées partent du coin supérieur gauche. Choisissez un pixel par clic ou avec X et Y. Les flèches du clavier déplacent le point figé.</p>
   <p>Les écarts comparent toujours le GPU à la référence CPU. La tolérance est d’un niveau par canal. La MAE est la moyenne des écarts absolus sur tous les canaux RVB. Une entrée à 255 signale une limite de stockage, sans indiquer la valeur d’origine.</p>
   <p>L’orbite parcourt cinq poses enregistrées du fer rouillé sans bloom. La première répète l’angle de la vue fixe. Activer le bloom ramène à la vue fixe.</p>

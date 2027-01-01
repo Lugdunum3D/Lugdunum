@@ -136,7 +136,7 @@ void checkPixel(const Capture::Frame& frame, const pbr::Rgb& rgb, uint32_t x, ui
         const auto expected = pbr::evaluateHdrPipeline(rgb[c]);
         const double storageError = std::abs(stored - rgb[c]);
         // Evaluate the pass from the measured input independently of the material.
-        const int mapped = pbr::compositeUnorm8(pbr::evaluateOutput(input[c], 0.), background[c]);
+        const int mapped = pbr::evaluateOutput(input[c], 0.).sdr;
         const int mappingError = std::abs(finalCode - mapped);
         const int pipelineError = std::abs(finalCode - expected.sdr);
         errors.storage = std::max(errors.storage, storageError);

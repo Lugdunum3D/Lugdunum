@@ -1,4 +1,5 @@
 #include <lug/Graphics/Vulkan/Builder/SkyBox.hpp>
+#include <stb_image.h>
 
 #include <lug/Graphics/Builder/Mesh.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
@@ -337,8 +338,10 @@ Resource::SharedPtr<::lug::Graphics::Render::SkyBox> build(const ::lug::Graphics
 
     Vulkan::Renderer& renderer = static_cast<Vulkan::Renderer&>(builder._renderer);
 
-    // Load background image
-    if (builder._backgroundFilename.size())
+    // A shared Radiance panorama is already loaded in linear floating point for lighting.
+    const bool hdr = !builder._backgroundFilename.empty() && stbi_is_hdr(builder._backgroundFilename.c_str());
+    const bool shared = hdr && builder._backgroundFilename == builder._environnementFilename;
+    if (!builder._backgroundFilename.empty() && !shared)
     {
         lug::Graphics::Builder::Texture textureBuilder(builder._renderer);
 
@@ -348,7 +351,8 @@ Resource::SharedPtr<::lug::Graphics::Render::SkyBox> build(const ::lug::Graphics
         textureBuilder.setWrapS(builder._wrapS);
         textureBuilder.setWrapT(builder._wrapT);
 
-        if (!textureBuilder.addLayer(builder._backgroundFilename)) {
+        using Format = lug::Graphics::Render::Texture::Format;
+        if (!textureBuilder.addLayer(builder._backgroundFilename, hdr ? Format::R32G32B32A32_SFLOAT : Format::R8G8B8A8_SRGB)) {
             LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::build Can't create skybox layers");
             return nullptr;
         }
@@ -381,6 +385,10 @@ Resource::SharedPtr<::lug::Graphics::Render::SkyBox> build(const ::lug::Graphics
             LUG_LOG.error("Resource::SharedPtr<::lug::Graphics::Render::SkyBox>::build Can't create skyBox texture");
             return nullptr;
         }
+    }
+
+    if (shared) {
+        skyBox->_backgroundTexture = skyBox->_environnementTexture;
     }
 
     if (!renderer.getSkyBoxMesh()) {

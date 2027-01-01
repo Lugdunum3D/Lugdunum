@@ -63,7 +63,7 @@ bool Pipeline::initSkybox() {
 
     // Set color blend state
     const VkPipelineColorBlendAttachmentState colorBlendAttachment{
-        /* colorBlendAttachment.blendEnable */ VK_TRUE,
+        /* colorBlendAttachment.blendEnable */ VK_FALSE,
         /* colorBlendAttachment.srcColorBlendFactor */ VK_BLEND_FACTOR_ONE,
         /* colorBlendAttachment.dstColorBlendFactor */ VK_BLEND_FACTOR_CONSTANT_COLOR,
         /* colorBlendAttachment.colorBlendOp */ VK_BLEND_OP_ADD,

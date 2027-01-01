@@ -530,17 +530,10 @@ bool BloomPass::initHdrPipeline() {
     auto rasterizationState = graphicsPipelineBuilder.getRasterizationState();
     rasterizationState.setCullMode(VK_CULL_MODE_NONE);
 
-    // Set color blend state
-    const VkPipelineColorBlendAttachmentState colorBlendAttachment{
-        /* colorBlendAttachment.blendEnable */ VK_TRUE,
-        /* colorBlendAttachment.srcColorBlendFactor */ VK_BLEND_FACTOR_ONE,
-        /* colorBlendAttachment.dstColorBlendFactor */ VK_BLEND_FACTOR_ONE,
-        /* colorBlendAttachment.colorBlendOp */ VK_BLEND_OP_ADD,
-        /* colorBlendAttachment.srcAlphaBlendFactor */ VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-        /* colorBlendAttachment.dstAlphaBlendFactor */ VK_BLEND_FACTOR_ZERO,
-        /* colorBlendAttachment.alphaBlendOp */ VK_BLEND_OP_ADD,
-        /* colorBlendAttachment.colorWriteMask */ VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
-    };
+    // The HDR input already includes the sky or clear color. Overwrite the presentation target.
+    VkPipelineColorBlendAttachmentState colorBlendAttachment{};
+    colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 
     auto colorBlendState = graphicsPipelineBuilder.getColorBlendState();
     colorBlendState.addAttachment(colorBlendAttachment);

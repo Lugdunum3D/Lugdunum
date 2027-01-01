@@ -285,6 +285,7 @@ bool Forward::render(
 
         const auto& clearColor = _renderView.getClearColor();
         beginRenderPass.clearValues.resize(4);
+        // Attachment 0 remains available to WithBackground captures. Only attachment 1 feeds tone mapping.
         beginRenderPass.clearValues[0].color = {{clearColor.r(), clearColor.g(), clearColor.b(), 1.0f}};
         beginRenderPass.clearValues[1].color = {{clearColor.r(), clearColor.g(), clearColor.b(), 1.0f}};
         beginRenderPass.clearValues[2].color = {{0.0f, 0.0f, 0.0f, 0.0f}};

@@ -19,7 +19,8 @@ vec2 SampleSphericalMap(vec3 v) {
 }
 
 void main() {
-    outSkyboxColor = vec4(texture(skyBox, SampleSphericalMap(normalize(inPos))).rgb, 1.0);
-    outSceneColor = vec4(0.0);
+    // Opaque geometry and sky share the same linear resolve, including partial MSAA pixels.
+    outSceneColor = vec4(texture(skyBox, SampleSphericalMap(normalize(inPos))).rgb, 1.0);
+    outSkyboxColor = outSceneColor; // Diagnostic attachment, never added to the display.
     outGlowColor = vec4(0.0);
 }

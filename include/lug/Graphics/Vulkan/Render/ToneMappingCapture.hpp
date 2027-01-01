@@ -19,8 +19,8 @@ public:
         uint64_t frameNumber{0};
         bool bloomEnabled{false};
         ImageReadback::Pixels before; // Resolved scene or bloom composite sampled by hdr.frag.
-        ImageReadback::Pixels after;  // Final additive composition before ImGui.
-        ImageReadback::Pixels background; // Destination loaded by the additive pass, empty in Pair mode.
+        ImageReadback::Pixels after;  // Tone-mapped output before ImGui.
+        ImageReadback::Pixels background; // Diagnostic UNORM sky/clear, black under geometry. Empty in Pair mode.
     };
 
     bool isSupported() const { return _supported; }

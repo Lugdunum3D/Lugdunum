@@ -27,7 +27,7 @@ struct Report {
     std::vector<uint8_t> difference; // maximum absolute RGB error, in UNORM8 codes
     size_t exact{0};
     size_t overTolerance{0};
-    size_t withoutBackgroundOverTolerance{0};
+    size_t doubleAddOverTolerance{0};
     size_t partial{0};
     size_t partialOverTolerance{0};
     uint64_t sumAbsoluteError{0};
@@ -76,7 +76,7 @@ inline Report analyze(const Frame& frame) {
                 throw std::runtime_error("Cannot decode capture pixel");
             }
             int error = 0;
-            int withoutBackground = 0;
+            int doubleAdd = 0;
             bool black = true;
             bool uncovered = true;
             for (size_t i = 0; i < 3; ++i) {
@@ -86,13 +86,13 @@ inline Report analyze(const Frame& frame) {
                 const auto source = isUnorm8(frame.before.format) ? table[pbr::quantizeUnorm8(input[i])]
                                                                   : pbr::evaluateOutput(input[i], 0.);
                 const auto destination = pbr::quantizeUnorm8(background[i]);
-                const auto expected = pbr::compositeUnorm8(source, destination / 255.);
+                const auto expected = source.sdr;
                 const auto actual = pbr::quantizeUnorm8(output[i]);
                 const int delta = std::abs(actual - expected);
                 result.reference[3 * index + i] = expected;
                 result.sumAbsoluteError += delta;
                 error = std::max(error, delta);
-                withoutBackground = std::max(withoutBackground, std::abs(actual - source.sdr));
+                doubleAdd = std::max(doubleAdd, std::abs(actual - pbr::compositeUnorm8(source, destination / 255.)));
                 black = black && destination == 0;
                 uncovered = uncovered && destination == clearCodes[i];
             }
@@ -103,7 +103,7 @@ inline Report analyze(const Frame& frame) {
             result.partialOverTolerance += partial && error > 1;
             result.exact += error == 0;
             result.overTolerance += error > 1;
-            result.withoutBackgroundOverTolerance += withoutBackground > 1;
+            result.doubleAddOverTolerance += doubleAdd > 1;
             result.maxError = std::max(result.maxError, error);
             result.difference[index] = static_cast<uint8_t>(error);
         }
@@ -143,6 +143,7 @@ inline void exportFrame(const std::string& directory, const Frame& frame, const 
     if (lighting) {
         json << "  \"lighting\": \"" << lighting << "\",\n";
     }
+    json << "  \"backgroundInScene\": true,\n";
     captureTest::writeDeviceAndCurve(json, gpu);
     json << "  \"planes\": {\n";
     native("before", frame.before);
@@ -152,7 +153,7 @@ inline void exportFrame(const std::string& directory, const Frame& frame, const 
          << "    \"error\": {\"file\": \"" << name << ".error.r8\", \"channels\": \"maxAbsRGB\"}\n  },\n"
          << "  \"stats\": {\"exact\": " << result.exact << ", \"maxError\": " << result.maxError
          << ", \"overOne\": " << result.overTolerance << ", \"sumAbsoluteError\": " << result.sumAbsoluteError
-         << ", \"overOneWithoutBackground\": " << result.withoutBackgroundOverTolerance
+         << ", \"overOneIfAdded\": " << result.doubleAddOverTolerance
          << ", \"partial\": " << result.partial << ", \"partialOverOne\": " << result.partialOverTolerance << "}\n}\n";
     json.close();
     if (!json) {

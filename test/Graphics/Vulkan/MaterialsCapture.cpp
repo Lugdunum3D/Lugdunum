@@ -368,7 +368,7 @@ int run(int argc, char* argv[]) {
         const auto report = materials::capture::analyze(frame);
         std::cout << "Full-image frame=" << frame.frameNumber << " pixels=" << report.difference.size()
                   << " exact=" << report.exact << " max=" << report.maxError << " overOne=" << report.overTolerance
-                  << " noBackground=" << report.withoutBackgroundOverTolerance
+                  << " doubleAdd=" << report.doubleAddOverTolerance
                   << " partial=" << report.partial << " partialOver=" << report.partialOverTolerance << '\n';
         if (save && !exportDirectory.empty()) {
             materials::capture::exportFrame(exportDirectory, frame, report, materials::key(app.subject()), msaa,
@@ -376,7 +376,7 @@ int run(int argc, char* argv[]) {
                                              (lighting || switching) ? app.rig().key : nullptr);
         }
         CHECK(report.overTolerance == 0);
-        CHECK(report.withoutBackgroundOverTolerance > 0);
+        CHECK(report.doubleAddOverTolerance > 0);
         CHECK((report.partial > 0) == msaa);
         if (app.subject() == materials::Subject::Grid && !frame.bloomEnabled) {
             std::array<float, 4> input{}, background{}, output{};
@@ -386,7 +386,7 @@ int run(int argc, char* argv[]) {
             for (size_t i = 0; i < 3; ++i) {
                 CHECK(pbr::matchesFp16Storage(clear[i], input[i]));
                 CHECK(pbr::quantizeUnorm8(background[i]) == pbr::quantizeUnorm8(clear[i]));
-                const int composed = pbr::compositeUnorm8(pbr::evaluateHdrPipeline(clear[i]), background[i]);
+                const int composed = pbr::evaluateHdrPipeline(clear[i]).sdr;
                 CHECK(std::abs(pbr::quantizeUnorm8(output[i]) - composed) <= 1);
             }
         }

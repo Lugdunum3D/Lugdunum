@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "../PbrColorReference.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -80,6 +81,23 @@ int run(int argc, char* argv[]) {
         CHECK(file);
         file << "P6\n" << image.width << ' ' << image.height << "\n255\n";
     }
+    // The sky must reach the HDR scene. The final transfer must not add the diagnostic
+    // attachment a second time, including at partially covered samples.
+    unsigned skyPixels = 0;
+    for (uint32_t y = 0; y < image.height; y += 3) {
+        for (uint32_t x = 0; x < image.width; x += 3) {
+            std::array<float, 4> sky{}, scene{}, display{};
+            CHECK(frame.background.rgba(x, y, sky));
+            if (sky[0] + sky[1] + sky[2] == 0.f) continue;
+            CHECK(frame.before.rgba(x, y, scene) && image.rgba(x, y, display));
+            for (size_t c = 0; c < 3; ++c) {
+                CHECK(scene[c] + 0.005f >= sky[c]);
+                CHECK(std::abs(pbr::evaluateOutput(scene[c], 0.).sdr - pbr::quantizeUnorm8(display[c])) <= 1);
+            }
+            ++skyPixels;
+        }
+    }
+    CHECK(skyPixels > 1000);
     // A missing IBL can leave just the emissive texture on a black helmet.
     unsigned lit = 0;
     for (uint32_t y = 0; y < image.height; ++y) {
