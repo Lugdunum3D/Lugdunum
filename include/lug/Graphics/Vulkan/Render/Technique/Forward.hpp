@@ -139,6 +139,7 @@ public:
     bool onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) override final;
 
     ToneMappingCapture* getToneMappingCapture() override;
+    VkRect2D getDisplayArea() const { return _resolution.displayArea; }
     const API::Image& getGlowOffscreenImage(uint32_t currentImageIndex) const;
     const API::ImageView& getGlowOffscreenImageView(uint32_t currentImageIndex) const;
     const API::Image& getSceneOffscreenImage(uint32_t currentImageIndex) const;
@@ -155,6 +156,7 @@ private:
     bool initFrameData(size_t count);
     void destroyFrameData();
     bool configureResolution(const std::vector<API::ImageView>& imageViews, double scale);
+    bool usesSwapchainBackground(const FrameData& frame) const;
     const API::ImageView* backgroundView(const FrameData& frame) const;
     bool rebuildFrameResources(const std::vector<API::ImageView>& imageViews, bool rebuildOffscreen);
     bool initAttachments(FrameData& frameData);

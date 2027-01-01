@@ -2,9 +2,13 @@
 
 #include <functional>
 #include <lug/Graphics/Vulkan/API/Swapchain.hpp>
+#include <lug/Graphics/Vulkan/Render/ImageReadback.hpp>
 
 class Application;
-namespace lug { namespace Graphics { namespace Vulkan { namespace Render { class Window; }}}}
+namespace lug { namespace Graphics { namespace Vulkan { namespace Render {
+class Window;
+ImageReadback::Pixels captureGuiFrame(Window& window, ImageReadback& readback);
+}}}}
 
 // Called with the device idle, while both the new and previous views are alive.
 using RebindFrames = std::function<void(const lug::Graphics::Vulkan::API::Swapchain&)>;
@@ -12,6 +16,7 @@ bool replaceTestSwapchain(lug::Graphics::Vulkan::Render::Window& window, uint32_
 bool testSwapchainFrameCount(Application& app, const RebindFrames& rebind = {});
 bool testForwardFrameCount(Application& app);
 void testForwardResolution(Application& app, const std::function<void()>& draw);
+void testHdrPresentation(Application& app, const char* title);
 bool replaceBloomSwapchain(Application& app, uint32_t minimum);
 
 // An explicit minimum drives surface negotiation in windowed tests only.

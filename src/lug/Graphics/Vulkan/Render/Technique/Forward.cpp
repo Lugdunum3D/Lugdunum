@@ -157,9 +157,6 @@ bool Forward::render(
 
     const auto& viewport = _renderView.getViewport();
     const auto extent = _resolution.renderExtent;
-    const bool offscreen = backgroundView(frameData) != frameData.framebuffer.swapchainImageView;
-    const VkOffset2D displayOrigin{static_cast<int32_t>(viewport.offset.x), static_cast<int32_t>(viewport.offset.y)};
-    const VkOffset2D origin = offscreen ? VkOffset2D{0, 0} : displayOrigin;
     // Preserve fractional native viewports (e.g. half an odd-sized window).
     // Forward+ and rasterization must use the same pixel coordinates.
     const float width = _resolution.isScaled() ? static_cast<float>(extent.width) : viewport.extent.width;
@@ -171,8 +168,6 @@ bool Forward::render(
         auto camera = _renderView.getCamera();
         _lightGrid.build(lights, camera->getViewMatrix(), camera->getProjectionMatrix(),
                          camera->getZNear(), camera->getZFar(), width, height);
-        _lightGrid.header.originX = static_cast<float>(origin.x);
-        _lightGrid.header.originY = static_cast<float>(origin.y);
     } else {
         _lightGrid.header = {};
     }
@@ -285,8 +280,8 @@ bool Forward::render(
             /* beginRenderPass.clearValues  */ {}
         };
 
-        beginRenderPass.renderArea.offset = origin;
-        beginRenderPass.renderArea.extent = extent;
+        // Geometry, light tiles and resolves use view-local pixels. Only HDR places the result.
+        beginRenderPass.renderArea = {{0, 0}, extent};
 
         const auto& clearColor = _renderView.getClearColor();
         beginRenderPass.clearValues.resize(4);
@@ -320,7 +315,7 @@ bool Forward::render(
         };
 
         frameData.renderCmdBuffer.setViewport({vkViewport});
-        frameData.renderCmdBuffer.setScissor({offscreen ? _resolution.localScissor(displayOrigin, scissor) : scissor});
+        frameData.renderCmdBuffer.setScissor({_resolution.localScissor(scissor)});
     }
 
     // Get the new (or old) camera descriptor set
@@ -665,7 +660,7 @@ bool Forward::render(
             const API::Image* dst;
         };
         const ResolvePair resolves[] = {
-            {&fb.skyboxImage.image, fb.swapchainImageView->getImage()},
+            {&fb.skyboxImage.image, usesSwapchainBackground(frameData) ? fb.swapchainImageView->getImage() : &fb.sampledSkyboxImage.image},
             {&fb.sceneImage.image, &fb.sampledSceneImage.image},
             {&fb.glowImage.image, &fb.sampledGlowImage.image}
         };
@@ -699,11 +694,9 @@ bool Forward::render(
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
         frameData.renderCmdBuffer.pipelineBarrier(beforeResolve, 0, attachmentAndTransfer, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
+        constexpr VkImageSubresourceLayers color{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        const VkImageResolve imageResolve{color, {}, color, {}, {extent.width, extent.height, 1}};
         for (const auto& pair : resolves) {
-            // Only the presentation image is in window coordinates.
-            const auto dst = pair.dst == fb.swapchainImageView->getImage() ? displayOrigin : VkOffset2D{};
-            constexpr VkImageSubresourceLayers color{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            const VkImageResolve imageResolve{color, {}, color, {dst.x, dst.y, 0}, {extent.width, extent.height, 1}};
             vkCmdResolveImage(
                 static_cast<VkCommandBuffer>(frameData.renderCmdBuffer),
                 static_cast<VkImage>(*pair.src), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -897,16 +890,29 @@ void Forward::destroyFrameData() {
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
-    return !_framesData.empty() && configureResolution(imageViews, 1.0);
+    return !_framesData.empty() && configureResolution(imageViews, _resolution.scale);
 }
 
 bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews, double scale) {
-    const auto& viewport = _renderView.getViewport().extent;
-    if (imageViews.empty() || !(viewport.width > 0.f && viewport.height > 0.f)) {
+    const auto& viewport = _renderView.getViewport();
+    if (imageViews.empty()) {
+        return false;
+    }
+    const auto& target = imageViews.front().getImage()->getExtent();
+    // Bound the floating-point view coordinates before conversion to Vulkan pixels.
+    if (!(viewport.extent.width > 0.f && viewport.extent.width <= target.width &&
+          viewport.extent.height > 0.f && viewport.extent.height <= target.height &&
+          viewport.offset.x >= 0.f && viewport.offset.x < target.width &&
+          viewport.offset.y >= 0.f && viewport.offset.y < target.height)) {
         return false;
     }
     const auto next = RenderResolution::fromDisplay(
-        {static_cast<uint32_t>(viewport.width), static_cast<uint32_t>(viewport.height)}, scale);
+        {static_cast<uint32_t>(viewport.extent.width), static_cast<uint32_t>(viewport.extent.height)}, scale,
+        {static_cast<int32_t>(viewport.offset.x), static_cast<int32_t>(viewport.offset.y)});
+    if (!next.fits({target.width, target.height})) {
+        LUG_LOG.error("Forward: display area outside the presentation image");
+        return false;
+    }
     const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
     const auto samples = ForwardTargets::sampleCount(_renderer.getAntialiasing());
     if (!targets.supports(next.renderExtent, samples, next.isScaled())) {
@@ -1250,9 +1256,15 @@ bool Forward::initAttachments(FrameData& frameData) {
     return true;
 }
 
+bool Forward::usesSwapchainBackground(const FrameData& frame) const {
+    // A partial view must not discard other views when its geometry pass clears attachment 0.
+    const auto& target = frame.framebuffer.swapchainImageView->getImage()->getExtent();
+    return _resolution.renderExtent.width == target.width && _resolution.renderExtent.height == target.height;
+}
+
 const API::ImageView* Forward::backgroundView(const FrameData& frame) const {
     const auto& fb = frame.framebuffer;
-    return _resolution.isScaled() || fb.antialiasing != Renderer::Antialiasing::NoAA
+    return !usesSwapchainBackground(frame) || fb.antialiasing != Renderer::Antialiasing::NoAA
         ? &fb.skyboxImage.imageView : fb.swapchainImageView;
 }
 

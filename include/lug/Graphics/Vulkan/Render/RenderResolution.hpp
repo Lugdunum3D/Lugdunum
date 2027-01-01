@@ -11,10 +11,11 @@ namespace Render {
 
 // Pixel extents of one view. The camera and presentation keep the display aspect ratio.
 struct RenderResolution {
-    VkExtent2D displayExtent{};
+    VkRect2D displayArea{};
     VkExtent2D renderExtent{};
+    double scale{1.0}; // Reapply the requested ratio, not the rounded pixel ratio, after a resize.
 
-    static RenderResolution fromDisplay(VkExtent2D display, double scale = 1.0) {
+    static RenderResolution fromDisplay(VkExtent2D display, double scale = 1.0, VkOffset2D origin = {}) {
         if (!display.width || !display.height || !(scale > 0.0 && scale <= 1.0)) {
             return {};
         }
@@ -22,16 +23,24 @@ struct RenderResolution {
         const auto pixels = [scale](uint32_t size) {
             return std::max(1u, static_cast<uint32_t>(size * scale));
         };
-        return {display, {pixels(display.width), pixels(display.height)}};
+        return {{origin, display}, {pixels(display.width), pixels(display.height)}, scale};
     }
 
     bool isScaled() const {
-        return renderExtent.width != displayExtent.width || renderExtent.height != displayExtent.height;
+        return renderExtent.width != displayArea.extent.width || renderExtent.height != displayArea.extent.height;
+    }
+
+    bool fits(VkExtent2D target) const {
+        const auto& area = displayArea;
+        return area.extent.width && area.extent.height && area.offset.x >= 0 && area.offset.y >= 0 &&
+               area.extent.width <= target.width && area.extent.height <= target.height &&
+               static_cast<uint32_t>(area.offset.x) <= target.width - area.extent.width &&
+               static_cast<uint32_t>(area.offset.y) <= target.height - area.extent.height;
     }
 
     // Offscreen attachments start at (0, 0). Clip in display space, then round
     // the two edges outwards so a partially covered pixel survives downscaling.
-    VkRect2D localScissor(VkOffset2D origin, VkRect2D rect) const {
+    VkRect2D localScissor(VkRect2D rect) const {
         VkRect2D result{};
         const auto axis = [](int32_t view, int32_t start, uint32_t length, uint32_t display, uint32_t render,
                              int32_t& offset, uint32_t& extent) {
@@ -43,9 +52,9 @@ struct RenderResolution {
                 extent = static_cast<uint32_t>((right * render + display - 1) / display - offset);
             }
         };
-        axis(origin.x, rect.offset.x, rect.extent.width, displayExtent.width, renderExtent.width,
+        axis(displayArea.offset.x, rect.offset.x, rect.extent.width, displayArea.extent.width, renderExtent.width,
              result.offset.x, result.extent.width);
-        axis(origin.y, rect.offset.y, rect.extent.height, displayExtent.height, renderExtent.height,
+        axis(displayArea.offset.y, rect.offset.y, rect.extent.height, displayArea.extent.height, renderExtent.height,
              result.offset.y, result.extent.height);
         return result;
     }

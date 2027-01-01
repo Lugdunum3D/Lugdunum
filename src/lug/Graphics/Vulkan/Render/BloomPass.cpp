@@ -220,47 +220,15 @@ bool BloomPass::renderHdr(
     const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image, _window.getCurrentImage());
     std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
-    // Set viewport/scissor
-    {
-        const VkViewport vkViewport{
-            /* vkViewport.x         */ 0.0f,
-            /* vkViewport.y         */ 0.0f,
-            /* vkViewport.width     */ static_cast<float>(_forward.getSceneOffscreenImage(0).getExtent().width),
-            /* vkViewport.height    */ static_cast<float>(_forward.getSceneOffscreenImage(0).getExtent().height),
-            /* vkViewport.minDepth  */ 0.0f,
-            /* vkViewport.maxDepth  */ 1.0f,
-        };
-
-        const VkRect2D scissor{
-            /* scissor.offset */ {
-               0,
-               0
-            },
-            /* scissor.extent */ {
-               static_cast<uint32_t>(vkViewport.width),
-               static_cast<uint32_t>(vkViewport.height)
-            }
-        };
-
-        frameData.hdrCmdBuffer.setViewport({vkViewport});
-        frameData.hdrCmdBuffer.setScissor({scissor});
-    }
-
-    // Begin render pass
-    {
-        const API::RenderPass* renderPass = _hdrPipeline.getRenderPass();
-
-        API::CommandBuffer::CmdBeginRenderPass beginRenderPass{
-            /* beginRenderPass.framebuffer */ frameData.hdrFramebuffer,
-            /* beginRenderPass.renderArea */{},
-            /* beginRenderPass.clearValues */{}
-        };
-
-        beginRenderPass.renderArea.offset = { 0, 0 };
-        beginRenderPass.renderArea.extent = { _forward.getSceneOffscreenImage(0).getExtent().width, _forward.getSceneOffscreenImage(0).getExtent().height };
-
-        frameData.hdrCmdBuffer.beginRenderPass(*renderPass, beginRenderPass);
-    }
+    // The fullscreen triangle samples normalized UVs. The linear sampler scales
+    // the scene or bloom composite in HDR before hdr.frag applies tone mapping.
+    const auto area = _forward.getDisplayArea();
+    frameData.hdrCmdBuffer.setViewport({{
+        static_cast<float>(area.offset.x), static_cast<float>(area.offset.y),
+        static_cast<float>(area.extent.width), static_cast<float>(area.extent.height), 0.f, 1.f
+    }});
+    frameData.hdrCmdBuffer.setScissor({area});
+    frameData.hdrCmdBuffer.beginRenderPass(*_hdrPipeline.getRenderPass(), {frameData.hdrFramebuffer, area, {}});
 
     frameData.hdrCmdBuffer.bindPipeline(_hdrPipeline);
 

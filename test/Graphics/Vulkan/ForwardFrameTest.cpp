@@ -1,11 +1,15 @@
 #include "Application.hpp"
 #include "AllocationProbe.hpp"
 #include "SwapchainFrameTest.hpp"
+#include "../PbrColorReference.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <imgui.h>
+#include <lug/Graphics/Builder/Camera.hpp>
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
@@ -19,10 +23,16 @@ namespace Graphics {
 namespace Vulkan {
 namespace Render {
 
-#define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
+#define CHECK(condition) do { if (!(condition)) throw std::runtime_error(std::to_string(__LINE__) + " " #condition); } while (false)
 
 struct ForwardFrameTest {
     using Forward = Technique::Forward;
+
+    static void setScale(Renderer& renderer, View& view, double scale) {
+        auto& forward = static_cast<Forward&>(*view.getRenderTechnique());
+        CHECK(renderer.getDevice().waitIdle());
+        CHECK(forward.configureResolution(renderer.getRenderWindow()->getSwapchain().getImagesViews(), scale));
+    }
 
     static size_t descriptors(const Forward& forward) {
         std::set<const DescriptorSetCache::DescriptorSet*> sets;
@@ -41,7 +51,7 @@ struct ForwardFrameTest {
     static VkDeviceSize inspect(const Forward& forward, const API::Swapchain& chain) {
         CHECK(forward._framesData.size() == chain.getImages().size());
         const auto& resolution = forward._resolution;
-        CHECK(resolution.displayExtent.width == chain.getExtent().width && resolution.displayExtent.height == chain.getExtent().height);
+        CHECK(resolution.displayArea.extent.width == chain.getExtent().width && resolution.displayArea.extent.height == chain.getExtent().height);
         const auto extent = resolution.renderExtent;
         const auto& targets = forward._renderer.getRenderWindow()->getForwardTargets();
         CHECK(targets.presentation == chain.getFormat().format);
@@ -138,7 +148,7 @@ struct ForwardFrameTest {
         }
         CHECK(renderer.getDevice().waitIdle());
         CHECK(camera->getProjectionMatrix() == projection);
-        CHECK(forward.onSwapchainRecreated(chain.getImagesViews()));
+        CHECK(forward.configureResolution(chain.getImagesViews(), 1.0));
         CHECK(!forward._resolution.isScaled() && inspect(forward, chain) == nativeBytes);
         CHECK(handle == static_cast<VkSwapchainKHR>(renderer.getRenderWindow()->getSwapchain()));
         draw();
@@ -220,4 +230,131 @@ void testForwardResolution(Application& app, const std::function<void()>& draw) 
     auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
     auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
     vk::Render::ForwardFrameTest::checkResolution(renderer, forward, draw);
+}
+
+void testHdrPresentation(Application& app, const char* title) {
+    namespace gfx = lug::Graphics;
+    namespace vk = gfx::Vulkan;
+    using vk::Render::ForwardFrameTest;
+    using vk::Render::ImageReadback;
+    auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
+    auto& window = *renderer.getRenderWindow();
+    auto& view = static_cast<vk::Render::View&>(*window.getRenderViews().front());
+    const bool msaa = renderer.getAntialiasing() != gfx::Renderer::Antialiasing::NoAA;
+    ImageReadback readback(renderer.getDevice());
+    view.setClearColor({0.03125f, 0.0625f, 0.125f});
+    const auto draw = [&](SwapchainStep step = {}) {
+        app.getInput().beginFrame();
+        if (step.minimum) {
+            beginSwapchainFrame(app, title, step);
+        } else {
+            lug::Window::Event event;
+            while (window.pollEvent(event)) CHECK(event.type != lug::Window::Event::Type::Close);
+            CHECK(renderer.beginFrame(lug::System::Time{16667}) == gfx::FrameStatus::Ready);
+        }
+        // One physical pixel near the bottom right, beyond the reduced scene.
+        const auto extent = window.getSwapchain().getExtent();
+        const auto mx = extent.width - 20, my = extent.height - 20;
+        ImGui::GetForegroundDrawList()->AddRectFilled({float(mx), float(my)}, {float(mx + 1), float(my + 1)}, IM_COL32(255, 0, 255, 255));
+        auto image = vk::Render::captureGuiFrame(window, readback);
+        CHECK(image.width == extent.width && image.height == extent.height);
+        for (uint32_t y = my - 1; y <= my + 1; ++y) {
+            for (uint32_t x = mx - 1; x <= mx + 1; ++x) {
+                std::array<float, 4> c;
+                CHECK(image.rgba(x, y, c));
+                CHECK((c[0] == 1.f && c[1] == 0.f && c[2] == 1.f) == (x == mx && y == my));
+            }
+        }
+        return image;
+    };
+    const auto corners = [](const ImageReadback::Pixels& image, VkRect2D area, const lug::Math::Vec3f& clear) {
+        const auto left = static_cast<uint32_t>(area.offset.x);
+        const auto top = static_cast<uint32_t>(area.offset.y);
+        for (auto x : {left, left + area.extent.width - 1}) {
+            for (auto y : {top, top + area.extent.height - 1}) {
+                std::array<float, 4> c;
+                CHECK(image.rgba(x, y, c));
+                for (uint8_t i = 0; i < 3; ++i) {
+                    CHECK(std::abs(c[i] * 255.f - pbr::evaluateOutput(clear(i), 0.).sdr) <= 1.f);
+                }
+            }
+        }
+    };
+
+    const VkRect2D full{{0, 0}, {1280, 720}};
+    renderer.isBloomEnabled(false);
+    const auto reference = draw();
+    corners(reference, full, view.getClearColor());
+    if (!msaa) {
+        for (double scale : {0.75, 2.0 / 3.0, 0.5}) {
+            ForwardFrameTest::setScale(renderer, view, scale);
+            for (bool bloom : {false, true}) {
+                renderer.isBloomEnabled(bloom);
+                const auto image = draw();
+                corners(image, full, view.getClearColor());
+                if (scale == 0.5) {
+                    // Nearest magnification would repeat the same texel in every 2x2 block.
+                    size_t varying = 0;
+                    for (size_t y = 0; y < image.height; y += 2) {
+                        for (size_t x = 0; x < image.width; x += 2) {
+                            const auto* p = image.bytes.data() + 4 * (y * image.width + x);
+                            if (!std::equal(p, p + 3, p + 4)) ++varying;
+                        }
+                    }
+                    CHECK(varying > 1); // Exclude the single GUI marker.
+                    std::cout << "HDR 2x varying horizontal pairs=" << varying << '\n';
+                }
+                std::cout << "PASS HDR scale=" << scale << " bloom=" << bloom << " corners and 1px GUI\n";
+            }
+        }
+        renderer.isBloomEnabled(false);
+        // Use a non-integral ratio to expose drift on resize and restore.
+        ForwardFrameTest::setScale(renderer, view, 2.0 / 3.0);
+        const auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
+        for (const auto step : {SwapchainStep{2, 853, 481}, SwapchainStep{3, 0, 0, true}, SwapchainStep{2, 1280, 720}}) {
+            const auto image = draw(step);
+            const auto extent = forward.getSceneOffscreenImage(0).getExtent();
+            CHECK(extent.width == image.width * 2 / 3 && extent.height == image.height * 2 / 3);
+            corners(image, {{0, 0}, {image.width, image.height}}, view.getClearColor());
+            std::cout << "PASS resize/restore " << extent.width << 'x' << extent.height
+                      << " -> " << image.width << 'x' << image.height << '\n';
+        }
+        ForwardFrameTest::setScale(renderer, view, 1.0);
+        CHECK(draw().bytes == reference.bytes);
+    }
+
+    // An inset view must cover precisely its rectangle and leave the first view intact.
+    gfx::Builder::Camera builder(renderer);
+    builder.setFovY(45.f);
+    builder.setZNear(0.1f);
+    builder.setZFar(100.f);
+    auto& scene = view.getCamera()->getParent()->getScene();
+    auto* node = scene.createSceneNode("inset camera");
+    auto info = view.getInfo();
+    info.camera = builder.build();
+    CHECK(node && info.camera);
+    scene.getRoot().attachChild(*node);
+    node->attachCamera(info.camera);
+    node->setPosition({0.f, 0.f, 32.f});
+    info.viewport.offset = {0.25f, 0.25f};
+    info.viewport.extent = {0.5f, 0.5f};
+    auto* inset = static_cast<vk::Render::View*>(window.createView(info));
+    CHECK(inset);
+    inset->setClearColor({0.25f, 0.125f, 0.0625f});
+    for (double scale : {1.0, 0.5}) {
+        if (scale != 1.0) {
+            if (msaa) break;
+            ForwardFrameTest::setScale(renderer, *inset, scale);
+        }
+        const auto image = draw();
+        corners(image, {{320, 180}, {640, 360}}, inset->getClearColor());
+        for (size_t y = 0; y < image.height; ++y) {
+            const auto* row = image.bytes.data() + 4 * y * image.width;
+            const auto* ref = reference.bytes.data() + 4 * y * image.width;
+            const bool inside = y >= 180 && y < 540;
+            CHECK(std::equal(row, row + 4 * (inside ? 320 : 1280), ref));
+            if (inside) CHECK(std::equal(row + 4 * 960, row + 4 * 1280, ref + 4 * 960));
+        }
+        std::cout << "PASS inset scale=" << scale << " MSAA=" << msaa << " unchanged outside 640x360 at 320,180\n";
+    }
 }

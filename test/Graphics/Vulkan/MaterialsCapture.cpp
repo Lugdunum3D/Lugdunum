@@ -289,6 +289,10 @@ int run(int argc, char* argv[]) {
     CHECK(capture.isSupported() && capture.getState() == State::Idle);
 
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--hdr-presentation")) {
+        testHdrPresentation(app, title);
+        return 0;
+    }
     if (option("--swapchain-resources")) {
         testSwapchainResources(app, title);
         return 0;
