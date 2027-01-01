@@ -53,6 +53,9 @@ public:
     // Weight generated sRGB colors by linear alpha. Does not enable generation or change alpha.
     void setAlphaWeightedMipmaps(bool enabled) { _alphaWeightedMipmaps = enabled; }
 
+    // Effective texture-space threshold for alpha-weighted sRGB mipmaps. Disabled outside (0, 1).
+    void setAlphaCoverageCutoff(float cutoff) { _alphaCoverageCutoff = cutoff; }
+
     void setMagFilter(Render::Texture::Filter magFilter);
     void setMinFilter(Render::Texture::Filter minFilter);
     void setMipMapFilter(Render::Texture::Filter mipMapFilter);
@@ -81,6 +84,7 @@ protected:
     uint32_t _mipLevels{1};
     bool _generateMipmaps{false};
     bool _alphaWeightedMipmaps{false};
+    float _alphaCoverageCutoff{0.0f};
 
     Render::Texture::Filter _magFilter{Render::Texture::Filter::Nearest};
     Render::Texture::Filter _minFilter{Render::Texture::Filter::Nearest};

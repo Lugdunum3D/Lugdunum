@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <vector>
 
 #include <gltf2/glTF2.hpp>
@@ -26,7 +27,7 @@ private:
     struct LoadedAssets {
         struct TextureVariants {
             Resource::SharedPtr<Render::Texture> color;
-            Resource::SharedPtr<Render::Texture> maskedColor;
+            std::map<float, Resource::SharedPtr<Render::Texture>> maskedColors;
             Resource::SharedPtr<Render::Texture> data;
         };
         std::vector<TextureVariants> textures;
@@ -55,7 +56,7 @@ public:
 
 private:
     Resource::SharedPtr<Render::Texture> createTexture(Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets,
-                                                       int32_t index, TextureUsage usage = TextureUsage::Data);
+                                                       int32_t index, TextureUsage usage = TextureUsage::Data, float cutoff = 0.0f);
     Resource::SharedPtr<Render::Material> createMaterial(Renderer& renderer, const gltf2::Asset& asset, GltfLoader::LoadedAssets& loadedAssets, int32_t index);
     Resource::SharedPtr<Render::Material> createDefaultMaterial(Renderer& renderer, GltfLoader::LoadedAssets& loadedAssets);
     Resource::SharedPtr<Render::Mesh> createMesh(Renderer& renderer, const gltf2::Asset& asset, GltfLoader::LoadedAssets& loadedAssets, int32_t index);

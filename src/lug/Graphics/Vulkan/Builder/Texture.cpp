@@ -301,7 +301,11 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             );
 
             if (generate) {
-                if (!mipmaps.record(renderer, texture->_image, commandBuffer, builder._alphaWeightedMipmaps)) {
+                constexpr auto repeat = Render::Texture::WrappingMode::Repeat;
+                const uint32_t repeatMask = (builder._wrapS == repeat ? 1u : 0u) | (builder._wrapT == repeat ? 2u : 0u);
+                const float cutoff = builder._minFilter == Render::Texture::Filter::Linear ? builder._alphaCoverageCutoff : 0.0f;
+                if (!mipmaps.record(renderer, texture->_image, commandBuffer, builder._alphaWeightedMipmaps,
+                                    cutoff, repeatMask)) {
                     LUG_LOG.error("Vulkan::Texture::build: cannot record mipmaps for '{}' ({}x{}, {})",
                                   builder._name, builder._width, builder._height, API::RTTI::toStr(sampledFormat));
                     return nullptr;

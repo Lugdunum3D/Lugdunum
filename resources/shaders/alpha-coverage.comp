@@ -1,0 +1,83 @@
+#version 450
+
+// Run after the whole chain has been filtered. Never feed corrected alpha back into RGB.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, rgba8) uniform image2D levelImage;
+layout(std430, binding = 1) buffer Search {
+    uint covered;
+    float target;
+    float bestError;
+    int best;
+    int candidate;
+    int stepSize;
+};
+layout(push_constant) uniform Parameters { uint phase; float cutoff; uint repeatMask; uint level; };
+const uint RESET = 0u, COUNT = 1u, COMPARE = 2u, APPLY = 3u;
+shared uint groupCount;
+
+// Search in UNORM8 steps, preserving fully transparent and fully opaque texels.
+float adjust(float a, int delta) {
+    return a == 0.0 || a == 1.0 ? a : clamp(a + float(delta) / 255.0, 0.0, 1.0);
+}
+
+uint countCell(ivec2 p, ivec2 size, int n) {
+    // With only one tap, sample the texel centre instead of one side of a clamped seam.
+    if (n == 1) return adjust(imageLoad(levelImage, p).a, candidate) >= cutoff ? 1u : 0u;
+    ivec2 q = (p + 1) % size;
+    vec4 a = vec4(adjust(imageLoad(levelImage, p).a, candidate),
+                  adjust(imageLoad(levelImage, ivec2(q.x, p.y)).a, candidate),
+                  adjust(imageLoad(levelImage, ivec2(p.x, q.y)).a, candidate),
+                  adjust(imageLoad(levelImage, q).a, candidate));
+    if (all(greaterThanEqual(a, vec4(cutoff)))) return uint(n * n);
+    if (all(lessThan(a, vec4(cutoff)))) return 0u;
+
+    // At a clamped/mirrored seam the two half cells each sample their own edge.
+    bool edgeX = q.x == 0 && (repeatMask & 1u) == 0u;
+    bool edgeY = q.y == 0 && (repeatMask & 2u) == 0u;
+    uint hits = 0u;
+    for (int y = 0; y < n; ++y) {
+        float v = (float(y) + 0.5) / float(n);
+        vec2 row = mix(a.xy, a.zw, edgeY ? step(0.5, v) : v);
+        for (int x = 0; x < n; ++x) {
+            float u = (float(x) + 0.5) / float(n);
+            if (mix(row.x, row.y, edgeX ? step(0.5, u) : u) >= cutoff) ++hits;
+        }
+    }
+    return hits;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(levelImage);
+    // Keep the global counter within 32 bits for large images.
+    float area = float(size.x) * float(size.y);
+    int n = area < 268435456.0 ? 4 : (area < 1073741824.0 ? 2 : 1);
+    if (phase == COUNT) {
+        if (gl_LocalInvocationIndex == 0) groupCount = 0u;
+        barrier();
+        if (all(lessThan(p, size))) atomicAdd(groupCount, countCell(p, size, n));
+        barrier();
+        if (gl_LocalInvocationIndex == 0) atomicAdd(covered, groupCount);
+    } else if (phase == APPLY) {
+        if (best == 0 || any(greaterThanEqual(p, size))) return;
+        vec4 c = imageLoad(levelImage, p);
+        imageStore(levelImage, p, vec4(c.rgb, adjust(c.a, best)));
+    } else if (gl_LocalInvocationIndex == 0) {
+        if (phase == RESET) {
+            bestError = 2.0;
+            candidate = best = 0;
+            stepSize = 128;
+        } else if (phase == COMPARE) {
+            float coverage = float(covered) / (area * float(n * n));
+            if (level == 0u) target = coverage;
+            float error = abs(coverage - target);
+            if (error < bestError || (error == bestError && abs(candidate) < abs(best))) {
+                bestError = error;
+                best = candidate;
+            }
+            candidate += coverage < target ? stepSize : -stepSize;
+            stepSize /= 2;
+        }
+        covered = 0u;
+    }
+}
