@@ -63,7 +63,7 @@ bool Mipmaps::prepare(Renderer& renderer, VkFormat format, uint32_t width, uint3
     return true;
 }
 
-bool Mipmaps::record(Renderer& renderer, const API::Image& image, const API::CommandBuffer& commands) {
+bool Mipmaps::record(Renderer& renderer, const API::Image& image, const API::CommandBuffer& commands, bool alphaWeighted) {
     // The upload has initialized level zero and placed the whole chain in TRANSFER_DST.
     const auto barrier = [&](uint32_t first, uint32_t count, VkImageLayout oldLayout, VkImageLayout newLayout,
                              VkAccessFlags src, VkAccessFlags dst, VkPipelineStageFlags from, VkPipelineStageFlags to) {
@@ -105,8 +105,9 @@ bool Mipmaps::record(Renderer& renderer, const API::Image& image, const API::Com
     barrier(0, _levels, dst, general, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
             transfer, compute);
     commands.bindPipeline(*pipeline);
-    const uint32_t srgb = _srgb ? 1 : 0;
-    commands.pushConstants({static_cast<VkPipelineLayout>(layout), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(srgb), &srgb});
+    // mipmap.comp reads one uniform mode for the whole chain. Data maps always use a linear average.
+    const uint32_t filter = _srgb ? (alphaWeighted ? 2u : 1u) : 0u;
+    commands.pushConstants({static_cast<VkPipelineLayout>(layout), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(filter), &filter});
     for (uint32_t level = 1; level < _levels; ++level) {
         _sets.push_back(renderer.getDescriptorSetAllocator().allocate(layout.getDescriptorSetLayouts().front()));
         if (!_sets.back()) return false;

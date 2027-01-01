@@ -125,7 +125,9 @@ if(BUILD_GPU_TESTS)
         target_link_libraries(lug-mipmap-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
         add_dependencies(lug-mipmap-tests lug-sample-shaders)
         set_target_properties(lug-mipmap-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")
-        add_test(NAME graphics.mipmaps COMMAND lug-mipmap-tests "${PROJECT_BINARY_DIR}/samples/compiled-shaders/")
+        add_test(NAME graphics.mipmaps COMMAND lug-mipmap-tests
+            "${PROJECT_BINARY_DIR}/samples/compiled-shaders/"
+            "${PROJECT_SOURCE_DIR}/test/Graphics/Vulkan/cutout/cutout.gltf")
         set_tests_properties(graphics.mipmaps PROPERTIES
             LABELS "gpu;vulkan" TIMEOUT 60 RUN_SERIAL TRUE
             FAIL_REGULAR_EXPRESSION "${validation_failures}")

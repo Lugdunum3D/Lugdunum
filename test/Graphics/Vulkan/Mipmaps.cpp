@@ -8,8 +8,11 @@
 #include <vector>
 
 #include <lug/Graphics/Builder/Texture.hpp>
+#include <lug/Graphics/GltfLoader.hpp>
 #include <lug/Graphics/Graphics.hpp>
 #include <lug/Graphics/ResourceManager.hpp>
+#include <lug/Graphics/Scene/Node.hpp>
+#include <lug/Graphics/Scene/Scene.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/CommandPool.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Fence.hpp>
@@ -53,23 +56,28 @@ double overlap(unsigned a, unsigned n, unsigned b, unsigned m) {
     return std::max(0., std::min(double(a + 1) / n, double(b + 1) / m) - std::max(double(a) / n, double(b) / m));
 }
 
-void checkReduction(const Readback::Pixels& src, const Readback::Pixels& dst, bool srgb) {
+void checkReduction(const Readback::Pixels& src, const Readback::Pixels& dst, bool srgb, bool weighted) {
     for (unsigned y = 0; y < dst.height; ++y) for (unsigned x = 0; x < dst.width; ++x) {
         for (unsigned c = 0; c < 4; ++c) {
-            double value = 0;
+            double value = 0, premultiplied = 0, opacity = 0;
             for (unsigned j = 0; j < src.height; ++j) for (unsigned i = 0; i < src.width; ++i) {
-                double v = src.bytes[4 * (i + j * src.width) + c] / 255.;
+                const auto offset = 4 * (i + j * src.width);
+                double v = src.bytes[offset + c] / 255.;
                 if (srgb && c != 3) v = v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4);
-                value += v * overlap(x, dst.width, i, src.width) * overlap(y, dst.height, j, src.height);
+                const double area = overlap(x, dst.width, i, src.width) * overlap(y, dst.height, j, src.height);
+                const double alpha = src.bytes[offset + 3] / 255.;
+                value += v * area;
+                premultiplied += v * alpha * area;
+                opacity += alpha * area;
             }
-            value *= dst.width * dst.height;
+            value = weighted && srgb && c != 3 && opacity > 0 ? premultiplied / opacity : value * dst.width * dst.height;
             if (srgb && c != 3) value = value <= .0031308 ? value * 12.92 : 1.055 * std::pow(value, 1 / 2.4) - .055;
             CHECK(std::abs(dst.bytes[4 * (x + y * dst.width) + c] - std::round(value * 255)) <= 1);
         }
     }
 }
 
-void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate = true) {
+void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate = true, bool weighted = false) {
     std::vector<uint8_t> data(w * h * 4);
     for (unsigned y = 0; y < h; ++y) for (unsigned x = 0; x < w; ++x) {
         auto* p = &data[4 * (y * w + x)];
@@ -79,6 +87,7 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
     }
     lug::Graphics::Builder::Texture builder(renderer);
     builder.setGenerateMipmaps(generate);
+    builder.setAlphaWeightedMipmaps(weighted);
     const auto format = srgb ? Format::R8G8B8A8_SRGB : Format::R8G8B8A8_UNORM;
     CHECK(builder.addLayer(w, h, format, data.data()));
     const auto sets = renderer.getDescriptorSetAllocator().getStats().descriptorSets;
@@ -99,13 +108,67 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
         auto next = read(renderer.getDevice(), image, level);
         CHECK(previous.width > 1 || previous.height > 1);
         CHECK(next.width == std::max(1u, previous.width / 2) && next.height == std::max(1u, previous.height / 2));
-        checkReduction(previous, next, srgb);
+        checkReduction(previous, next, srgb, weighted);
         previous = std::move(next);
     }
     CHECK(previous.width == 1 && previous.height == 1);
     std::cout << "PASS compute" << (srgb ? " sRGB " : " UNORM ") << w << "x" << h
               << ", levels=" << image.getMipLevels() << ", red=" << int(previous.bytes[0])
               << ", alpha=" << int(previous.bytes[3]) << '\n';
+}
+
+void checkCutout(Renderer& renderer) {
+    // Each pair reduces to one texel. Hidden magenta, zero alpha, faint alpha and opaque colors.
+    const uint8_t pixels[]{
+        0, 255, 0, 255, 255, 0, 255, 0,   255, 0, 0, 0, 0, 0, 255, 0,
+        255, 0, 0, 1, 0, 0, 255, 2,       255, 0, 0, 255, 0, 0, 255, 255
+    };
+    auto reduce = [&](bool weighted) {
+        lug::Graphics::Builder::Texture builder(renderer);
+        builder.setGenerateMipmaps(true);
+        builder.setAlphaWeightedMipmaps(weighted);
+        CHECK(builder.addLayer(8, 1, Format::R8G8B8A8_SRGB, pixels));
+        auto texture = builder.build();
+        CHECK(texture);
+        return read(renderer.getDevice(), static_cast<const Render::Texture&>(*texture.get()).getImage(), 1);
+    };
+    const auto mask = reduce(true);
+    const auto ordinary = reduce(false);
+    CHECK(mask.bytes.size() == 16 && ordinary.bytes.size() == 16);
+    CHECK(mask.bytes[0] == 0 && mask.bytes[1] == 255 && mask.bytes[2] == 0);
+    CHECK(ordinary.bytes[0] > 180 && ordinary.bytes[1] > 180 && ordinary.bytes[2] > 180);
+    CHECK(std::abs(int(mask.bytes[8]) - 156) <= 1 && mask.bytes[9] == 0 && std::abs(int(mask.bytes[10]) - 213) <= 1);
+    for (size_t i = 0; i < 16; ++i) {
+        if (i % 4 == 3 || (i >= 4 && i < 8) || i >= 12) CHECK(mask.bytes[i] == ordinary.bytes[i]);
+    }
+    std::cout << "PASS cutout RGB, zero/low alpha, opaque footprints and unchanged alpha\n";
+}
+
+void checkTextureRoles(Renderer& renderer, const char* fixture) {
+    namespace G = lug::Graphics;
+    G::GltfLoader loader(renderer);
+    auto scene = G::Resource::SharedPtr<G::Scene::Scene>::cast(loader.loadFile(fixture));
+    CHECK(scene && scene->getRoot().getChildren().size() == 1);
+    const auto* node = static_cast<G::Scene::Node*>(scene->getRoot().getChildren()[0]);
+    CHECK(node->getMeshInstance());
+    const auto& materials = node->getMeshInstance()->materials;
+    CHECK(materials.size() == 4);
+    const auto* plain = materials[0]->getBaseColorTexture().texture.get();
+    const auto* mask = materials[1]->getBaseColorTexture().texture.get();
+    const auto* data = materials[1]->getOcclusionTexture().texture.get();
+    CHECK(plain && mask && data && plain != mask);
+    CHECK(plain == materials[1]->getEmissiveTexture().texture.get());
+    CHECK(mask == materials[2]->getBaseColorTexture().texture.get());
+    CHECK(plain == materials[3]->getBaseColorTexture().texture.get());
+    CHECK(data->getFormat() == Format::R8G8B8A8_UNORM);
+    CHECK(plain->getFormat() == Format::R8G8B8A8_SRGB && mask->getFormat() == plain->getFormat());
+
+    // One opaque green texel and three transparent magenta texels.
+    const auto& image = static_cast<const Render::Texture&>(*mask).getImage();
+    const auto mip = read(renderer.getDevice(), image, 1);
+    CHECK(mip.bytes.size() == 4);
+    CHECK(mip.bytes[0] == 0 && mip.bytes[1] == 255 && mip.bytes[2] == 0 && mip.bytes[3] == 64);
+    std::cout << "PASS glTF shared texture roles and cutoffs\n";
 }
 
 void checkRejected(Renderer& renderer, const char* name, uint32_t width, uint32_t height, Format format) {
@@ -162,7 +225,8 @@ void checkMissingShader(Renderer& renderer, const std::string& source) {
     std::cout << "PASS single level, explicit levels, missing shader, retry and pipeline reuse\n";
 }
 
-void run(const char* root, bool shader) {
+void run(const char* root, const char* fixture) {
+    const bool shader = fixture != nullptr;
     lug::Graphics::Graphics graphics{"Mipmaps", {1, 0, 0}};
     lug::Graphics::Graphics::InitInfo info{};
     info.rendererType = lug::Graphics::Renderer::Type::Vulkan;
@@ -183,6 +247,13 @@ void run(const char* root, bool shader) {
         check(renderer, 1, 17, srgb);
         check(renderer, 31, 1, srgb);
     }
+    // Same image and pipeline with different filter policies. UNORM must ignore the request.
+    check(renderer, 7, 5, true, true, true);
+    check(renderer, 1, 17, true, true, true);
+    check(renderer, 7, 5, false, true, true);
+    check(renderer, 7, 5, true, false, true);
+    checkCutout(renderer);
+    checkTextureRoles(renderer, fixture);
     // Use a valid cached pipeline so only the oversized image can cause this rejection.
     const auto limit = renderer.getPhysicalDeviceInfo()->properties.limits.maxImageDimension2D;
     checkRejected(renderer, "oversized", limit + 1, 1, Format::R8G8B8A8_UNORM);
@@ -195,9 +266,9 @@ void run(const char* root, bool shader) {
 int main(int argc, char** argv) {
     LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
     try {
-        CHECK(argc == 2);
-        run(argv[1], true);
-        run(argv[1], false);
+        CHECK(argc == 3);
+        run(argv[1], argv[2]);
+        run(argv[1], nullptr);
         const auto stats = API::DeviceMemory::getStats();
         CHECK(stats.live == 0 && stats.bytes == 0);
     } catch (const std::exception& error) {

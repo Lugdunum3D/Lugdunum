@@ -21,9 +21,12 @@ class Renderer;
  */
 class LUG_GRAPHICS_API GltfLoader final : public Loader {
 private:
+    enum class TextureUsage { Data, Color, MaskedColor };
+
     struct LoadedAssets {
         struct TextureVariants {
             Resource::SharedPtr<Render::Texture> color;
+            Resource::SharedPtr<Render::Texture> maskedColor;
             Resource::SharedPtr<Render::Texture> data;
         };
         std::vector<TextureVariants> textures;
@@ -51,7 +54,8 @@ public:
     Resource::SharedPtr<Resource> loadFile(const std::string& filename) override final;
 
 private:
-    Resource::SharedPtr<Render::Texture> createTexture(Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets, int32_t index, bool srgb = false);
+    Resource::SharedPtr<Render::Texture> createTexture(Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets,
+                                                       int32_t index, TextureUsage usage = TextureUsage::Data);
     Resource::SharedPtr<Render::Material> createMaterial(Renderer& renderer, const gltf2::Asset& asset, GltfLoader::LoadedAssets& loadedAssets, int32_t index);
     Resource::SharedPtr<Render::Material> createDefaultMaterial(Renderer& renderer, GltfLoader::LoadedAssets& loadedAssets);
     Resource::SharedPtr<Render::Mesh> createMesh(Renderer& renderer, const gltf2::Asset& asset, GltfLoader::LoadedAssets& loadedAssets, int32_t index);
