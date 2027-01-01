@@ -54,8 +54,9 @@ bool Device::build(API::Device& device, VkResult* returnResult) {
         queueCreateInfos.push_back(std::move(queueCreateInfo));
     }
 
-    // Only enable features requested by the loaded modules.
-    const VkPhysicalDeviceFeatures2 enabled{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, nullptr, _features};
+    VkPhysicalDeviceShaderFloat16Int8Features half{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    half.shaderFloat16 = _shaderFloat16;
+    const VkPhysicalDeviceFeatures2 enabled{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, _shaderFloat16 ? &half : nullptr, _features};
     const VkDeviceCreateInfo createInfo{
         /* createInfo.sType */ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         /* createInfo.pNext */ &enabled,

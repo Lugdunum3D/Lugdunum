@@ -102,7 +102,7 @@ The first build fetches the required parts of [FidelityFX SDK 1.1.4](https://git
 
 To reuse an existing SDK Git checkout, add `-DLUG_FSR_SDK_DIR=C:/path/to/FidelityFX-SDK` when configuring. The checkout must contain the pinned commit and required Git objects. CMake reads the committed sources into the build directory and leaves local changes untouched. This avoids the AMD download. vcpkg still needs its dependencies or a populated cache.
 
-The engine and samples receive `amd_fidelityfx_vk.dll` and `LICENSE-FidelityFX.txt`. The test loads the DLL and verifies the provider version through a Vulkan context. Enabling this build option leaves rendering and anti-aliasing unchanged.
+CMake copies `amd_fidelityfx_vk.dll` and `LICENSE-FidelityFX.txt` to the engine and sample output directories. The Vulkan renderer loads the DLL from the executable directory. If the DLL or a required GPU capability is missing, the renderer continues on the selected GPU with FSR unavailable. On a compatible GPU, the headless test verifies the provider version and creates and destroys an FSR 3.1.4 context before and after device recreation. Rendering and anti-aliasing remain unchanged.
 
 ### 5. Build and run a sample
 

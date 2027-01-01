@@ -39,6 +39,7 @@ public:
     // Setters
     void setExtensions(const std::vector<const char*>& extensions);
     void setFeatures(VkPhysicalDeviceFeatures features);
+    void setShaderFloat16(bool enabled) { _shaderFloat16 = enabled; }
 
     uint8_t addQueues(VkQueueFlags queueFlags, const std::vector<std::string>& queuesNames);
 
@@ -55,6 +56,7 @@ private:
     // We don't have layers because it's deprecated
     std::vector<const char*> _extensions;
     VkPhysicalDeviceFeatures _features{};
+    bool _shaderFloat16{false};
 
     std::vector<QueueFamily> _queueFamiliesInfos;
 };
