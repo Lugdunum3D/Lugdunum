@@ -87,7 +87,7 @@ public:
     const API::Instance& getInstance() const;
     API::Device& getDevice();
     const API::Device& getDevice() const;
-    API::ComputePipeline* getMipmapPipeline();
+    API::ComputePipeline* getMipmapPipeline(bool coverage = false);
     float getTextureAnisotropy() const;
     bool usesShadowComparison() const { return _shadowComparison; }
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
@@ -143,6 +143,7 @@ private:
     API::Instance _instance{};
     API::Device _device{};
     std::unique_ptr<API::ComputePipeline> _mipmapPipeline;
+    std::unique_ptr<API::ComputePipeline> _coveragePipeline;
     bool _shadowComparison{false};
     Render::DescriptorSetAllocator _descriptorSetAllocator{_device};
     std::unique_ptr<Render::Technique::ForwardPools> _forwardPools;

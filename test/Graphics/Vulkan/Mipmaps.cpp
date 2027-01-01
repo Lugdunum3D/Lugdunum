@@ -117,6 +117,73 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
               << ", alpha=" << int(previous.bytes[3]) << '\n';
 }
 
+// Integrate at independent UV positions, with a finer grid than the compute pass.
+double coverage(const Readback::Pixels& p, double cutoff, bool repeat) {
+    const auto alpha = [&](int x, int y) {
+        const auto address = [repeat](int i, int n) { return repeat ? (i + n) % n : std::max(0, std::min(i, n - 1)); };
+        return p.bytes[4 * (address(x, p.width) + p.width * address(y, p.height)) + 3] / 255.;
+    };
+    unsigned count = 0;
+    for (unsigned j = 0; j < p.height * 16; ++j) for (unsigned i = 0; i < p.width * 16; ++i) {
+        const double u = (i + .5) / 16 - .5, v = (j + .5) / 16 - .5;
+        const int x = int(std::floor(u)), y = int(std::floor(v));
+        const auto row = [&](int k) { return alpha(x, k) * (1 - (u - x)) + alpha(x + 1, k) * (u - x); };
+        if (row(y) * (1 - (v - y)) + row(y + 1) * (v - y) >= cutoff) ++count;
+    }
+    return count / (256. * p.width * p.height);
+}
+
+void checkCoverage(Renderer& renderer, bool repeat) {
+    constexpr unsigned width = 63, height = 49;
+    std::vector<uint8_t> pixels(width * height * 4);
+    for (unsigned y = 0; y < height; ++y) for (unsigned x = 0; x < width; ++x) {
+        auto* p = &pixels[4 * (x + y * width)];
+        p[0] = uint8_t(3 * x);
+        p[1] = uint8_t(4 * y);
+        p[2] = 157;
+        const unsigned band = (x + y / 3) % 13;
+        p[3] = band < 5 ? 255 : (repeat && band == 5 ? 96 : 0);
+    }
+    const auto make = [&](float cutoff) {
+        lug::Graphics::Builder::Texture builder(renderer);
+        builder.setGenerateMipmaps(true);
+        builder.setAlphaWeightedMipmaps(true);
+        builder.setAlphaCoverageCutoff(cutoff);
+        if (repeat) {
+            builder.setWrapS(Render::Texture::WrappingMode::Repeat);
+            builder.setWrapT(Render::Texture::WrappingMode::Repeat);
+        }
+        CHECK(builder.addLayer(width, height, Format::R8G8B8A8_SRGB, pixels.data()));
+        return builder.build();
+    };
+    const auto original = make(0);
+    CHECK(original);
+    const auto& plain = static_cast<const Render::Texture&>(*original.get()).getImage();
+    const auto& device = renderer.getDevice();
+    for (float cutoff : {.25f, .5f, .75f}) {
+        const auto corrected = make(cutoff);
+        CHECK(corrected);
+        const auto& image = static_cast<const Render::Texture&>(*corrected.get()).getImage();
+        const auto base = read(device, image, 0);
+        CHECK(base.bytes == pixels);
+        const double target = coverage(base, cutoff, repeat);
+        double before = 0, after = 0;
+        for (unsigned i = 1; i < image.getMipLevels(); ++i) {
+            const auto a = read(device, plain, i);
+            const auto b = read(device, image, i);
+            for (size_t k = 0; k < a.bytes.size(); ++k) {
+                if (k % 4 != 3 || a.bytes[k] == 0 || a.bytes[k] == 255 || i + 1 == image.getMipLevels()) {
+                    CHECK(a.bytes[k] == b.bytes[k]);
+                }
+            }
+            before += std::abs(coverage(a, cutoff, repeat) - target);
+            after += std::abs(coverage(b, cutoff, repeat) - target);
+        }
+        std::cout << "Coverage " << cutoff << " repeat=" << repeat << " absolute error sum " << before << " -> " << after << '\n';
+        CHECK(after < before * .8);
+    }
+}
+
 void checkCutout(Renderer& renderer) {
     // Each pair reduces to one texel. Hidden magenta, zero alpha, faint alpha and opaque colors.
     const uint8_t pixels[]{
@@ -152,13 +219,14 @@ void checkTextureRoles(Renderer& renderer, const char* fixture) {
     const auto* node = static_cast<G::Scene::Node*>(scene->getRoot().getChildren()[0]);
     CHECK(node->getMeshInstance());
     const auto& materials = node->getMeshInstance()->materials;
-    CHECK(materials.size() == 4);
+    CHECK(materials.size() == 5);
     const auto* plain = materials[0]->getBaseColorTexture().texture.get();
     const auto* mask = materials[1]->getBaseColorTexture().texture.get();
     const auto* data = materials[1]->getOcclusionTexture().texture.get();
     CHECK(plain && mask && data && plain != mask);
     CHECK(plain == materials[1]->getEmissiveTexture().texture.get());
-    CHECK(mask == materials[2]->getBaseColorTexture().texture.get());
+    CHECK(mask != materials[2]->getBaseColorTexture().texture.get());
+    CHECK(mask == materials[4]->getBaseColorTexture().texture.get()); // 0.125 / 0.5 == 0.25
     CHECK(plain == materials[3]->getBaseColorTexture().texture.get());
     CHECK(data->getFormat() == Format::R8G8B8A8_UNORM);
     CHECK(plain->getFormat() == Format::R8G8B8A8_SRGB && mask->getFormat() == plain->getFormat());
@@ -171,13 +239,15 @@ void checkTextureRoles(Renderer& renderer, const char* fixture) {
     std::cout << "PASS glTF shared texture roles and cutoffs\n";
 }
 
-void checkRejected(Renderer& renderer, const char* name, uint32_t width, uint32_t height, Format format) {
+void checkRejected(Renderer& renderer, const char* name, uint32_t width, uint32_t height, Format format, bool coverageEnabled = false) {
     const auto memory = API::DeviceMemory::getStats();
     const auto resources = renderer.getResourceManager()->getStats().total;
     const auto sets = renderer.getDescriptorSetAllocator().getStats().descriptorSets;
     const std::vector<uint8_t> pixels(size_t(width) * height * 4);
     lug::Graphics::Builder::Texture builder(renderer);
     builder.setName(name);
+    builder.setAlphaWeightedMipmaps(coverageEnabled);
+    if (coverageEnabled) builder.setAlphaCoverageCutoff(.5f);
     builder.setGenerateMipmaps(true);
     CHECK(builder.addLayer(width, height, format, pixels.data()));
     CHECK(!builder.build());
@@ -221,7 +291,8 @@ void checkMissingShader(Renderer& renderer, const std::string& source) {
         CHECK(renderer.getMipmapPipeline());
     }
     CHECK(!std::ifstream(path, std::ios::binary));
-    check(renderer, 7, 5, true);
+    checkRejected(renderer, "missing-coverage", 7, 5, Format::R8G8B8A8_SRGB, true);
+    check(renderer, 7, 5, true, true, true);
     std::cout << "PASS single level, explicit levels, missing shader, retry and pipeline reuse\n";
 }
 
@@ -253,6 +324,8 @@ void run(const char* root, const char* fixture) {
     check(renderer, 7, 5, false, true, true);
     check(renderer, 7, 5, true, false, true);
     checkCutout(renderer);
+    checkCoverage(renderer, false);
+    checkCoverage(renderer, true);
     checkTextureRoles(renderer, fixture);
     // Use a valid cached pipeline so only the oversized image can cause this rejection.
     const auto limit = renderer.getPhysicalDeviceInfo()->properties.limits.maxImageDimension2D;

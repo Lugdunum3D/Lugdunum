@@ -113,7 +113,7 @@ static uint32_t getAttributeSize(const gltf2::Accessor& accessor) {
 }
 
 Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
-    Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets, int32_t index, TextureUsage usage) {
+    Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets, int32_t index, TextureUsage usage, float cutoff) {
     if (index < 0 || size_t(index) >= asset.textures.size()) return nullptr;
     const auto& gltfTexture = asset.textures[index];
     if (gltfTexture.source < 0 || size_t(gltfTexture.source) >= asset.images.size() ||
@@ -127,9 +127,11 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     const bool srgb = usage != TextureUsage::Data;
     const bool weighted = mipmapped && usage == TextureUsage::MaskedColor;
 
-    // Only generated RGB levels differ. A material's cutoff never enters the filter.
     auto& variants = loadedAssets.textures[index];
-    auto& cached = !srgb ? variants.data : (weighted ? variants.maskedColor : variants.color);
+    if (weighted && variants.color && variants.color->getWidth() == 1 && variants.color->getHeight() == 1) {
+        return variants.color;
+    }
+    auto& cached = !srgb ? variants.data : (weighted ? variants.maskedColors[cutoff] : variants.color);
     if (cached) return cached;
 
     Builder::Texture textureBuilder(renderer);
@@ -144,6 +146,7 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
     textureBuilder.setGenerateMipmaps(mipmapped);
     textureBuilder.setAlphaWeightedMipmaps(weighted);
+    if (weighted) textureBuilder.setAlphaCoverageCutoff(cutoff);
     textureBuilder.setMipMapFilter(Render::Texture::Filter::Linear);
     textureBuilder.setWrapS(Render::Texture::WrappingMode::Repeat);
     textureBuilder.setWrapT(Render::Texture::WrappingMode::Repeat);
@@ -213,9 +216,9 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     }
 
     cached = textureBuilder.build();
-    if (cached && srgb && mipmapped && cached->getWidth() == 1 && cached->getHeight() == 1) {
+    if (cached && weighted && cached->getWidth() == 1 && cached->getHeight() == 1) {
         // A 1x1 image never has a second level, even with a mipmapped sampler.
-        (weighted ? variants.color : variants.maskedColor) = cached;
+        variants.color = cached;
     }
     if (!cached) LUG_LOG.error("GltfLoader::createTexture: cannot build {}", asset.images[gltfTexture.source].uri);
     return cached;
@@ -250,7 +253,11 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
 
     if (gltfMaterial.pbr.baseColorTexture.index != -1) {
         const auto usage = masked && gltfMaterial.alphaCutoff > 0.0f ? TextureUsage::MaskedColor : TextureUsage::Color;
-        auto texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.pbr.baseColorTexture.index, usage);
+        // The fragment shader tests texture alpha multiplied by the base color factor.
+        const float alpha = gltfMaterial.pbr.baseColorFactor[3];
+        const float cutoff = usage == TextureUsage::MaskedColor && gltfMaterial.alphaCutoff < alpha
+            ? gltfMaterial.alphaCutoff / alpha : 0.0f;
+        auto texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.pbr.baseColorTexture.index, usage, cutoff);
         if (!texture) {
             LUG_LOG.error("GltfLoader::createMaterial Can't create the texture resource");
             return nullptr;

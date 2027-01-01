@@ -7,13 +7,15 @@
       {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0},
       {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 1},
       {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 2},
-      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 3}
+      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 3},
+      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 4}
   ]}],
   "materials": [
     {"alphaMode": "OPAQUE", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
     {"alphaMode": "MASK", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "alphaCutoff": 0.25, "emissiveTexture": {"index": 0}, "occlusionTexture": {"index": 0}},
     {"alphaMode": "MASK", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1, 1, 1, 0.8]}, "alphaCutoff": 0.75, "emissiveTexture": {"index": 0}, "occlusionTexture": {"index": 0}},
-    {"alphaMode": "MASK", "alphaCutoff": 0, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+    {"alphaMode": "MASK", "alphaCutoff": 0, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+    {"alphaMode": "MASK", "alphaCutoff": 0.125, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1, 1, 1, 0.5]}}
   ],
   "textures": [{"source": 0}],
   "images": [{"uri": "cutout.png"}],

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <lug/Graphics/Vulkan/API/Buffer.hpp>
+#include <lug/Graphics/Vulkan/API/DeviceMemory.hpp>
 #include <lug/Graphics/Vulkan/API/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/ImageView.hpp>
 #include <lug/Graphics/Vulkan/Render/DescriptorSetAllocator.hpp>
@@ -22,9 +24,15 @@ public:
     bool prepare(Renderer& renderer, VkFormat format, uint32_t width, uint32_t height);
     VkImageCreateFlags flags() const { return _srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0; }
     uint32_t levels() const { return _levels; }
-    bool record(Renderer& renderer, const API::Image& image, const API::CommandBuffer& commands, bool alphaWeighted);
+    bool record(Renderer& renderer, const API::Image& image, const API::CommandBuffer& commands,
+                bool alphaWeighted, float cutoff, uint32_t repeatMask);
 
 private:
+    bool preserveCoverage(Renderer& renderer, VkExtent2D size, const API::CommandBuffer& commands,
+                          float cutoff, uint32_t repeatMask);
+
+    API::DeviceMemory _memory;
+    API::Buffer _search;
     uint32_t _levels{1};
     bool _srgb{false};
     std::vector<API::ImageView> _views;
