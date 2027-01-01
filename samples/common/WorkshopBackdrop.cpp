@@ -1,4 +1,4 @@
-// Generate a small, soft SDR panorama for the legacy skybox pass only.
+// Filter the visible sky in linear HDR. Only the renderer applies the display curve.
 // The lighting probes always sample the unmodified, full resolution HDR file.
 #define STBI_ONLY_HDR
 #define STB_IMAGE_IMPLEMENTATION
@@ -18,12 +18,13 @@ int main(int argc, char** argv) {
     if (!hdr || w != 2048 || h != 1024) {
         return 1;
     }
-    // Average radiance before display conversion. Overlapping tent filters
-    // wrap in longitude. Linear sampling smooths the remaining 64 x 32 grid.
+    // Overlapping tent filters wrap in longitude.
     constexpr int step = 32;
+    constexpr int width = 2048 / step;
     std::ofstream file{argv[2], std::ios::binary};
-    file << "P6\n" << w / step << ' ' << h / step << "\n255\n";
+    file << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y " << h / step << " +X " << width << '\n';
     for (int y = step / 2; y < h; y += step) {
+        unsigned char rowRGBE[4][width]{};
         for (int x = step / 2; x < w; x += step) {
             double sum[3]{};
             double weight = 0;
@@ -38,11 +39,21 @@ int main(int argc, char** argv) {
                     weight += tap;
                 }
             }
-            for (double value : sum) {
-                const double linear = value / weight;
-                const auto encoded = std::pow(linear / (1.0 + linear), 1.0 / 2.2);
-                file.put(static_cast<char>(static_cast<unsigned char>(255.0 * encoded + 0.5)));
+            // Radiance RGBE stores a shared base-two exponent. Black is four zero bytes.
+            const double peak = std::max({sum[0], sum[1], sum[2]}) / weight;
+            if (peak < 1e-32) continue;
+            int exponent;
+            std::frexp(peak, &exponent);
+            const double scale = std::ldexp(256., -exponent) / weight;
+            for (int c = 0; c < 3; ++c) {
+                rowRGBE[c][x / step] = static_cast<unsigned char>(sum[c] * scale);
             }
+            rowRGBE[3][x / step] = static_cast<unsigned char>(exponent + 128);
+        }
+        // One literal run per channel of this fixed 64-pixel scanline.
+        file.put(2).put(2).put(0).put(width);
+        for (const auto& channel : rowRGBE) {
+            file.put(width).write(reinterpret_cast<const char*>(channel), width);
         }
     }
     file.close();
