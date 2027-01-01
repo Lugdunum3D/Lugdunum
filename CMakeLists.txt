@@ -10,6 +10,12 @@ endif()
 # determine the build type
 lug_set_option(CMAKE_BUILD_TYPE Release STRING "Choose the type of build (Debug or Release)")
 
+# The vcpkg toolchain resolves manifest features during project().
+option(LUG_ENABLE_FSR "Build the FidelityFX FSR 3.1.4 Vulkan runtime (Windows x64)" OFF)
+if(LUG_ENABLE_FSR)
+    list(APPEND VCPKG_MANIFEST_FEATURES fsr)
+endif()
+
 # project name
 project(Lugdunum C CXX)
 
@@ -46,6 +52,10 @@ find_package(fmt CONFIG REQUIRED)
 find_package(unofficial-shaderc CONFIG REQUIRED)
 find_package(Freetype REQUIRED)
 
+if(LUG_ENABLE_FSR)
+    include(cmake/FidelityFX.cmake)
+endif()
+
 # Local dependencies
 set(LUG_THIRDPARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty")
 set(GLTF2-LOADER_ROOT "${LUG_THIRDPARTY_DIR}/glTF2-loader")
@@ -54,6 +64,9 @@ include_directories(SYSTEM ext/)
 
 # add the subdirectories
 add_subdirectory(src/lug/)
+if(LUG_ENABLE_FSR)
+    lug_deploy_fsr(lug-graphics)
+endif()
 
 option(BUILD_SAMPLES "Build Lugdunum samples" OFF)
 
@@ -97,12 +110,22 @@ if(BUILD_INPUT_TESTS)
     add_test(NAME core.input COMMAND lug-input-tests "${CMAKE_CURRENT_SOURCE_DIR}/resources/config/input.ini")
 endif()
 
-# GPU tests use the engine's Vulkan loader. Sample tests also need a desktop.
+# Engine tests use Lugdunum's Vulkan loader. The standalone FSR test uses Vulkan directly.
 option(BUILD_GPU_TESTS "Build Vulkan tests, including windowed checks when samples are enabled" OFF)
 if(BUILD_GPU_TESTS)
     enable_testing()
     # The Vulkan debug callback routes warnings and errors through LUG_LOG.
     set(validation_failures "Validation Error|Validation Warning|SYNC-HAZARD|VUID-|DebugReport:")
+    if(LUG_ENABLE_FSR)
+        add_executable(lug-fsr-tests test/Graphics/Vulkan/FidelityFX.cpp)
+        target_include_directories(lug-fsr-tests SYSTEM PRIVATE "${fsr_source}/ffx-api/include/ffx_api")
+        target_link_libraries(lug-fsr-tests PRIVATE Vulkan::Headers "${VULKAN_LIBRARY}")
+        lug_deploy_fsr(lug-fsr-tests)
+        add_test(NAME graphics.fidelityfx COMMAND lug-fsr-tests "$<TARGET_FILE_DIR:lug-fsr-tests>/amd_fidelityfx_vk.dll")
+        set_tests_properties(graphics.fidelityfx PROPERTIES LABELS "gpu;vulkan" TIMEOUT 60
+            FAIL_REGULAR_EXPRESSION "${validation_failures}|FSR diagnostic|Undefined-Value-")
+    endif()
+
     add_executable(lug-device-selection-tests test/Graphics/Vulkan/DeviceSelection.cpp)
     target_link_libraries(lug-device-selection-tests PRIVATE lug-graphics lug-system Vulkan::Headers)
     set_target_properties(lug-device-selection-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lug-graphics>")

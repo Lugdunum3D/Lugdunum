@@ -10,5 +10,11 @@
          "name": "freetype",
         "default-features": false
     }
-  ]
+  ],
+  "features": {
+    "fsr": {
+      "description": "Vulkan import library for the FidelityFX SDK on Windows x64",
+      "dependencies": ["vulkan-loader"]
+    }
+  }
 }

@@ -66,6 +66,8 @@ cmake --build build\gltf
 cmake --install build\gltf --prefix "%CD%\thirdparty\glTF2-loader"
 ```
 
+For a Debug engine build, repeat these commands from the first `cmake` line with `build\gltf-debug` and `-DCMAKE_BUILD_TYPE=Debug`. The Debug library `gltf2-loader-d.lib` can coexist with the Release library in the same installation.
+
 ### 4. Configure the engine and samples
 
 CMake uses [vcpkg.json](./vcpkg.json) to install Vulkan Headers, Shaderc, fmt and FreeType. The first configuration can take several minutes.
@@ -81,6 +83,26 @@ cmake -S . -B build -G Ninja ^
 ```
 
 For an **engine-only build**, use `-DBUILD_SAMPLES=OFF` in the configure command and run `cmake --build build --parallel 6`. The DLLs are in `build\lib`. The local dependencies in steps 2 and 3 are required in both cases.
+
+#### Optional FSR 3.1.4 provider on Windows x64
+
+FSR is off by default. To build the Vulkan provider and its headless test, use the x64 MSVC prompt from step 4.
+
+```bat
+cmake -S . -B build/fsr -G Ninja ^
+  -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" ^
+  -DVCPKG_TARGET_TRIPLET=x64-windows ^
+  -DLUG_ENABLE_FSR=ON -DBUILD_SAMPLES=ON -DBUILD_GPU_TESTS=ON
+cmake --build build/fsr --parallel 6
+ctest --test-dir build/fsr -R "^graphics\.fidelityfx$" --output-on-failure
+```
+
+The first build fetches the required parts of [FidelityFX SDK 1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/c6efa6bf7f2027b3ec94f28578bb5965eabb9e55) with Git. It applies a [one-line GLSL patch](cmake/patches/fsr314-luma.patch) so the luma history storage format matches the RGBA16F allocation ([AMD #161](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/issues/161)). vcpkg supplies the Vulkan import library. A separate Visual Studio x64 build uses AMD's bundled shader tools to produce a local Release DLL, including for Debug builds of Lugdunum.
+
+To reuse an existing SDK Git checkout, add `-DLUG_FSR_SDK_DIR=C:/path/to/FidelityFX-SDK` when configuring. The checkout must contain the pinned commit and required Git objects. CMake reads the committed sources into the build directory and leaves local changes untouched. This avoids the AMD download. vcpkg still needs its dependencies or a populated cache.
+
+The engine and samples receive `amd_fidelityfx_vk.dll` and `LICENSE-FidelityFX.txt`. The test loads the DLL and verifies the provider version through a Vulkan context. Enabling this build option leaves rendering and anti-aliasing unchanged.
 
 ### 5. Build and run a sample
 
