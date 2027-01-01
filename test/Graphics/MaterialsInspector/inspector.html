@@ -222,6 +222,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
 @media(max-width:960px){.analyzing #series{grid-row:5}}
 @media(max-width:620px){.analyzing #series{grid-row:auto}}
 /* EXPOSURE STYLES */
+/* RESOLUTION STYLES */
 </style>
 </head>
 <body>
@@ -250,6 +251,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
   </header>
   <div class="toolbar">
     <div class="group" aria-label="Scène" role="group">
+      <button id="resolution" hidden><svg viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="12" rx="2"/><path d="M6 2v12M9 9h3V6"/></svg>Résolution</button>
       <button id="chart"><svg viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="12" rx="2"/><path d="M8 2v12M4.5 2v12M11.5 2v12"/></svg>Mire HDR</button>
       <button id="grid"><svg><use href="#gridIcon"/></svg>Grille 7 × 7</button>
       <button id="iron"><svg><use href="#ironIcon"/></svg>Fer rouillé</button>
@@ -276,6 +278,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
       <small id="availability"></small>
     </div>
   </div>
+  <!-- RESOLUTION -->
   <section id="chartCompare" hidden aria-label="Comparaison des mires émissives">
     <div class="chartTools">
       <div class="setting">Tone mapping
@@ -586,6 +589,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
 /* EXPOSURE MODEL */
 /* UI */
 /* PLOTS */
+/* RESOLUTION UI */
 /* EXPOSURE UI */
 </script>
 </body>

@@ -357,6 +357,9 @@ void testHdrPresentation(Application& app, const char* title, const std::string&
     verify(view, full, full.extent, full.extent, Mode::WithBackground, frameId());
     corners(reference, full, view.getClearColor());
     if (!msaa) {
+        // Compare the scaled grid to Materials' native grid with the same linear background.
+        const auto testClear = view.getClearColor();
+        view.setClearColor(materials::scene::clearColor());
         for (double scale : {0.75, 2.0 / 3.0, 0.5}) {
             ForwardFrameTest::setScale(renderer, view, scale);
             const VkExtent2D render{uint32_t(1280 * scale), uint32_t(720 * scale)};
@@ -376,6 +379,7 @@ void testHdrPresentation(Application& app, const char* title, const std::string&
             }
         }
         renderer.isBloomEnabled(false);
+        view.setClearColor(testClear);
         // Use a non-integral ratio to expose drift on resize and restore.
         ForwardFrameTest::setScale(renderer, view, 2.0 / 3.0);
         const auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());

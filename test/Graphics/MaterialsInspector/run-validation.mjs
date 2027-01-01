@@ -88,8 +88,11 @@ function replay(root, output, script) {
     if (!existsSync(charts)) throw Error('Missing chart directory '+charts);
     const html = join(output,'Materials.html');
     const resolution = join(root,'resolution');
-    if (existsSync(resolution)) script('verify-resolution',resolution,sources[0]);
-    script('build',sources[0],html,'--charts',charts);
+    if (existsSync(resolution)) {
+        script('verify-metrics');
+        script('verify-resolution',resolution,sources[0]);
+    }
+    script('build',sources[0],html,'--charts',charts,...(existsSync(resolution) ? ['--resolution',resolution] : []));
     script('verify-charts',charts,html);
     script('verify',sources[0],html);
     console.log('Verified report:',html);

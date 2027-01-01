@@ -97,7 +97,7 @@ This independent step opens both reports. It checks chart histograms, A/B contro
 
 ### Interpret a run
 
-`validation.json` records the selected mode, input, output and step results. A full run executes the readback and disabled-capture checks through CTest. It runs seven Vulkan tests directly with `--export`. The HTML embeds 22 native captures and the offline resolution check reads the other eight.
+`validation.json` records the selected mode, input, output and step results. A full run executes the readback and disabled-capture checks through CTest. It runs seven Vulkan tests directly with `--export`. The full HTML embeds all 30 captures. The resolution tab reuses the existing two native 1× grid views.
 
 | Exit code | Meaning | What to inspect |
 |---|---|---|
@@ -227,6 +227,24 @@ node test\Graphics\MaterialsInspector\verify-resolution.mjs build\samples\materi
 The test renders at 960 × 540, 853 × 480 and 640 × 360 with and without bloom for a 1280 × 720 output. Two more cases map 640 × 360 and 320 × 180 to a 640 × 360 inset at (320, 180). The offline verifier recomputes clamped bilinear samples at pixel centers in linear HDR, then applies the tone curve. It compares against the GPU within the view only.
 
 `stats.overOne` counts pixels exceeding one code relative to the ideal filter. For each such channel, `subTexelPrecisionBits` determines the neighboring representable weights on both axes. The four combinations bound the filtered value. `stats.outsideChannels` counts channels outside this range after tone mapping and a one-code rounding allowance. Any such channel fails verification. The native Materials edge and double-add diagnostics apply only to the original full-frame cases.
+
+### Compare render resolutions
+
+The validation campaign builds this report automatically. For manual exports from the same run, include the presentation directory.
+
+```bat
+node test\Graphics\MaterialsInspector\build.mjs build\samples\materials\captures build\Materials.html --charts build\samples\materials\charts --resolution build\samples\materials\resolution
+```
+
+**Résolution** opens on the 1× grid at 1280 × 720 versus 853 × 480. Select A and B independently, toggle bloom, drag the split, zoom with the wheel and pan by dragging the enlarged image. Use **Écart maximal** to inspect a peak or Shift-drag to measure a region. **Vue décalée** compares the two inset captures without bloom. **Voir le cadre** includes B's outer frame for context. Measurements and probe coordinates remain local to the inset.
+
+- **Qualité** compares GPU outputs at 0 EV. The error view displays absolute RGB differences multiplied by the selected gain. The gain does not change the measurements.
+- **Calcul** compares GPU B to its own CPU reference at 0 EV. The probe shows B's four clamped HDR texels, ideal bilinear weights and linear result before tone mapping.
+- **Entrée HDR** previews the raw linear input of B, clipped to [0, 1] and enlarged with nearest sampling. Its numerical values remain available in the probe. The scores still describe the two SDR outputs.
+
+MAE and RMSE use all RGB8 channel samples. PSNR uses a peak of 255. P95 and P99 use nearest ranks on the maximum absolute channel difference per pixel. SSIM uses Rec. 709 luma on SDR codes, population moments and disjoint 8 × 8 blocks clipped to the selection, weighted by pixel count. Constants are (0.01 × 255)² and (0.03 × 255)². The common clear color can dominate whole-view statistics. Inspect a silhouette or highlight separately.
+
+Use the X and Y fields for an exact pixel or step through neighboring pixels with the arrow keys on the image. Only the selected pair is decoded in this mode. Older reports without a resolution directory keep the native inspector. Early v2 exports with a different grid clear color still undergo numerical verification. The generator warns and omits the resolution tab when the upper-left background samples disagree.
 
 ## Offline Materials inspector
 

@@ -1,0 +1,64 @@
+<section id="resPanel" hidden aria-label="Comparateur multirésolution">
+  <div class="resBar">
+    <label class="resA">A <select id="resA" aria-label="Résolution A"></select></label>
+    <button id="resSwap" title="Inverser les résolutions" aria-label="Inverser les résolutions"><svg><use href="#swapIcon"/></svg></button>
+    <label class="resB">B <select id="resB" aria-label="Résolution B"></select></label>
+    <span class="spacer"></span>
+    <button id="resBloom">Bloom</button>
+    <div class="group"><button id="resHome">Plein cadre</button><button id="resInset">Vue décalée</button></div>
+    <button id="resFull" hidden>Voir le cadre</button>
+  </div>
+  <div id="resLayout">
+    <div class="resCard">
+      <div class="resBar">
+        <select id="resMode" aria-label="Images comparées">
+          <option value="quality">Qualité · GPU A / GPU B</option>
+          <option value="math">Calcul · GPU B / CPU B</option>
+          <option value="hdr">Entrée HDR · B</option>
+        </select>
+        <button id="resDiff">Écarts</button>
+        <select id="resGain" aria-label="Amplification des écarts" hidden>
+          <option>1</option><option selected>4</option><option>16</option><option>64</option>
+        </select>
+        <span class="spacer"></span>
+        <button id="resRoi" title="Tracer une zone de mesure">Zone</button>
+        <button id="resClear" hidden>Effacer</button>
+        <button id="resMinus" aria-label="Réduire">−</button>
+        <button id="resFit" title="Revenir à la vue initiale">1×</button>
+        <button id="resPlus" aria-label="Agrandir">+</button>
+      </div>
+      <div id="resView">
+        <canvas id="resImage" tabindex="0" aria-label="Comparaison. Flèches pour déplacer la sonde, touches plus et moins pour zoomer."></canvas>
+        <span id="resLeft" class="resA"></span><span id="resRight" class="resB"></span>
+        <div id="resLine" role="slider" aria-label="Séparation des images" tabindex="0" aria-valuemin="0" aria-valuemax="100"></div>
+        <div id="resBox" hidden></div><div id="resMark" hidden></div>
+        <div id="resStatus" role="status">Décompression…</div>
+      </div>
+      <div class="resBar"><small id="resGuide">Glisser pour comparer · Molette pour zoomer · Clic pour fixer la sonde</small>
+        <span class="spacer"></span><button id="resPeak">Écart maximal ↗</button>
+      </div>
+      <div id="resScores"></div>
+      <div class="resNote" id="resNote"></div>
+    </div>
+    <div class="resCard" id="resProbe">
+      <div class="resBar"><h2>Sonde</h2>
+        <label>X <input type="number" min="0" id="resX" aria-label="Pixel X dans la vue"></label>
+        <label>Y <input type="number" min="0" id="resY" aria-label="Pixel Y dans la vue"></label>
+        <span class="spacer"></span><button id="resLock">Fixer</button>
+      </div>
+      <div id="resPair">
+        <div><canvas id="resLoupeA" width="31" height="17"></canvas><span class="resA" id="resCodeA"></span></div>
+        <div><canvas id="resLoupeB" width="31" height="17"></canvas><span class="resB" id="resCodeB"></span></div>
+      </div>
+      <div class="resBar"><h2>Empreinte HDR · B</h2><span class="spacer"></span><small id="resTexel"></small></div>
+      <table><thead><tr><th>Texel</th><th>Poids</th><th>R</th><th>V</th><th>B</th></tr></thead><tbody id="resTaps"></tbody></table>
+      <div id="resValues"></div>
+      <div id="resPrecision" class="resNote"></div>
+    </div>
+  </div>
+  <details><summary>Comment lire les mesures et naviguer</summary>
+    <p>La qualité compare les deux sorties GPU en SDR à 0 EV. Le mode Calcul confronte la sortie B à sa propre référence CPU, après interpolation bilinéaire en HDR puis tone mapping. L’entrée HDR affiche B en linéaire, écrêtée à 1 pour l’aperçu. La sonde conserve les valeurs linéaires originales.</p>
+    <p>MAE et RMSE portent sur les trois canaux 8 bits. Le PSNR est exprimé en dB. Le SSIM utilise la luminance codée Rec. 709 par blocs de 8 × 8 pondérés par leur surface. P95, P99 et le maximum portent sur le plus grand écart absolu des trois canaux par pixel. La carte des écarts amplifie chaque canal séparément.</p>
+    <p>Glisser le séparateur ou utiliser ses flèches. Une fois la vue agrandie, glisser l’image pour se déplacer. Maj + glisser trace une zone. Cliquer pour fixer la sonde, puis utiliser les flèches pour avancer pixel par pixel. En vue décalée, les mesures excluent le pourtour de la fenêtre. Les coordonnées de la sonde sont locales à la vue.</p>
+  </details>
+</section>
