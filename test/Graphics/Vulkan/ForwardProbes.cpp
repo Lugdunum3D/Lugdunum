@@ -68,7 +68,7 @@ Capture::Frame readFrame(vk::Renderer& renderer, vk::Render::Window& window, Cap
 
 auto buildQuad(vk::Renderer& renderer, const std::array<Vec3, 4>& points, const std::array<Vec3, 4>& normals,
                const std::array<uint16_t, 6>& indices, const std::array<lug::Math::Vec2f, 4>* uv = nullptr,
-               const lug::Math::Vec4f* tangent = nullptr) {
+               const lug::Math::Vec4f* tangent = nullptr, const std::array<lug::Math::Vec4f, 4>* colors = nullptr) {
     gfx::Builder::Mesh builder{renderer};
     auto* quad = builder.addPrimitiveSet();
     using Primitive = gfx::Render::Mesh::PrimitiveSet;
@@ -82,6 +82,9 @@ auto buildQuad(vk::Renderer& renderer, const std::array<Vec3, 4>& points, const 
     add(Attribute::Normal, normals);
     if (uv) {
         add(Attribute::TexCoord, *uv);
+    }
+    if (colors) {
+        add(Attribute::Color, *colors);
     }
     if (tangent) {
         const std::array<lug::Math::Vec4f, 4> directions{{*tangent, *tangent, *tangent, *tangent}};
@@ -315,6 +318,62 @@ void addPanel(vk::Renderer& renderer, gfx::Scene::Scene& scene, const char* name
     auto& node = addNode(scene, name);
     node.setPosition({x, 0.f, z});
     node.attachMeshInstance(mesh, material);
+}
+
+void checkAlphaToCoverage(vk::Renderer& renderer, vk::Render::Window& window, Capture& capture,
+                          gfx::Scene::Scene& scene, bool msaa) {
+    // The alpha ramp crosses 0.25 at the centre of pixel 250 after the material factor.
+    const std::array<Vec3, 4> points{{{-1.f, -1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}, {-1.f, 1.f, 0.f}}};
+    const std::array<lug::Math::Vec4f, 4> colors{{
+        {1.f, 1.f, 1.f, 0.f}, {1.f, 1.f, 1.f, 1.f}, {1.f, 1.f, 1.f, 1.f}, {1.f, 1.f, 1.f, 0.f}
+    }};
+    std::array<Vec3, 4> normals;
+    normals.fill(Vec3{0.f, 0.f, 1.f});
+    auto mesh = buildQuad(renderer, points, normals, {{0, 1, 2, 0, 2, 3}}, nullptr, nullptr, &colors);
+    CHECK(mesh);
+
+    // Same geometry, different coverage state. Zero cutoff must ignore the red panel's zero alpha.
+    gfx::Builder::Material builder{renderer};
+    const auto panel = [&](const char* name, float depth, float alpha, float cutoff, Vec3 emission) {
+        builder.setBaseColorFactor({0.f, 0.f, 0.f, alpha});
+        builder.setAlphaCutoff(cutoff);
+        builder.setEmissiveFactor(emission);
+        auto material = builder.build();
+        CHECK(material);
+        auto& node = addNode(scene, name);
+        node.setPosition({0.f, 0.f, depth});
+        node.attachMeshInstance(mesh, material);
+    };
+    panel("ramp", -2.f, 0.5f, 0.25f, {0.f, 1.f, 0.f});
+    panel("opaque", -3.f, 0.f, 0.f, {1.f, 0.f, 0.f});
+    builder.setBaseColorFactor({0.f, 0.f, 0.f, 0.75f});
+    builder.setAlphaCutoff(0.75f);
+    builder.setEmissiveFactor({0.f, 0.f, 1.f});
+    addPanel(renderer, scene, "flat at cutoff", 1.25f, -2.f, 0.15f, builder.build());
+
+    CHECK(!renderer.isAlphaToCoverageEnabled());
+    const auto off = readFrame(renderer, window, capture);
+    renderer.setAlphaToCoverageEnabled(true);
+    const auto on = readFrame(renderer, window, capture);
+    renderer.setAlphaToCoverageEnabled(false);
+    const auto restored = readFrame(renderer, window, capture);
+    CHECK(off.before.bytes == restored.before.bytes && off.after.bytes == restored.after.bytes);
+    CHECK(checkPixel(on, "Below cutoff", 0, 246, {1., 0., 0.}));
+    CHECK(checkPixel(on, "Above cutoff", 0, 254, {0., 1., 0.}));
+    CHECK(checkPixel(on, "Flat at cutoff", 0, 459, {0., 0., 1.}));
+    if (!msaa) {
+        CHECK(off.before.bytes == on.before.bytes && off.after.bytes == on.after.bytes);
+        return;
+    }
+    // The driver chooses the sample pattern. Check partial coverage without prescribing the mask.
+    bool partial = false;
+    for (unsigned y = 200; y < 240; ++y) {
+        std::array<float, 4> pixel{};
+        CHECK(on.before.rgba(250, y, pixel));
+        CHECK(std::abs(pixel[0] + pixel[1] - 1.f) < 0.001f);
+        partial |= pixel[1] > 0.f && pixel[1] < 1.f;
+    }
+    CHECK(partial);
 }
 
 auto makeWhite(vk::Renderer& renderer) {
@@ -793,7 +852,7 @@ int run(int argc, char** argv) {
     const std::string mode = tangents ? "" : argv[1];
     CHECK(tangents || (args == 3 && (mode == "--ibl" || mode == "--light-accumulation")) ||
           (args == 2 && (mode == "--direct" || mode == "--light-bloom" ||
-                         mode == "--light-sources" || mode == "--light-views" || mode == "--light-range" || mode == "--light-grid")));
+                         mode == "--light-sources" || mode == "--light-views" || mode == "--light-range" || mode == "--light-grid" || mode == "--alpha-to-coverage")));
     ProbeApp app{tangents, msaa};
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
@@ -826,7 +885,9 @@ int run(int argc, char** argv) {
     CHECK(renderer.getAntialiasing() == (msaa ? AA::MSAA4X : AA::NoAA));
     std::cout << "Forward MSAA=" << (msaa ? 4 : 1) << " on "
               << renderer.getPhysicalDeviceInfo()->properties.deviceName << '\n';
-    if (mode == "--light-accumulation") {
+    if (mode == "--alpha-to-coverage") {
+        checkAlphaToCoverage(renderer, window, *capture, *scene, msaa);
+    } else if (mode == "--light-accumulation") {
         checkAccumulation(renderer, window, *capture, *scene, argv[2], msaa);
     } else if (mode == "--light-bloom") {
         checkLightBloom(renderer, window, *capture, *scene);

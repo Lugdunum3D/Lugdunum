@@ -240,7 +240,7 @@ if(BUILD_GPU_TESTS)
         lug_test_capture(specular-ibl lug-forward-probes --ibl "${CMAKE_CURRENT_BINARY_DIR}/tiny-skybox.hdr")
         set_tests_properties(graphics.capture.tangent-frame graphics.capture.direct-brdf graphics.capture.specular-ibl
             PROPERTIES FAIL_REGULAR_EXPRESSION "${validation_failures}")
-        foreach(probe IN ITEMS light-accumulation light-bloom light-sources light-views light-range light-grid)
+        foreach(probe IN ITEMS light-accumulation light-bloom light-sources light-views light-range light-grid alpha-to-coverage)
             set(probe_args --${probe})
             if(probe STREQUAL "light-accumulation")
                 list(APPEND probe_args "${CMAKE_CURRENT_BINARY_DIR}/tiny-skybox.hdr")

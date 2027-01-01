@@ -39,13 +39,15 @@
     antialiasing        ///< Corresponding to the value in Renderer::Antialiasing.
     irradianceMapInfo   ///< 1 texture, 0 no texture.
     prefilteredMapInfo  ///< 1 texture, 0 no texture
+    alphaToCoverage     ///< Multisampled alpha-tested geometry only.
 */
 
 #define LUG_PIPELINE_ID_MODEL_EXTRA_PART(macro) \
     macro(displayMode, 3)                       \
     macro(antialiasing, 3)                      \
     macro(irradianceMapInfo, 1)                 \
-    macro(prefilteredMapInfo, 1)
+    macro(prefilteredMapInfo, 1)                \
+    macro(alphaToCoverage, 1)
 
 /*
     antialiasing        ///< Corresponding to the value in Renderer::Antialiasing.

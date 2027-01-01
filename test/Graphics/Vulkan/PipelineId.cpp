@@ -33,6 +33,18 @@ TEST(PipelineId, PreservesAllBitsInBatchesAndCache) {
     }
 }
 
+TEST(PipelineId, AlphaToCoverageUsesBit32InBothForwardPaths) {
+    const Id base = Pipeline::getModelBaseId();
+    auto extra = base.getModelExtraPart();
+    extra.antialiasing = 2;
+    const auto msaa = Id::createModel(base.getModelPrimitivePart(), base.getModelMaterialPart(), extra);
+    extra.alphaToCoverage = 1;
+    const auto covered = Id::createModel(base.getModelPrimitivePart(), base.getModelMaterialPart(), extra);
+    EXPECT_EQ(covered.value ^ msaa.value, uint64_t{1} << 32);
+    EXPECT_TRUE(covered.getModelExtraPart().alphaToCoverage);
+    EXPECT_EQ(covered.withForwardPlus().value ^ msaa.withForwardPlus().value, uint64_t{1} << 32);
+}
+
 TEST(PipelineId, PacksOnlyNamedFieldsAndKeepsExistingLayout) {
     Id::Model::PrimitivePart primitive{};
     Id::Model::MaterialPart material{};

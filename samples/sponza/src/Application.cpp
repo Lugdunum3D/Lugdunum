@@ -27,7 +27,10 @@ Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
-    if (argc == 2 && std::string(argv[1]) == "--bounds") {
+    const bool alphaToCoverage = argc == 2 && std::string(argv[1]) == "--alpha-to-coverage";
+    if (alphaToCoverage) {
+        getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;
+    } else if (argc == 2 && std::string(argv[1]) == "--bounds") {
         _bounds.toggle();
     } else if (argc == 2 && std::string(argv[1]) == "--night") {
         _night = true;
@@ -39,7 +42,7 @@ bool Application::init(int argc, char* argv[]) {
     } else if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.lights && !options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | --night | (--benchmark-lights[-quick] [--no-forward-plus] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+            LUG_LOG.error("Usage: sponza [--bounds | --night | --alpha-to-coverage | (--benchmark-lights[-quick] [--no-forward-plus] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
             return false;
         }
         _night = options.lights;
@@ -73,6 +76,10 @@ bool Application::init(int argc, char* argv[]) {
     if (!finishInit() || !initScene()) {
         LUG_LOG.error("Sponza: failed to initialize the atrium");
         return false;
+    }
+    if (alphaToCoverage) {
+        renderer.setAlphaToCoverageEnabled(true);
+        LUG_LOG.info("Sponza: MSAA 4x, Alpha-to-Coverage enabled");
     }
     if (_benchmark) {
         const auto addView = [this](const char* name, lug::Math::Vec3f eye, lug::Math::Vec3f target, lug::Math::Vec3f focus) {
@@ -247,6 +254,13 @@ void Application::drawOverlay() {
         auto& view = *getWindow()->getRenderViews().front();
         if (_night) {
             ImGui::TextDisabled("Night   Bloom %s", _graphics.getRenderer()->isBloomEnabled() ? "on" : "off");
+        }
+        auto& renderer = *_graphics.getRenderer();
+        if (renderer.getAntialiasing() != lug::Graphics::Renderer::Antialiasing::NoAA) {
+            bool enabled = renderer.isAlphaToCoverageEnabled();
+            if (ImGui::Checkbox("Alpha-to-Coverage", &enabled)) {
+                renderer.setAlphaToCoverageEnabled(enabled);
+            }
         }
         _overlay.draw(view);
         _bounds.drawControls(view);

@@ -378,9 +378,24 @@ void main() {
     # endif
     #endif
 
+    #if ALPHA_TO_COVERAGE
+    // Keep the hard cutoff on flat regions and at the alpha endpoints.
+    // A one-pixel ramp follows the filtered edge, including the material and vertex alpha.
+    float width = fwidth(albedo.a);
+    float coverage = step(material.alphaCutoff, albedo.a);
+    if (width > 1e-5 && albedo.a > 0.0 && albedo.a < 1.0 && material.alphaCutoff <= 1.0) {
+        coverage = clamp((albedo.a - material.alphaCutoff) / width + 0.5, 0.0, 1.0);
+    }
+    if (coverage == 0.0) {
+        discard;
+    }
+    // Vulkan takes coverage from location 0, shared by all three color outputs.
+    outSkyboxColor.a = coverage;
+    #else
     if (material.alphaCutoff > 0.0 && albedo.a < material.alphaCutoff) {
         discard;
     }
+    #endif
 
     #if DISPLAY_MODE == 1
     outSceneColor = vec4(albedo.rgb, 1.0);

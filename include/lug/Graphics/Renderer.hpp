@@ -88,6 +88,10 @@ public:
     const Antialiasing& getAntialiasing() const;
     void setAntialiasing(Antialiasing antialiasing);
 
+    /// Smooth alpha-tested edges when multisampling is active.
+    bool isAlphaToCoverageEnabled() const;
+    void setAlphaToCoverageEnabled(bool enabled);
+
     bool isBloomEnabled() const;
     void isBloomEnabled(bool enabled);
 
@@ -107,6 +111,7 @@ protected:
     InitInfo _initInfo;
     std::unique_ptr<ResourceManager> _resourceManager{nullptr};
 
+    bool _alphaToCoverageEnabled{false};
     bool _bloomEnabled;
     bool _bloomDirty{true}; // Bloom options has been updated
     BloomOtions _bloomOptions;
