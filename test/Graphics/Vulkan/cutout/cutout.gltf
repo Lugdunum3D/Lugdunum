@@ -1,0 +1,33 @@
+{
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [
+      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0},
+      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 1},
+      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 2},
+      {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 3}
+  ]}],
+  "materials": [
+    {"alphaMode": "OPAQUE", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+    {"alphaMode": "MASK", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "alphaCutoff": 0.25, "emissiveTexture": {"index": 0}, "occlusionTexture": {"index": 0}},
+    {"alphaMode": "MASK", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1, 1, 1, 0.8]}, "alphaCutoff": 0.75, "emissiveTexture": {"index": 0}, "occlusionTexture": {"index": 0}},
+    {"alphaMode": "MASK", "alphaCutoff": 0, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+  ],
+  "textures": [{"source": 0}],
+  "images": [{"uri": "cutout.png"}],
+  "buffers": [{"uri": "triangle.bin", "byteLength": 102}],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 72, "byteLength": 24},
+    {"buffer": 0, "byteOffset": 96, "byteLength": 6}
+  ],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"},
+    {"bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR"}
+  ]
+}

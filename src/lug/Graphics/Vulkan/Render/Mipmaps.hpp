@@ -22,7 +22,7 @@ public:
     bool prepare(Renderer& renderer, VkFormat format, uint32_t width, uint32_t height);
     VkImageCreateFlags flags() const { return _srgb ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0; }
     uint32_t levels() const { return _levels; }
-    bool record(Renderer& renderer, const API::Image& image, const API::CommandBuffer& commands);
+    bool record(Renderer& renderer, const API::Image& image, const API::CommandBuffer& commands, bool alphaWeighted);
 
 private:
     uint32_t _levels{1};

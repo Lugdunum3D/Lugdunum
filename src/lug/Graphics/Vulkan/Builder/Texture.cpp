@@ -301,7 +301,7 @@ Resource::SharedPtr<::lug::Graphics::Render::Texture> build(const ::lug::Graphic
             );
 
             if (generate) {
-                if (!mipmaps.record(renderer, texture->_image, commandBuffer)) {
+                if (!mipmaps.record(renderer, texture->_image, commandBuffer, builder._alphaWeightedMipmaps)) {
                     LUG_LOG.error("Vulkan::Texture::build: cannot record mipmaps for '{}' ({}x{}, {})",
                                   builder._name, builder._width, builder._height, API::RTTI::toStr(sampledFormat));
                     return nullptr;

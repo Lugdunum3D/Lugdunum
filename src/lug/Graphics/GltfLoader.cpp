@@ -113,16 +113,24 @@ static uint32_t getAttributeSize(const gltf2::Accessor& accessor) {
 }
 
 Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
-    Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets, int32_t index, bool srgb) {
+    Renderer& renderer, const gltf2::Asset& asset, LoadedAssets& loadedAssets, int32_t index, TextureUsage usage) {
     if (index < 0 || size_t(index) >= asset.textures.size()) return nullptr;
     const auto& gltfTexture = asset.textures[index];
-    auto& variants = loadedAssets.textures[index];
-    auto& cached = srgb ? variants.color : variants.data;
-    if (cached) return cached;
     if (gltfTexture.source < 0 || size_t(gltfTexture.source) >= asset.images.size() ||
         gltfTexture.sampler < -1 || (gltfTexture.sampler >= 0 && size_t(gltfTexture.sampler) >= asset.samplers.size())) {
         return nullptr;
     }
+
+    using MinFilter = gltf2::Sampler::MinFilter;
+    const auto minFilter = gltfTexture.sampler == -1 ? MinFilter::None : asset.samplers[gltfTexture.sampler].minFilter;
+    const bool mipmapped = minFilter != MinFilter::Nearest && minFilter != MinFilter::Linear;
+    const bool srgb = usage != TextureUsage::Data;
+    const bool weighted = mipmapped && usage == TextureUsage::MaskedColor;
+
+    // Only generated RGB levels differ. A material's cutoff never enters the filter.
+    auto& variants = loadedAssets.textures[index];
+    auto& cached = !srgb ? variants.data : (weighted ? variants.maskedColor : variants.color);
+    if (cached) return cached;
 
     Builder::Texture textureBuilder(renderer);
     const auto format = srgb ? Render::Texture::Format::R8G8B8A8_SRGB : Render::Texture::Format::R8G8B8A8_UNORM;
@@ -134,7 +142,8 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     // glTF defaults apply here only. Render targets and UI have separate policies.
     textureBuilder.setMagFilter(Render::Texture::Filter::Linear);
     textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
-    textureBuilder.setGenerateMipmaps(true);
+    textureBuilder.setGenerateMipmaps(mipmapped);
+    textureBuilder.setAlphaWeightedMipmaps(weighted);
     textureBuilder.setMipMapFilter(Render::Texture::Filter::Linear);
     textureBuilder.setWrapS(Render::Texture::WrappingMode::Repeat);
     textureBuilder.setWrapT(Render::Texture::WrappingMode::Repeat);
@@ -155,11 +164,9 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
             case gltf2::Sampler::MinFilter::None:
                 break;
             case gltf2::Sampler::MinFilter::Nearest:
-                textureBuilder.setGenerateMipmaps(false);
                 textureBuilder.setMinFilter(Render::Texture::Filter::Nearest);
                 break;
             case gltf2::Sampler::MinFilter::Linear:
-                textureBuilder.setGenerateMipmaps(false);
                 textureBuilder.setMinFilter(Render::Texture::Filter::Linear);
                 break;
             case gltf2::Sampler::MinFilter::NearestMipMapNearest:
@@ -206,6 +213,10 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     }
 
     cached = textureBuilder.build();
+    if (cached && srgb && mipmapped && cached->getWidth() == 1 && cached->getHeight() == 1) {
+        // A 1x1 image never has a second level, even with a mipmapped sampler.
+        (weighted ? variants.color : variants.maskedColor) = cached;
+    }
     if (!cached) LUG_LOG.error("GltfLoader::createTexture: cannot build {}", asset.images[gltfTexture.source].uri);
     return cached;
 }
@@ -225,7 +236,8 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
 
     materialBuilder.setName(gltfMaterial.name);
     materialBuilder.setDoubleSided(gltfMaterial.doubleSided);
-    if (gltfMaterial.alphaMode == gltf2::Material::AlphaMode::Mask) {
+    const bool masked = gltfMaterial.alphaMode == gltf2::Material::AlphaMode::Mask;
+    if (masked) {
         materialBuilder.setAlphaCutoff(gltfMaterial.alphaCutoff);
     }
 
@@ -237,7 +249,8 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
     });
 
     if (gltfMaterial.pbr.baseColorTexture.index != -1) {
-        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.pbr.baseColorTexture.index, true);
+        const auto usage = masked && gltfMaterial.alphaCutoff > 0.0f ? TextureUsage::MaskedColor : TextureUsage::Color;
+        auto texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.pbr.baseColorTexture.index, usage);
         if (!texture) {
             LUG_LOG.error("GltfLoader::createMaterial Can't create the texture resource");
             return nullptr;
@@ -280,7 +293,7 @@ Resource::SharedPtr<Render::Material> GltfLoader::createMaterial(Renderer& rende
     }
 
     if (gltfMaterial.emissiveTexture.index != -1) {
-        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.emissiveTexture.index, true);
+        Resource::SharedPtr<Render::Texture> texture = createTexture(renderer, asset, loadedAssets, gltfMaterial.emissiveTexture.index, TextureUsage::Color);
         if (!texture) {
             LUG_LOG.error("GltfLoader::createMaterial Can't create the texture resource");
             return nullptr;

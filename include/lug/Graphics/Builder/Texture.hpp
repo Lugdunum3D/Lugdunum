@@ -50,6 +50,9 @@ public:
     // Generate a full chain on upload for a single RGBA8 2D layer. Leave explicit target levels alone.
     void setGenerateMipmaps(bool generate) { _generateMipmaps = generate; }
 
+    // Weight generated sRGB colors by linear alpha. Does not enable generation or change alpha.
+    void setAlphaWeightedMipmaps(bool enabled) { _alphaWeightedMipmaps = enabled; }
+
     void setMagFilter(Render::Texture::Filter magFilter);
     void setMinFilter(Render::Texture::Filter minFilter);
     void setMipMapFilter(Render::Texture::Filter mipMapFilter);
@@ -77,6 +80,7 @@ protected:
 
     uint32_t _mipLevels{1};
     bool _generateMipmaps{false};
+    bool _alphaWeightedMipmaps{false};
 
     Render::Texture::Filter _magFilter{Render::Texture::Filter::Nearest};
     Render::Texture::Filter _minFilter{Render::Texture::Filter::Nearest};
