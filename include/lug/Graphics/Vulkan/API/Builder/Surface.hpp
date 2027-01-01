@@ -29,8 +29,6 @@ public:
     void setWindowInformations(HINSTANCE hinstance, HWND hwnd);
 #elif defined(LUG_SYSTEM_LINUX) // Linux surface
     void setWindowInformations(Display* dpy, ::Window window);
-#elif defined(LUG_SYSTEM_ANDROID) // Android Surface
-    void setWindowInformations(ANativeWindow* window);
 #endif
 
     // Build methods
@@ -46,8 +44,6 @@ private:
 #elif defined(LUG_SYSTEM_LINUX) // Linux surface
     Display* _dpy;
     ::Window _window;
-#elif defined(LUG_SYSTEM_ANDROID) // Android Surface
-    ANativeWindow* _window;
 #endif
 };
 

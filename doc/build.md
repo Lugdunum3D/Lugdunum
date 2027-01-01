@@ -66,32 +66,6 @@ Visual Studio 2015 is **NOT** supported anymore, Visual Studio 2017 is the only 
 
 To build Lugdunum on Windows, you'll need [CMake](https://cmake.org/download/). CMake will generate a Visual Studio solution that you can then open, and build.
 
-## <img src="https://upload.wikimedia.org/wikipedia/commons/d/d7/Android_robot.svg" width="24"> Android
-
-### Supported toolchains
-
-Target | Toolchain
------------- | -------------
-Android | NDK >= r14 ; clang ; Gradle >= 2.2
-
-
-* [Android NDK r14+](https://developer.android.com/ndk/index.html)
-* [Android Studio 3+](https://developer.android.com/studio/index.html)
-
-The NDK and CLang can be added [in the SDK Manager in Android Studio](https://developer.android.com/studio/intro/update.html#sdk-manager).
-
-:::info
-At the time this documentation was written, Android was tested with the NDK v16.0.4442984, Android Studio 3.0.0.18 (canary), Gradle 4.3 (plugin version 3.0.0x) and CMake 3.6.4111459.
-:::
-
-Please note that [arm64-v8a](https://developer.android.com/ndk/guides/abis.html#arm64-v8a) is the only supported ABI and that we only support Android N (android-24) and up.
-
-
-### About the Android NDK
-
-As the GCC toolchain is now deprecated by Android's developers, the clang toolchain will be the only one supported in this project. Please note that we're also using [Unified Headers](https://github.com/android-ndk/ndk/wiki/Changelog-r14) from Android NDK 14.
-
-
 # Cloning the repository
 
 First, clone Lugdunum repository:
@@ -144,36 +118,6 @@ cmake
 
 Then, open the generated `Lugdunum.sln` with Visual Studio and compile it.
 
-## <img src="https://upload.wikimedia.org/wikipedia/commons/d/d7/Android_robot.svg" width="24"> Android
-
-* Set the environment variable `ANDROID_SDK` to the location Android Studio downloaded the SDK.SDK
-* Set the environment variable `ANDROID_NDK` to the path of the NDK. If you downloaded it via Android Studio, it should be located in `${ANDROID_SDK}/ndk-bundle`
-
-For example:
-
-```bash
-export ANDROID_SDK=~/Android
-export ANDROID_NDK=${ANDROID_SDK}/ndk-bundle
-```
-
-From a command line prompt, navigate to the folder you cloned Lugdunum in, then run the following commands:
-
-```
-~/Android/Sdk/cmake/3.6.4111459/bin/cmake \ 
-    -G "Android Gradle - Unix Makefiles" \
-    -DANDROID=true \
-    -DANDROID_PLATFORM=android-24 \
-    -DANDROID_STL=c++_shared \
-    -DCMAKE_BUILD_TYPE=Debug \
-    -DCMAKE_INSTALL_PREFIX=${ANDROID_NDK}/sources/lugdunum \
-    -DCMAKE_TOOLCHAIN_FILE=${ANDROID_NDK}/build/cmake/android.toolchain.cmake
-make install
-```
-
-:::info
-Here the CMake path might be different of the one displayed in the command above, please double-check before executing the command and/or filing a bug report.
-:::
-
 # Building the samples
 
 To build the samples, it is mandatory to have built and installed Lugdunum.
@@ -209,17 +153,3 @@ cd build
 cmake -G"Visual Studio 15 2017 Win64" ..
 ```
 Then, open the generated `samples.sln` with Visual Studio and compile them.
-
-
-## <img src="https://upload.wikimedia.org/wikipedia/commons/d/d7/Android_robot.svg" width="24"> Android
-
-
-Open the folder `samples/compiler/android` with Android Studio and let Gradle configure and sync the project.
-
-:::info
-If the NDK isn’t configured properly, you’ll have to tell Android Studio where to find it :
-_`File > Project Structure > SDK Location > Android NDK Location`_
-:::
-
-The samples should now be available as targets and be buildable from Android Studio.
-

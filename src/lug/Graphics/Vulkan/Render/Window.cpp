@@ -22,8 +22,6 @@
     #include <lug/Window/Win32/WindowImplWin32.hpp>
 #elif defined(LUG_SYSTEM_LINUX)
     #include <lug/Window/Unix/WindowImplX11.hpp>
-#elif defined(LUG_SYSTEM_ANDROID)
-    #include <lug/Window/Android/WindowImplAndroid.hpp>
 #endif
 
 namespace lug {
@@ -218,8 +216,6 @@ bool Window::initSurface() {
     surfaceBuilder.setWindowInformations(_impl->getHinstance(), _impl->getHandle());
 #elif defined(LUG_SYSTEM_LINUX) // Linux surface
     surfaceBuilder.setWindowInformations(_impl->getDisplay(), _impl->getWindow());
-#elif defined(LUG_SYSTEM_ANDROID) // Android Surface
-    surfaceBuilder.setWindowInformations(_impl->getWindow());
 #endif
 
     if (!surfaceBuilder.build(_surface, &result)) {

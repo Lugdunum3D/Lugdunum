@@ -6,8 +6,6 @@
     #include <lug/Window/Win32/WindowImplWin32.hpp>
 #elif defined(LUG_SYSTEM_LINUX)
     #include <lug/Window/Unix/WindowImplX11.hpp>
-#elif defined(LUG_SYSTEM_ANDROID)
-    #include <lug/Window/Android/WindowImplAndroid.hpp>
 #else
     // Theoretically this should never happen since the Config.cmake will
     // warn the user before, but #error anyway

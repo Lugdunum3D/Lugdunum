@@ -362,13 +362,12 @@ ctest --test-dir build -R core.input --output-on-failure
 
 Lugdunum began as a two-year graduation project. The team ended active maintenance in March 2018. The [original documentation](./doc/README.md) and [architecture notes](./doc/architecture.md) describe that version. For current dependencies and build instructions, see [Build on Windows x64](#build-on-windows-x64).
 
-The System, Math and Graphics tests run on Windows x64 with `BUILD_TESTS=ON` and require Google Test and Google Mock in addition to the dependencies above. With CMake 4, pass `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` when configuring these tests. Linux and Android builds remain unverified.
+The System, Math and Graphics tests run on Windows x64 with `BUILD_TESTS=ON` and require Google Test and Google Mock in addition to the dependencies above. With CMake 4, pass `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` when configuring these tests. Linux builds remain unverified.
 
 ### Historical toolchains
 
 | Compiler            | Operating System                     | Architecture | Version String |
 |---------------------|--------------------------------------|--------------|----------------|
-| Clang 3.8           | Android NDK r14b with Unified Header | arm64-v8a    | Android clang version 3.8.275480  (based on LLVM 3.8.275480) |
 | Visual Studio 2017  | Windows 10 Build 16170               | x64          | MSVC 19.10.25017.0 |
 | GCC 6.2.0           | Linux Ubuntu 16.04.1 with kernel 4.8 | x64          | gcc version 6.2.0 20160901 |
 | GCC 6.2.0           | Linux Tegra-Ubuntu 4.4.15            | aarch64      | gcc version 6.2.0 20160901 |

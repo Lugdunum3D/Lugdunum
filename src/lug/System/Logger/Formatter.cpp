@@ -169,8 +169,6 @@ void Formatter::format(priv::Message& msg) {
     localtime_s(&tf, &tt);
 #else
     // Use linux secure versions of localtime
-    // TODO: test on android
-    // It could not work (what is the localtime secure version for android ?)
     localtime_r(&tt, &tf);
 #endif
 

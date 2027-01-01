@@ -2,13 +2,6 @@
 
 #include <fstream>
 
-#if defined(LUG_SYSTEM_ANDROID)
-    #include <android/asset_manager.h>
-
-    #include <lug/Window/Android/WindowImplAndroid.hpp>
-    #include <lug/Window/Window.hpp>
-#endif
-
 #include <lug/Graphics/Vulkan/API/Device.hpp>
 #include <lug/System/Logger/Logger.hpp>
 
@@ -21,27 +14,6 @@ namespace Builder {
 ShaderModule::ShaderModule(const API::Device& device) : _device{device} {}
 
 bool ShaderModule::loadFromFile(const std::string& filename) {
-#if defined(LUG_SYSTEM_ANDROID)
-    // Load shader from compressed asset
-    AAsset* asset = AAssetManager_open((lug::Window::priv::WindowImpl::activity)->assetManager, filename.c_str(), AASSET_MODE_STREAMING);
-
-    if (!asset) {
-        LUG_LOG.error("Builder::ShaderModule: Can't open Android asset \"{}\"", filename);
-        return false;
-    }
-
-    _codeSize = AAsset_getLength(asset);
-
-    if (_codeSize <= 0) {
-        LUG_LOG.error("Builder::ShaderModule: Android asset \"{}\" is empty", filename);
-        return false;
-    }
-
-    _data.resize(_codeSize % 4 ? (_codeSize + 4 - _codeSize % 4) : (_codeSize));
-
-    AAsset_read(asset, reinterpret_cast<char*>(_data.data()), _codeSize);
-    AAsset_close(asset);
-#else
     std::ifstream shaderFile(filename, std::ios::binary);
 
     if (!shaderFile.good()) {
@@ -57,7 +29,6 @@ bool ShaderModule::loadFromFile(const std::string& filename) {
 
     shaderFile.read(reinterpret_cast<char*>(_data.data()), _codeSize);
     shaderFile.close();
-#endif
 
     return true;
 }

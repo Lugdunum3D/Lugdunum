@@ -37,11 +37,11 @@ build/
 # Emacs temporary file
 *~
 
-# Clion
+# JetBrains
 .idea
-
-# Android Studio
 *.iml
+
+# Visual Studio
 /.vs
 
 # vcpkg

@@ -369,10 +369,6 @@ set(INC
 )
 source_group("inc" FILES ${INC})
 
-if(LUG_OS_ANDROID)
-    list(APPEND EXT_LIBRARIES android)
-endif()
-
 # Dependencies
 find_package(GLTF2-Loader REQUIRED)
 find_package(Threads REQUIRED)
@@ -413,7 +409,6 @@ lug_add_library(lug-graphics
         lug-system
         lug-math
     EXTERNAL_LIBS
-        ${EXT_LIBRARIES}
         ${GLTF2-LOADER_LIBRARY}
         Vulkan::Headers
         unofficial::shaderc::shaderc

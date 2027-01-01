@@ -34,15 +34,6 @@ bool Surface::build(API::Surface& surface, VkResult* returnResult) {
     };
 
     VkResult result = vkCreateXlibSurfaceKHR(static_cast<VkInstance>(_instance), &createInfo, nullptr, &vkSurface);
-#elif defined(LUG_SYSTEM_ANDROID) // Android Surface
-    const VkAndroidSurfaceCreateInfoKHR createInfo{
-        /* createInfo.sType */ VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR,
-        /* createInfo.pNext */ nullptr,
-        /* createInfo.flags */ 0,
-        /* createInfo.window */ _window
-    };
-
-    VkResult result = vkCreateAndroidSurfaceKHR(static_cast<VkInstance>(_instance), &createInfo, nullptr, &vkSurface);
 #endif
 
     if (returnResult) {

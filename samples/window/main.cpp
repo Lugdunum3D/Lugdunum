@@ -5,11 +5,7 @@
 #include <lug/Window/Mouse.hpp>
 #include <lug/Window/Window.hpp>
 
-#if defined(LUG_SYSTEM_ANDROID)
-#include <lug/System/Logger/LogCatHandler.hpp>
-#else
 #include <lug/System/Logger/OstreamHandler.hpp>
-#endif
 
 auto createKeyEnumMap() {
     std::unordered_map<lug::Window::Keyboard::Key, std::string> returnValue;
@@ -180,11 +176,7 @@ int main() {
 
     auto buttonEnumMap = createButtonEnumMap();
 
-#if defined(LUG_SYSTEM_ANDROID)
-    auto handler = lug::System::Logger::makeHandler<lug::System::Logger::LogCatHandler>("LogCat");
-#else
     auto handler = lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("Stdout");
-#endif
 
     logger->addHandler(handler);
     LUG_LOG.addHandler(handler);

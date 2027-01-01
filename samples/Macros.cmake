@@ -6,36 +6,20 @@ set(PROJECT_SHADERS_ROOT "shaders")
 # shaders
 macro(add_shader shader)
     # Select where to copy the resource
-    if(LUG_OS_ANDROID)
-        set(new_path ${ANDROID_PROJECT_SHADERS}/${shader})
-    else()
-        set(new_path ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_SHADERS_ROOT}/${shader}.spv)
-    endif()
+    set(new_path ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_SHADERS_ROOT}/${shader}.spv)
 
     set(old_path ${LUG_RESOURCES_DIR}/${LUG_SHADERS_DIR}/${shader})
     get_filename_component(new_path_directory ${new_path} DIRECTORY)
 
-    if(LUG_OS_ANDROID)
-        # Just copy to the good place, Android will compile the shader for us
-        add_custom_command(
-            OUTPUT ${new_path}
-            DEPENDS ${old_path}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${new_path_directory}
-            COMMAND ${CMAKE_COMMAND} -E copy ${old_path} ${new_path}
+    # Compile the shader
+    add_custom_command(
+        OUTPUT ${new_path}
+        DEPENDS ${old_path}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${new_path_directory}
+        COMMAND glslangValidator -V ${old_path} -o ${new_path}
 
-            COMMENT "Copying shader ${old_path} to ${new_path}"
-        )
-    else()
-        # Compile the shader
-        add_custom_command(
-            OUTPUT ${new_path}
-            DEPENDS ${old_path}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${new_path_directory}
-            COMMAND glslangValidator -V ${old_path} -o ${new_path}
-
-            COMMENT "Compiling shader ${old_path} to ${new_path}"
-        )
-    endif()
+        COMMENT "Compiling shader ${old_path} to ${new_path}"
+    )
 
     list(APPEND SHADERS_DEPENDS ${new_path})
 endmacro()
@@ -58,11 +42,7 @@ endmacro()
 # resources
 macro(add_resource target_resources directory resource)
     # Select where to copy the resource
-    if(LUG_OS_ANDROID)
-        set(new_path ${ANDROID_PROJECT_ASSETS}/${resource})
-    else()
-        set(new_path ${CMAKE_CURRENT_BINARY_DIR}/${resource})
-    endif()
+    set(new_path ${CMAKE_CURRENT_BINARY_DIR}/${resource})
 
     set(old_path ${directory}/${resource})
     get_filename_component(new_path_directory ${new_path} DIRECTORY)
@@ -137,15 +117,7 @@ macro(lug_add_sample target)
     find_package(LUG REQUIRED ${THIS_DEPENDS})
 
     # create target
-    if(LUG_OS_ANDROID)
-        add_library(${target} SHARED ${THIS_SOURCES})
-
-        set(ANDROID_PROJECT_PATH ${PROJECT_SOURCE_DIR}/../compiler/android/${target}App)
-        set(ANDROID_PROJECT_ASSETS ${ANDROID_PROJECT_PATH}/src/main/assets)
-        set(ANDROID_PROJECT_SHADERS ${ANDROID_PROJECT_PATH}/src/main/shaders)
-    else()
-        add_executable(${target} ${THIS_SOURCES})
-    endif()
+    add_executable(${target} ${THIS_SOURCES})
 
     lug_add_compile_options(${target})
 

@@ -15,10 +15,6 @@ namespace Window {
 
     using WindowHandle = unsigned long;
 
-#elif defined(LUG_SYSTEM_ANDROID)
-
-    using WindowHandle = void*;
-
 #endif
 
 } // Window
