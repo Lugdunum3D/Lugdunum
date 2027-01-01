@@ -1,4 +1,5 @@
 #include <lug/Graphics/Vulkan/Renderer.hpp>
+#include "FidelityFX.hpp"
 
 #include <algorithm>
 #include <lug/Graphics/Graphics.hpp>
@@ -92,6 +93,7 @@ void Renderer::destroyDevice() {
     _pipelines.clear();
 
     _descriptorSetAllocator.destroy();
+    _fidelityFX.reset();
     _device.destroy();
 }
 
@@ -410,6 +412,15 @@ bool Renderer::initDevice() {
     checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedMandatoryModules(), true, true);
     checkRequirementsDevice(*_physicalDeviceInfo, _graphics.getLoadedOptionalModules(), true, false);
 
+    // FSR is optional on the selected GPU. Never use it to override the user's device choice.
+    auto provider = FidelityFX::load(*_physicalDeviceInfo);
+    if (provider) {
+        _loadedDeviceFeatures.shaderInt16 = VK_TRUE;
+        if (!isDeviceExtensionLoaded(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME)) {
+            _loadedDeviceExtensions.push_back(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
+        }
+    }
+
     // Create device
     {
         // Build the device
@@ -417,6 +428,7 @@ bool Renderer::initDevice() {
 
         deviceBuilder.setExtensions(_loadedDeviceExtensions);
         deviceBuilder.setFeatures(_loadedDeviceFeatures);
+        deviceBuilder.setShaderFloat16(provider != nullptr);
 
         // Texture uploads, mip generation and sampling share a queue family.
         if (!deviceBuilder.addQueues(graphicsQueueFlags, {"queue_graphics"}) ||
@@ -437,6 +449,10 @@ bool Renderer::initDevice() {
             LUG_LOG.error("RendererVulkan: Can't load device vulkan functions");
             return false;
         }
+    }
+
+    if (provider && provider->bind(_device)) {
+        _fidelityFX = std::move(provider);
     }
 
     return true;

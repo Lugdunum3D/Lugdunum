@@ -22,6 +22,7 @@ namespace Graphics {
 namespace Vulkan {
 
 namespace API { class ComputePipeline; }
+class FidelityFX;
 
 namespace Render {
 class Texture;
@@ -32,6 +33,7 @@ struct ForwardPools;
 } // Render
 
 class LUG_GRAPHICS_API Renderer final : public ::lug::Graphics::Renderer {
+    friend class FidelityFX;
     friend Resource::SharedPtr<::lug::Graphics::Render::SkyBox> Builder::SkyBox::build(const ::lug::Graphics::Builder::SkyBox&);
 
 public:
@@ -90,6 +92,7 @@ public:
     API::ComputePipeline* getMipmapPipeline(bool coverage = false);
     float getTextureAnisotropy() const;
     bool usesShadowComparison() const { return _shadowComparison; }
+    bool isFsrSupported() const { return _fidelityFX != nullptr; }
     Render::DescriptorSetAllocator& getDescriptorSetAllocator();
     Render::Technique::ForwardPools& getForwardPools();
     Render::Mesh* getSkyBoxMesh() const { return _skyBoxMesh; }
@@ -142,6 +145,7 @@ private:
 
     API::Instance _instance{};
     API::Device _device{};
+    std::unique_ptr<FidelityFX> _fidelityFX;
     std::unique_ptr<API::ComputePipeline> _mipmapPipeline;
     std::unique_ptr<API::ComputePipeline> _coveragePipeline;
     bool _shadowComparison{false};
