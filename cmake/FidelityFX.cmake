@@ -7,6 +7,10 @@ include(ExternalProject)
 find_package(Git REQUIRED)
 find_package(Vulkan REQUIRED)
 set(LUG_FSR_SDK_DIR "" CACHE PATH "Optional local FidelityFX SDK Git checkout containing v1.1.4")
+if(LUG_FSR_SDK_DIR)
+    # A typed -D...:PATH may still be relative. ExternalProject runs elsewhere.
+    cmake_path(ABSOLUTE_PATH LUG_FSR_SDK_DIR NORMALIZE)
+endif()
 
 set(fsr_revision c6efa6bf7f2027b3ec94f28578bb5965eabb9e55)
 set(fsr_patch "${CMAKE_CURRENT_BINARY_DIR}/fsr314-luma.patch")

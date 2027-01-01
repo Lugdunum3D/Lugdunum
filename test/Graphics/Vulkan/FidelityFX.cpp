@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -52,14 +53,26 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<VkPhysicalDevice> devices(count);
     CHECK(vkEnumeratePhysicalDevices(f.instance, &count, devices.data()) == VK_SUCCESS);
     for (auto gpu : devices) {
-        VkPhysicalDeviceProperties properties{};
-        vkGetPhysicalDeviceProperties(gpu, &properties);
-        if (properties.apiVersion < VK_API_VERSION_1_4) continue;
+        VkPhysicalDeviceSubgroupProperties subgroup{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+        VkPhysicalDeviceProperties2 info{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &subgroup};
+        vkGetPhysicalDeviceProperties2(gpu, &info);
+        if (info.properties.apiVersion < VK_API_VERSION_1_4) continue;
+        if (!(subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) ||
+            !(subgroup.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT)) continue;
 
         VkPhysicalDeviceShaderFloat16Int8Features half{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
         VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &half};
         vkGetPhysicalDeviceFeatures2(gpu, &supported);
         if (!supported.features.shaderInt16 || !half.shaderFloat16) continue;
+
+        // SDK 1.1.4 resolves the KHR entry point even on Vulkan 1.4.
+        const char* extension = VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME;
+        CHECK(vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr) == VK_SUCCESS);
+        std::vector<VkExtensionProperties> extensions(count);
+        CHECK(vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, extensions.data()) == VK_SUCCESS);
+        if (std::none_of(extensions.begin(), extensions.end(), [extension](const VkExtensionProperties& entry) {
+            return std::strcmp(entry.extensionName, extension) == 0;
+        })) continue;
 
         vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nullptr);
         std::vector<VkQueueFamilyProperties> families(count);
@@ -69,20 +82,28 @@ int wmain(int argc, wchar_t** argv) {
             const float priority = 1.0f;
             VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, i, 1, &priority};
 
-            // SDK 1.1.4 resolves the KHR entry point even on Vulkan 1.4.
-            const char* extension = VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME;
             VkPhysicalDeviceFeatures features{};
             features.shaderInt16 = VK_TRUE;
             half.shaderInt8 = VK_FALSE;
             VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &half, 0, 1, &queue, 0, nullptr, 1, &extension, &features};
-            CHECK(vkCreateDevice(gpu, &deviceInfo, nullptr, &f.device) == VK_SUCCESS);
+            VkDevice candidate{};
+            const VkResult result = vkCreateDevice(gpu, &deviceInfo, nullptr, &candidate);
+            if (result != VK_SUCCESS) {
+                std::fprintf(stderr, "Skipping %s: vkCreateDevice returned %d\n", info.properties.deviceName, result);
+                break;
+            }
+            if (!vkGetDeviceProcAddr(candidate, "vkGetBufferMemoryRequirements2KHR")) {
+                vkDestroyDevice(candidate, nullptr);
+                break;
+            }
+            f.device = candidate;
             backend.vkPhysicalDevice = gpu;
-            std::printf("GPU: %s\n", properties.deviceName);
+            std::printf("GPU: %s\n", info.properties.deviceName);
             break;
         }
         if (f.device) break;
     }
-    CHECK(f.device && vkGetDeviceProcAddr(f.device, "vkGetBufferMemoryRequirements2KHR"));
+    CHECK(f.device);
     backend.vkDevice = f.device;
     backend.vkDeviceProcAddr = vkGetDeviceProcAddr;
     desc.maxRenderSize = {1280, 720};
