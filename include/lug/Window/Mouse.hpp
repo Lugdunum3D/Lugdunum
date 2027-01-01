@@ -8,8 +8,6 @@
     #include <Windows.h>
 #elif defined(LUG_SYSTEM_LINUX)
     #include <X11/keysym.h>
-#elif defined(LUG_SYSTEM_ANDROID)
-    // TODO
 #else
     // Theoretically this should never happen since the Config.cmake will
     // warn the user before, but #error anyway

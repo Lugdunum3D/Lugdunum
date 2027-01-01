@@ -16,7 +16,3 @@ add_subdirectory(Graphics)
 add_subdirectory(System)
 add_subdirectory(Window)
 add_subdirectory(Math)
-
-if(LUG_OS_ANDROID)
-    add_subdirectory(Main)
-endif()

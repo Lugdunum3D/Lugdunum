@@ -10,14 +10,8 @@
 // Detect the operating system
 #if defined(_WIN32)
     #define LUG_SYSTEM_WINDOWS
-#elif defined(__unix__)
-    #if defined(__ANDROID__)
-        #define LUG_SYSTEM_ANDROID
-    #elif defined(__linux__)
-       #define LUG_SYSTEM_LINUX
-    #else
-        #error This UNIX operating system is not supported yet
-    #endif
+#elif defined(__linux__) && !defined(__ANDROID__)
+    #define LUG_SYSTEM_LINUX
 #else
     #error This operating system is not supported yet
 #endif

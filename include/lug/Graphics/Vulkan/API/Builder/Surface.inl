@@ -8,8 +8,4 @@ inline void Surface::setWindowInformations(Display* dpy, ::Window window) {
     _dpy = dpy;
     _window = window;
 }
-#elif defined(LUG_SYSTEM_ANDROID) // Android Surface
-inline void Surface::setWindowInformations(ANativeWindow* window) {
-    _window = window;
-}
 #endif

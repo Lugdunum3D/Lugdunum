@@ -51,11 +51,7 @@ public:
         Render::Technique::Type renderTechnique;
         DisplayMode displayMode{DisplayMode::Full};
         Antialiasing antialiasing{Antialiasing::NoAA};
-#if defined(LUG_SYSTEM_ANDROID)
-        bool bloomEnabled{false};
-#else
         bool bloomEnabled{true};
-#endif
         BloomOtions bloomOptions;
         bool gpuProfiling{false}; // Opt in to delayed Forward pass timings when supported.
     };

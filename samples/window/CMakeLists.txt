@@ -8,10 +8,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Macros.cmake)
 # determine the build type
 lug_set_option(CMAKE_BUILD_TYPE Release STRING "Choose the type of build (Debug or Release)")
 
-if(ANDROID)
-    populate_android_infos()
-endif()
-
 # set the path of thirdparty
 lug_set_option(LUG_THIRDPARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../thirdparty" STRING "Choose the path for the thirdparty directory")
 

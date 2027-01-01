@@ -66,16 +66,6 @@ set(INC
     ${INCROOT}/Memory/Policies/MemoryMarker.inl
 )
 
-set(EXT_LIBRARIES)
-if(LUG_OS_ANDROID)
-    list(APPEND EXT_LIBRARIES log)
-endif()
-
-if(LUG_OS_ANDROID)
-    list(APPEND SRC ${SRCROOT}/Logger/LogCatHandler.cpp)
-    list(APPEND INC ${INCROOT}/Logger/LogCatHandler.hpp)
-endif()
-
 source_group("src" FILES ${SRC})
 source_group("inc" FILES ${INC})
 
@@ -87,7 +77,6 @@ lug_add_library(lug-system
         ${SRC}
         ${INC}
     EXTERNAL_LIBS
-        ${EXT_LIBRARIES}
         fmt::fmt-header-only
         Threads::Threads
 )

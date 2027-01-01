@@ -10,8 +10,6 @@
     #define VK_USE_PLATFORM_WIN32_KHR
 #elif defined(LUG_SYSTEM_LINUX)
     #define VK_USE_PLATFORM_XLIB_KHR
-#elif defined(LUG_SYSTEM_ANDROID)
-    #define VK_USE_PLATFORM_ANDROID_KHR
 #endif
 
 #define VK_NO_PROTOTYPES
@@ -42,10 +40,6 @@
     #define LUG_VK_KHR_PLATFORM_SURFACE_EXTENSION_NAME VK_KHR_XLIB_SURFACE_EXTENSION_NAME
     #define LUG_INSTANCE_VULKAN_FUNCTIONS_PLATFORM(macro)   \
         macro(vkCreateXlibSurfaceKHR) // VK_KHR_xlib_surface
-#elif defined(LUG_SYSTEM_ANDROID)
-    #define LUG_VK_KHR_PLATFORM_SURFACE_EXTENSION_NAME VK_KHR_ANDROID_SURFACE_EXTENSION_NAME
-    #define LUG_INSTANCE_VULKAN_FUNCTIONS_PLATFORM(macro)   \
-        macro(vkCreateAndroidSurfaceKHR) // VK_KHR_android_surface
 #endif
 
 /* VK_KHR_surface */

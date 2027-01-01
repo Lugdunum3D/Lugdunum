@@ -38,8 +38,6 @@
 set(FIND_LUG_PATHS
     ${LUG_ROOT}
     $ENV{LUG_ROOT}
-    $ENV{ANDROID_NDK}/sources/lugdunum
-    ${ANDROID_NDK}/sources/lugdunum
     /usr/local
     /usr
     /opt/local
@@ -73,52 +71,27 @@ endif()
 
 set(LUG_FOUND TRUE) # will be set to false if one of the required modules is not found
 
-if(LUG_OS_ANDROID)
-    # this will append `lug-main` to the components to find if we are on WINDOWS or ANDROID
-    # lug-main provides a wrapper for the main functions of Android and Windows to provide
-    # an uniform int main(int ac, char *[]av) across platforms
-    list(APPEND LUG_FIND_COMPONENTS "main")
-endif()
-
 # find the requested modules
 foreach(FIND_LUG_COMPONENT ${LUG_FIND_COMPONENTS})
     string(TOLOWER ${FIND_LUG_COMPONENT} FIND_LUG_COMPONENT_LOWER)
     string(TOUPPER ${FIND_LUG_COMPONENT} FIND_LUG_COMPONENT_UPPER)
     set(FIND_LUG_COMPONENT_NAME lug-${FIND_LUG_COMPONENT_LOWER})
 
-    if(FIND_LUG_COMPONENT_LOWER STREQUAL "main")
-        # release library
-        find_library(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_RELEASE
-                NAMES ${FIND_LUG_COMPONENT_NAME}
-                PATH_SUFFIXES lib64 lib/${ANDROID_ABI}
-                PATHS ${FIND_LUG_PATHS}
-                CMAKE_FIND_ROOT_PATH_BOTH
-        )
+    # dynamic release library
+    find_library(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_DYNAMIC_RELEASE
+                 NAMES ${FIND_LUG_COMPONENT_NAME}
+                 PATH_SUFFIXES lib64 lib
+                 PATHS ${FIND_LUG_PATHS}
+                 CMAKE_FIND_ROOT_PATH_BOTH
+    )
 
-        # debug library
-        find_library(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_DEBUG
-                NAMES ${FIND_LUG_COMPONENT_NAME}-d
-                PATH_SUFFIXES lib64 lib/${ANDROID_ABI}
-                PATHS ${FIND_LUG_PATHS}
-                CMAKE_FIND_ROOT_PATH_BOTH
-        )
-    else()
-        # dynamic release library
-        find_library(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_DYNAMIC_RELEASE
-                     NAMES ${FIND_LUG_COMPONENT_NAME}
-                     PATH_SUFFIXES lib64 lib/${ANDROID_ABI}
-                     PATHS ${FIND_LUG_PATHS}
-                     CMAKE_FIND_ROOT_PATH_BOTH
-        )
-
-        # dynamic debug library
-        find_library(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_DYNAMIC_DEBUG
-                     NAMES ${FIND_LUG_COMPONENT_NAME}-d
-                     PATH_SUFFIXES lib64 lib/${ANDROID_ABI}
-                     PATHS ${FIND_LUG_PATHS}
-                     CMAKE_FIND_ROOT_PATH_BOTH
-        )
-    endif()
+    # dynamic debug library
+    find_library(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_DYNAMIC_DEBUG
+                 NAMES ${FIND_LUG_COMPONENT_NAME}-d
+                 PATH_SUFFIXES lib64 lib
+                 PATHS ${FIND_LUG_PATHS}
+                 CMAKE_FIND_ROOT_PATH_BOTH
+    )
 
     # choose the entries that fit the requested link type
     if(LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY_DYNAMIC_RELEASE)
@@ -168,11 +141,7 @@ foreach(FIND_LUG_COMPONENT ${LUG_FIND_COMPONENTS})
     )
 
     # add to the global list of libraries
-    if(FIND_LUG_COMPONENT_LOWER STREQUAL "main")
-        list(APPEND LUG_LIBRARIES "-Wl,--whole-archive ${LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY} -Wl,--no-whole-archive")
-    else()
-        list(APPEND LUG_LIBRARIES "${LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY}")
-    endif()
+    list(APPEND LUG_LIBRARIES "${LUG_${FIND_LUG_COMPONENT_UPPER}_LIBRARY}")
 
 endforeach()
 

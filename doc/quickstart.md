@@ -287,17 +287,10 @@ When you have an instance of the logger, you have to attach a handler for each o
 LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::StdoutHandler>("stdout"));
 ```
 
-If you need to log on Android device:
-
-```cpp
-LUG_LOG.addHandler(lug::System::Logger::makeHandler<lug::System::Logger::LogCatHandler>("logcat"));
-```
-
 Below is a table that describes what handlers are available to you and in which circumstances you may use them.
 
 Class                                           | Description
 ----------------------------------------------- | -----------------------------------------
-LogCatHandler                                   | Android
 StdoutHandler                                   | Standard output
 StderrHandler                                   | Error output
 FileHandler                                     | File

@@ -12,13 +12,6 @@
     #pragma warning(pop)
 #endif
 
-#if defined(LUG_SYSTEM_ANDROID)
-    #include <android/asset_manager.h>
-
-    #include <lug/Window/Android/WindowImplAndroid.hpp>
-    #include <lug/Window/Window.hpp>
-#endif
-
 #include <lug/Graphics/Renderer.hpp>
 
 namespace lug {
@@ -112,41 +105,11 @@ bool Texture::addLayer(const std::string& filename, Render::Texture::Format form
 
     stbi_uc* pixels = nullptr;
 
-#if defined(LUG_SYSTEM_ANDROID)
-    // Load shader from compressed asset
-    AAsset* asset = AAssetManager_open((lug::Window::priv::WindowImpl::activity)->assetManager, filename.c_str(), AASSET_MODE_STREAMING);
-
-    if (!asset) {
-        LUG_LOG.error("Vulkan::Texture::build: Can't open Android asset \"{}\"", filename);
-        return false;
-    }
-
-    uint32_t size = AAsset_getLength(asset);
-
-    if (size <= 0) {
-        LUG_LOG.error("Vulkan::Texture::build: Android asset \"{}\" is empty", filename);
-        return false;
-    }
-
-    unsigned char* data = new unsigned char[size];
-
-    AAsset_read(asset, reinterpret_cast<char*>(data), size);
-    AAsset_close(asset);
-
-    if (hdr) {
-        pixels = reinterpret_cast<unsigned char*>(stbi_loadf_from_memory(data, size, &texWidth, &texHeight, &texChannels, STBI_rgb_alpha));
-    } else {
-        pixels = stbi_load_from_memory(data, size, &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
-    }
-
-    delete[] data;
-#else
     if (hdr) {
         pixels = reinterpret_cast<unsigned char*>(stbi_loadf(filename.c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha));
     } else {
         pixels = stbi_load(filename.c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
     }
-#endif
 
     if (!pixels) {
         return false;

@@ -10,10 +10,6 @@ endif()
 # determine the build type
 lug_set_option(CMAKE_BUILD_TYPE Release STRING "Choose the type of build (Debug or Release)")
 
-if(ANDROID)
-    populate_android_infos()
-endif()
-
 # project name
 project(Lugdunum C CXX)
 
@@ -31,10 +27,6 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/modules")
 
 # include the configuration files
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Config.cmake)
-
-if(LUG_OS_ANDROID)
-    set(CMAKE_INSTALL_PREFIX "${ANDROID_NDK}/sources/lugdunum")
-endif()
 
 # add the include path
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
