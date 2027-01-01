@@ -21,6 +21,8 @@ float adjust(float a, int delta) {
 }
 
 uint countCell(ivec2 p, ivec2 size, int n) {
+    // With only one tap, sample the texel centre instead of one side of a clamped seam.
+    if (n == 1) return adjust(imageLoad(levelImage, p).a, candidate) >= cutoff ? 1u : 0u;
     ivec2 q = (p + 1) % size;
     vec4 a = vec4(adjust(imageLoad(levelImage, p).a, candidate),
                   adjust(imageLoad(levelImage, ivec2(q.x, p.y)).a, candidate),

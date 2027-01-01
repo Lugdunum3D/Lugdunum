@@ -88,6 +88,8 @@ void check(Renderer& renderer, unsigned w, unsigned h, bool srgb, bool generate 
     lug::Graphics::Builder::Texture builder(renderer);
     builder.setGenerateMipmaps(generate);
     builder.setAlphaWeightedMipmaps(weighted);
+    // The default nearest filter must ignore a bilinear coverage request.
+    if (weighted) builder.setAlphaCoverageCutoff(.5f);
     const auto format = srgb ? Format::R8G8B8A8_SRGB : Format::R8G8B8A8_UNORM;
     CHECK(builder.addLayer(w, h, format, data.data()));
     const auto sets = renderer.getDescriptorSetAllocator().getStats().descriptorSets;
@@ -148,6 +150,7 @@ void checkCoverage(Renderer& renderer, bool repeat) {
         lug::Graphics::Builder::Texture builder(renderer);
         builder.setGenerateMipmaps(true);
         builder.setAlphaWeightedMipmaps(true);
+        builder.setMinFilter(Render::Texture::Filter::Linear);
         builder.setAlphaCoverageCutoff(cutoff);
         if (repeat) {
             builder.setWrapS(Render::Texture::WrappingMode::Repeat);
@@ -176,6 +179,7 @@ void checkCoverage(Renderer& renderer, bool repeat) {
                     CHECK(a.bytes[k] == b.bytes[k]);
                 }
             }
+            if (i + 1 == image.getMipLevels()) continue; // The terminal average was checked byte for byte above.
             before += std::abs(coverage(a, cutoff, repeat) - target);
             after += std::abs(coverage(b, cutoff, repeat) - target);
         }
@@ -247,7 +251,10 @@ void checkRejected(Renderer& renderer, const char* name, uint32_t width, uint32_
     lug::Graphics::Builder::Texture builder(renderer);
     builder.setName(name);
     builder.setAlphaWeightedMipmaps(coverageEnabled);
-    if (coverageEnabled) builder.setAlphaCoverageCutoff(.5f);
+    if (coverageEnabled) {
+        builder.setMinFilter(Render::Texture::Filter::Linear);
+        builder.setAlphaCoverageCutoff(.5f);
+    }
     builder.setGenerateMipmaps(true);
     CHECK(builder.addLayer(width, height, format, pixels.data()));
     CHECK(!builder.build());

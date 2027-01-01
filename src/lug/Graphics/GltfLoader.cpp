@@ -127,6 +127,8 @@ Resource::SharedPtr<Render::Texture> GltfLoader::createTexture(
     const bool srgb = usage != TextureUsage::Data;
     const bool weighted = mipmapped && usage == TextureUsage::MaskedColor;
 
+    // A bilinear coverage estimate does not describe nearest-neighbour cutouts.
+    if (minFilter == MinFilter::NearestMipMapLinear || minFilter == MinFilter::NearestMipMapNearest) cutoff = 0.0f;
     auto& variants = loadedAssets.textures[index];
     if (weighted && variants.color && variants.color->getWidth() == 1 && variants.color->getHeight() == 1) {
         return variants.color;
