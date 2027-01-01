@@ -10,16 +10,16 @@ const rgbText = rgb => rgb.every(c => c === rgb[0]) ? String(rgb[0]) : rgb.join(
 function pixelSteps() {
     if (!current || !$('pixelSteps').open) return;
     const model=exposureModel(ev,current.m.toneMapping);
-    const {before,background}=current.planes;
+    const {before,background,backgroundInScene}=current.planes;
     const index=3*(y*current.m.width+x);
     const channels=[0,1,2].map(c=>{
         const i=index+c;
         const value=before instanceof Uint8Array ? before[i]/255 : before[i];
-        return channelAt(value,model,false,background[i]/255);
+        return channelAt(value,model,false,backgroundInScene ? 0 : background[i]/255);
     });
     const body=$('pixelRows');
     if (!body.rows.length) {
-        for (const label of ['Stockage','Après gain','Courbe','Gamma','Fond','Code SDR']) {
+        for (const label of ['Stockage','Après gain','Courbe','Gamma','Fond ajouté','Code SDR']) {
             const row=body.insertRow();
             const th=document.createElement('th');
             th.textContent=label;
@@ -29,7 +29,7 @@ function pixelSteps() {
     }
     const keys=['stored','exposed','mapped','encoded','background','sdr'];
     keys.forEach((key,r)=>channels.forEach((v,i)=>{
-        const value=key === 'background' ? background[index+i]/255 : v[key];
+        const value=key === 'background' ? (backgroundInScene ? 0 : background[index+i]/255) : v[key];
         const cell=body.rows[r].cells[i+1];
         cell.textContent=key === 'sdr' ? String(value) : fmt(value,3);
         cell.title=String(value);

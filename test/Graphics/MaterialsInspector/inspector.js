@@ -162,7 +162,7 @@ function sources(a = $('left').value, b = $('right').value) {
     if (has('saturation')) item('Entrée à 255 sur au moins un canal',[255,108,62]);
     if (has('error')) item('Gris = écart RVB maximal × ' + $('gain').value);
     if (has('simulated')) item('Simulation CPU à ' + evText() + ' · éclairage et bloom de la capture');
-    if (has('background')) item('Fond mesuré avant la composition additive');
+    if (has('background')) item(current?.m.backgroundInScene ? 'Fond témoin déjà inclus dans la scène HDR' : 'Fond ajouté après gamma');
     if (has('before') && current?.planes.before instanceof Float32Array) item('Aperçu FP16 limité à [0, 1]');
     l.hidden = !l.childElementCount;
     draw();

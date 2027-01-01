@@ -519,7 +519,7 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
         <details id="pixelSteps">
           <summary>Étapes du calcul CPU</summary>
           <table><thead><tr><th>Simulation</th><th>R</th><th>V</th><th>B</th></tr></thead><tbody id="pixelRows"></tbody></table>
-          <small>Intensité avant stockage inconnue. Le fond mesuré est ajouté après le gamma.</small>
+          <small>Intensité avant stockage inconnue. Le fond est déjà inclus dans les nouvelles captures HDR.</small>
         </details>
       </div>
       <div class="landmarks">
@@ -563,14 +563,14 @@ kbd{font:13px var(--mono);padding:2px 5px;border-radius:4px;background:var(--lin
 <dialog id="guide">
   <form method="dialog"><button aria-label="Fermer">×</button></form>
   <h2>Lire une capture</h2>
-  <p>Les deux côtés partagent le cadrage et la même image Vulkan, avant ImGui. L’entrée contient déjà le bloom lorsqu’il est activé. Le fond est la destination mesurée juste avant la composition additive.</p>
+  <p>Les deux côtés partagent le cadrage et la même image Vulkan, avant ImGui. L’entrée contient déjà le bloom lorsqu’il est activé. Le fond sert de témoin de couverture. Seules les anciennes captures l’ajoutent après le gamma.</p>
   <p>La loupe montre toujours la sortie GPU sans interpolation. Les coordonnées partent du coin supérieur gauche. Choisissez un pixel par clic ou avec X et Y. Les flèches du clavier déplacent le point figé.</p>
   <p>Les écarts comparent toujours le GPU à la référence CPU. La tolérance est d’un niveau par canal. La MAE est la moyenne des écarts absolus sur tous les canaux RVB. Une entrée à 255 signale une limite de stockage, sans indiquer la valeur d’origine.</p>
   <p>L’orbite parcourt cinq poses enregistrées du fer rouillé sans bloom. La première répète l’angle de la vue fixe. Activer le bloom ramène à la vue fixe.</p>
   <p><kbd>A</kbd> <kbd>B</kbd> isoler un côté · <kbd>C</kbd> centrer la séparation · <kbd>D</kbd> écarts · <kbd>+</kbd> <kbd>−</kbd> zoom · <kbd>R</kbd> réinitialiser le cadrage · <kbd>Espace</kbd> lecture / pause · <kbd>Échap</kbd> reprendre le suivi.</p>
   <p>Dans Histogrammes, Maj + glisser sélectionne une zone dans l’image. Décochez Fond pour isoler le premier plan. Les contours sont les pixels partiellement couverts par le MSAA. Choisissez les canaux indépendamment ou tracez une plage sur un graphe. Les pixels jaunes correspondent à la plage inclusive. La loupe conserve les valeurs originales.</p>
   <p>Les barres montrent les effectifs de 0 au nombre de pixels analysés en échelle linéaire ou log(1 + effectif). Y représente la luminance linéaire arrondie sur 255. Les percentiles utilisent le rang supérieur. MAE et RMSE utilisent les écarts des trois canaux. Les histogrammes restent attachés à la zone native pendant le zoom et la lecture.</p>
-  <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Le fond est ajouté après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
+  <p>Exposition CPU multiplie l’entrée par 4,5 × 2<sup>EV</sup> avant la courbe. Les valeurs originales des captures avant stockage sont inconnues. Seules les anciennes captures ajoutent le fond après le gamma. Les erreurs et la référence de chaque capture restent à 0 EV. Le changement d’exposition ne recalcule ni l’éclairage ni le bloom.</p>
   <p id="comparisonGuide" hidden>La vue d’ensemble synchronise les 16 plages. Vulkan affiche les pixels mesurés au centre des plages à 0 EV. Avant le tone mapping, l’aperçu utilise la même échelle pour les trois sources, (valeur / 8)<sup>1/2,2</sup>. Les chiffres restent linéaires. Après le tone mapping, les couleurs reprennent directement les codes SDR. Le HDR idéal est une référence CPU en double précision.</p>
   <p id="edgeGuide" hidden>Frontières MSAA compare les captures 962 × 540 à 0 EV. La loupe affiche les entrées FP16 sur une échelle de 0 à 8 et les codes SDR sur 255. Les valeurs sous le curseur restent en unités natives. Les deux colonnes fractionnaires traversent les pixels à mi-largeur. La frontière centrale tombe entre deux pixels. Les quatre positions sont théoriques. Auto suit le pixel, les pourcentages simulent une autre couverture dans le tableau CPU. La courbe conserve les conditions de la capture. Cliquez sur sa légende pour isoler des séries.</p>
   <p id="metricsGuide" hidden>Analyse compare les centres des 16 plages à 0 EV. Le maximum RVB est pris séparément à chaque étape. Avant le tone mapping, les histogrammes comptent les plages par intervalle de 0,125 (8 inclus dans le dernier). Après, chaque barre couvre quatre codes SDR. Survolez une barre ou un diagnostic pour repérer les plages, puis cliquez pour parcourir les correspondances.</p>

@@ -57,7 +57,7 @@ struct Reference {
         }
         auto preset = lighting::workshop;
         if (presentation()) {
-            preset.background = "lighting/workshop-soft.ppm";
+            preset.background = "lighting/workshop-soft.hdr";
         }
         return preset;
     }

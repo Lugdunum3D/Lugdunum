@@ -10,7 +10,7 @@ The [emissive chart](Vulkan/EmissiveChart.cpp) feeds known linear colors through
 | Vulkan | Resolved scene read back from the GPU | Swapchain RGB codes after composition, before ImGui |
 | Ideal HDR | Original linear RGB in double precision | CPU prediction with the same curve and no intermediate UNORM8 conversion |
 
-The chart stores linear emission in RGBA16F per sample. With MSAA, Forward resolves the scene into a single-sample RGBA16F image. The bloom composite uses the same format. The final pass applies the historical tone curve and gamma, then adds the measured background on the SDR swapchain. Intensities 1 and 4 now survive until tone mapping and produce codes 224 and 255. Both produced 224 in the [UNORM8 baseline](PbrColorBaseline.md).
+The chart stores linear emission in RGBA16F per sample. With MSAA, Forward resolves the scene into a single-sample RGBA16F image. The bloom composite uses the same format. Sky and clear colors participate in the linear resolve. The final pass applies the historical tone curve and gamma once and overwrites the SDR destination. Intensities 1 and 4 now survive until tone mapping and produce codes 224 and 255. Both produced 224 in the [UNORM8 baseline](PbrColorBaseline.md).
 
 ## Lighting reference and acceptance criteria
 
@@ -28,7 +28,7 @@ Run `ctest --test-dir build -R light-range -V` with GPU tests enabled. The 1× a
 
 ### Comparing the HDR baseline
 
-Use 1280 × 720, fixed camera, no UI, no bloom, and the original tone curve at 0 EV. Capture once without MSAA and once with MSAA 4×. Keep the resolved linear scene, the background before composition and the final SDR image together. Repeat the same frame on the same device to establish reproducibility before changing any equations.
+Use 1280 × 720, fixed camera, no UI, no bloom, and the original tone curve at 0 EV. Capture once without MSAA and once with MSAA 4×. Keep the resolved linear scene, the diagnostic background and the final SDR image together. Repeat the same frame on the same device to establish reproducibility before changing any equations.
 
 | Scene | Conditions | Control |
 |---|---|---|
@@ -36,7 +36,7 @@ Use 1280 × 720, fixed camera, no UI, no bloom, and the original tone curve at 0
 | Hello | Khronos helmet in Artist Workshop, front with and without a white directional light, plus the visor without direct light | Use direction (−1, −1, 1) and RGB intensity (2, 2, 2). The front pair must share the same background and coverage |
 | Sponza | Initial atrium view with the sample's three shadow cascades | Inspect masked foliage, double-sided surfaces and stone |
 
-Require finite non-negative HDR radiance, report any half-float maximum, and allow at most one SDR code of error per channel against the CPU tone curve plus the captured background. Require synchronization validation to be active and reject validation warnings or errors. Keep the emissive chart as a lighting-independent control. Compare lighting changes in linear space before judging their visible impact. The original lighting may contain errors, so its highlights are observations rather than expected physical values.
+Require finite non-negative HDR radiance, report any half-float maximum, and allow at most one SDR code of error per channel against the CPU tone curve. Require synchronization validation to be active and reject validation warnings or errors. Keep the emissive chart as a lighting-independent control. Compare lighting changes in linear space before judging their visible impact. The original lighting may contain errors, so its highlights are observations rather than expected physical values.
 
 ## Run the validation campaign
 
@@ -172,18 +172,18 @@ Set `Window::InitInfo::allowReadback` before creating the window. The default is
 Call `request()` once before rendering the desired frame. Poll `tryTake(frame)` on subsequent frames. A second request is rejected until the result is consumed or the capture fails. Check `getState()` for `Failed` before retrying. Read the frame number, bloom flag and image dimensions from the result, since the camera or window may already have changed.
 
 - `before` holds the resolved scene with bloom off, or the bloom composite with bloom on. Both are sampled by [hdr.frag](../../resources/shaders/hdr.frag).
-- `after` holds the stored swapchain values after additive composition and before ImGui. The historical background contributes to uncovered pixels.
+- `after` holds the stored swapchain values after tone mapping and before ImGui. The optional background plane is diagnostic only.
 - The CPU check evaluates the measured input at 0 EV over a 16 × 16 patch at each sphere center, allowing one UNORM8 code per channel. A separate full-image check compares the output to a frame with no capture request.
 
 The tests cover the grid and textured sphere with bloom on and off, single sampling and MSAA 4×, camera motion, ImGui exclusion and shutdown with a pending capture. Windows also exercises resizing with an unread result.
 
 ## Full-frame composition and export
 
-Use `request(ToneMappingCapture::Mode::WithBackground)` to also read `frame.background`. It contains the resolved destination immediately before the tone mapping pass loads it. All three copies belong to the same frame and share a fence. Plain `request()` leaves this plane empty.
+Use `request(ToneMappingCapture::Mode::WithBackground)` to also read `frame.background`. It contains the resolved destination immediately before the tone mapping pass overwrites it. Its RGB values track the sky or clear color in UNORM, with black under opaque geometry. All three copies belong to the same frame and share a fence. Plain `request()` leaves this plane empty.
 
-The [full-frame check](Vulkan/MaterialsCaptureReport.hpp) applies the CPU curve to each RGB channel of `before` at 0 EV, adds the measured destination in stored units after gamma encoding, then clamps and rounds to UNORM8. This reproduces the current additive blend. With bloom enabled, the measured input already includes bloom. The test checks composition independently of lighting, bloom generation and ImGui.
+The [full-frame check](Vulkan/MaterialsCaptureReport.hpp) applies the CPU curve to each RGB channel of `before` at 0 EV, then clamps and rounds to UNORM8. New manifests set backgroundInScene to true. Without that flag the inspector reproduces the legacy additive blend. With bloom enabled, the measured input already includes bloom. The test checks composition independently of lighting, bloom generation and ImGui.
 
-The test fails if any pixel differs by more than one code in any RGB channel. It also counts failures when omitting the background. A destination between black and the clear color identifies partially covered pixels in this scene. The reference uses the measured value even at these edges.
+The test fails if any pixel differs by more than one code in any RGB channel. It also counts how many pixels would fail if the background were added again. A destination between black and the clear color identifies partially covered pixels in this scene. The reference uses the resolved HDR value even at these edges.
 
 CTest keeps the results in memory. To save the data for offline inspection, use the same DLL paths and validation environment, then run these commands from the repository root. Use a fresh output directory for each run because the names are deterministic.
 
@@ -282,7 +282,7 @@ node test\Graphics\MaterialsInspector\analyze.mjs build\samples\materials\captur
 
 The **Exposition CPU** control spans −6 to +6 EV in 0.1 EV increments. Adjusting it selects the simulated output alongside the measured GPU capture when neither side already shows the simulation. The input, resolved background, original CPU reference, GPU output and error map stay at their captured exposure of 0 EV. The additional histogram follows the simulated output over the current spatial selection. Under **Étapes du calcul CPU**, the probe shows the intermediate channels for the pinned or hovered pixel.
 
-The preview multiplies the stored sample by the historical gain and 2 raised to the compensation in stops. It uses the curve, white point and gamma from the capture, then adds the recorded destination and quantizes once. This leaves bloom and lighting fixed. A captured value of 255 cannot reveal the intensity that existed before storage. The simulation cannot recover clipped detail.
+The preview multiplies the stored sample by the historical gain and 2 raised to the compensation in stops. It uses the curve, white point and gamma from the capture, then quantizes once. Only legacy captures add the recorded destination after gamma. This leaves bloom and lighting fixed. A captured value of 255 cannot reveal the intensity that existed before storage. The simulation cannot recover clipped detail.
 
 **Mire HDR** compares two CPU models of the same 16 known inputs. The shared separator controls the fraction of each patch shown with UNORM8 storage. The other side uses double precision for the ideal HDR input, without FP16 rounding. The two models use the same exposure and a black destination. The chart histograms count the maximum SDR channel of each patch once. This mode requires no extra GPU captures.
 

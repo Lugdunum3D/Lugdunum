@@ -36,15 +36,15 @@ export function channelAt(value, model, legacy = false, background = 0) {
 }
 
 // Apply exposure once to the measured input, which already contains bloom
-// when enabled. The destination is added in stored units after gamma.
-export function simulate({before, background}, model) {
+// when enabled. Only legacy captures add the destination after gamma.
+export function simulate({before, background, backgroundInScene}, model) {
     const result = new Uint8Array(before.length);
     if (before instanceof Uint8Array) {
         const lookup = new Float64Array(256);
         for (let k = 0; k < 256; k++) lookup[k] = channelAt(k/255,model).encoded;
-        for (let i = 0; i < result.length; i++) result[i] = toByte(lookup[before[i]] + background[i]/255);
+        for (let i = 0; i < result.length; i++) result[i] = toByte(lookup[before[i]] + (backgroundInScene ? 0 : background[i]/255));
     } else {
-        for (let i = 0; i < result.length; i++) result[i] = channelAt(before[i],model,false,background[i]/255).sdr;
+        for (let i = 0; i < result.length; i++) result[i] = channelAt(before[i],model,false,backgroundInScene ? 0 : background[i]/255).sdr;
     }
     return result;
 }

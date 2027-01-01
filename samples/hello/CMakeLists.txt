@@ -19,8 +19,8 @@ foreach(asset IN LISTS files)
     configure_file("${assets}/${asset}" "${lighting}/${asset}" COPYONLY)
 endforeach()
 add_executable(lug-workshop-backdrop ../common/WorkshopBackdrop.cpp)
-add_custom_command(OUTPUT "${lighting}/workshop-soft.ppm"
-    COMMAND lug-workshop-backdrop "${assets}/artist_workshop_2k.hdr" "${lighting}/workshop-soft.ppm"
+add_custom_command(OUTPUT "${lighting}/workshop-soft.hdr"
+    COMMAND lug-workshop-backdrop "${assets}/artist_workshop_2k.hdr" "${lighting}/workshop-soft.hdr"
     DEPENDS lug-workshop-backdrop "${assets}/artist_workshop_2k.hdr" VERBATIM)
-target_sources(hello PRIVATE "${lighting}/workshop-soft.ppm")
+target_sources(hello PRIVATE "${lighting}/workshop-soft.hdr")
 set(LUG_HELLO_REFERENCES ON PARENT_SCOPE)

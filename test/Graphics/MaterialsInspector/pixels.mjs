@@ -28,6 +28,7 @@ export function unpack(m, bytes) {
     const sizes = planeSizes(m);
     if (sizes.reduce((a,b) => a + b) !== bytes.length) throw Error('Invalid capture length');
     const planes = {};
+    if (m.backgroundInScene) planes.backgroundInScene = true;
     let offset = 0;
     namesFor(m).forEach((name, index) => {
         const src = bytes.subarray(offset, offset + sizes[index]);
