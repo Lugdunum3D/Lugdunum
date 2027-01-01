@@ -194,6 +194,9 @@ function(lug_add_desktop_sample target)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     set(libraries lug-core lug-graphics lug-system lug-window lug-math)
     target_link_libraries(${target} PRIVATE ${libraries})
+    if(LUG_ENABLE_FSR)
+        lug_deploy_fsr(${target})
+    endif()
 
     foreach(resource IN ITEMS shaders/forward/shader.frag shaders/forward/shader.vert ${ARGN})
         configure_file("${PROJECT_SOURCE_DIR}/resources/${resource}"
