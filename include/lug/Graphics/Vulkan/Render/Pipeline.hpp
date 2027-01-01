@@ -42,6 +42,8 @@ public:
      *             It allows to uniquely identify a pipeline using these characteristics.
      */
     struct Id {
+        // Parts remain compact on meshes and materials. The combined key needs
+        // one 64-bit allocation unit for the type and the fields of each variant.
         struct Model {
             /**
              * @brief      Describes the primitive.
@@ -55,10 +57,10 @@ public:
                         #undef LUG_DEFINE_PART
                     };
 
-                    uint32_t value;
+                    uint32_t value{0};
                 };
 
-                explicit operator uint32_t() {
+                explicit operator uint32_t() const {
                     return value;
                 }
             };
@@ -77,10 +79,10 @@ public:
                         #undef LUG_DEFINE_PART
                     };
 
-                    uint32_t value;
+                    uint32_t value{0};
                 };
 
-                explicit operator uint32_t() {
+                explicit operator uint32_t() const {
                     return value;
                 }
             };
@@ -94,19 +96,19 @@ public:
                         #undef LUG_DEFINE_PART
                     };
 
-                    uint32_t value;
+                    uint32_t value{0};
                 };
 
-                explicit operator uint32_t() {
+                explicit operator uint32_t() const {
                     return value;
                 }
             };
 
             struct Info {
-                uint32_t type : 3;
+                uint64_t type : 3;
 
                 #define LUG_DEFINE_PART(name, bits) \
-                    uint32_t name : bits;
+                    uint64_t name : bits;
 
                 LUG_PIPELINE_ID_MODEL_PRIMITIVE_PART(LUG_DEFINE_PART)
                 LUG_PIPELINE_ID_MODEL_MATERIAL_PART(LUG_DEFINE_PART)
@@ -126,19 +128,19 @@ public:
                         #undef LUG_DEFINE_PART
                     };
 
-                    uint32_t value;
+                    uint32_t value{0};
                 };
 
-                explicit operator uint32_t() {
+                explicit operator uint32_t() const {
                     return value;
                 }
             };
 
             struct Info {
-                uint32_t type : 3;
+                uint64_t type : 3;
 
                 #define LUG_DEFINE_PART(name, bits) \
-                    uint32_t name : bits;
+                    uint64_t name : bits;
 
                 LUG_PIPELINE_ID_SKYBOX_EXTRA_PART(LUG_DEFINE_PART)
 
@@ -151,7 +153,7 @@ public:
             // TODO: Add an ExtraPart for equirectangular or cubemap input
 
             struct Info {
-                uint32_t type : 3;
+                uint64_t type : 3;
             };
         };
 
@@ -160,7 +162,7 @@ public:
             // TODO: Add an ExtraPart for equirectangular or cubemap input
 
             struct Info {
-                uint32_t type : 3;
+                uint64_t type : 3;
             };
         };
 
@@ -168,26 +170,26 @@ public:
             // For the moment, no ExtraPart
 
             struct Info {
-                uint32_t type : 3;
+                uint64_t type : 3;
             };
         };
 
         union {
             struct {
                 union {
-                    uint32_t type : 3;
+                    uint64_t type : 3;
 
                     Model::Info modelInfo;
                     Skybox::Info skyboxInfo;
                 };
             };
 
-            uint32_t value;
+            uint64_t value;
         };
 
-        Id(uint32_t id = 0): value(id) {}
+        Id(uint64_t id = 0): value(id) {}
 
-        explicit operator uint32_t() const {
+        explicit operator uint64_t() const {
             return value;
         }
 
@@ -218,7 +220,7 @@ public:
             return result;
         }
 
-        Model::PrimitivePart getModelPrimitivePart() {
+        Model::PrimitivePart getModelPrimitivePart() const {
             LUG_ASSERT(isModel(), "Must be of type Model to use getModelPrimitivePart()");
 
             Model::PrimitivePart tmp;
@@ -231,7 +233,7 @@ public:
             return tmp;
         }
 
-        Model::MaterialPart getModelMaterialPart() {
+        Model::MaterialPart getModelMaterialPart() const {
             LUG_ASSERT(isModel(), "Must be of type Model to use getModelMaterialPart()");
 
             Model::MaterialPart tmp;
@@ -244,7 +246,7 @@ public:
             return tmp;
         }
 
-        Model::ExtraPart getModelExtraPart() {
+        Model::ExtraPart getModelExtraPart() const {
             LUG_ASSERT(isModel(), "Must be of type Model to use getModelExtraPart()");
 
             Model::ExtraPart tmp;
@@ -257,7 +259,7 @@ public:
             return tmp;
         }
 
-        Skybox::ExtraPart getSkyboxExtraPart() {
+        Skybox::ExtraPart getSkyboxExtraPart() const {
             LUG_ASSERT(static_cast<Type>(type) == Type::Skybox, "Must be of type Skybox to use getSkyboxExtraPart()");
 
             Skybox::ExtraPart tmp;
@@ -270,7 +272,7 @@ public:
             return tmp;
         }
 
-        Type getType() {
+        Type getType() const {
             return static_cast<Type>(type);
         }
 
@@ -368,7 +370,7 @@ public:
 
     static_assert(static_cast<uint32_t>(::lug::Graphics::Renderer::Antialiasing::MSAA16X) < (1u << 3),
                   "Model antialiasing must fit in 3 bits");
-    static_assert(sizeof(Id) <= 4, "Pipeline::Id should be less or equal to 4 bytes");
+    static_assert(sizeof(Id) == sizeof(uint64_t), "Pipeline::Id must fit in a single 64-bit key");
 
 public:
     class LUG_GRAPHICS_API ShaderBuilder {
@@ -449,11 +451,10 @@ private:
 } // Graphics
 } // lug
 
-// Make Pipeline Id hashable like a uint32_t
 namespace std {
     template<> struct hash<lug::Graphics::Vulkan::Render::Pipeline::Id> {
         size_t operator()(const lug::Graphics::Vulkan::Render::Pipeline::Id& id) const {
-            return hash<uint32_t>()(id.value);
+            return hash<uint64_t>{}(id.value);
         }
     };
 }
