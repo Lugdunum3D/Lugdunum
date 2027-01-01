@@ -15,7 +15,7 @@ namespace Vulkan {
 namespace Render {
 
 bool ForwardTargets::init(const API::Device& device, VkFormat swapchainFormat) {
-    // The skybox renders directly to the swapchain at 1x and resolves into it with MSAA.
+    // The offscreen background and the swapchain use the same pipeline format.
     presentation = swapchainFormat;
     // Both paths feed the same tone mapper, including the additive bloom composite.
     scene = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -65,6 +65,14 @@ bool ForwardTargets::init(const API::Device& device, VkFormat swapchainFormat) {
             return false;
         }
     }
+    // Optional single-sample depth input. Keep the native MSAA limits independent.
+    VkImageFormatProperties properties{};
+    _maxSampledDepthExtent = {};
+    if (vkGetPhysicalDeviceImageFormatProperties(gpu.handle, depth, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                                                 sampledDepthUsage, 0, &properties) == VK_SUCCESS &&
+        (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+        _maxSampledDepthExtent = {properties.maxExtent.width, properties.maxExtent.height};
+    }
     return includeLimits(depth, depthUsage);
 }
 
@@ -78,8 +86,12 @@ VkSampleCountFlagBits ForwardTargets::sampleCount(Antialiasing aa) {
     }
 }
 
-bool ForwardTargets::supports(VkExtent3D extent, VkSampleCountFlagBits samples) const {
-    return extent.width && extent.height && extent.depth == 1 &&
+bool ForwardTargets::supports(VkExtent2D extent, VkSampleCountFlagBits samples, bool sampleDepth) const {
+    if (sampleDepth && (samples != VK_SAMPLE_COUNT_1_BIT || extent.width > _maxSampledDepthExtent.width ||
+                        extent.height > _maxSampledDepthExtent.height)) {
+        return false;
+    }
+    return extent.width && extent.height &&
            extent.width <= _maxExtent.width && extent.height <= _maxExtent.height && (_supportedSamples & samples);
 }
 

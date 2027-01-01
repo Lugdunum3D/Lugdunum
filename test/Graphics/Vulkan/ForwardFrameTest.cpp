@@ -5,7 +5,10 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include <string>
+#include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
+#include <lug/Graphics/Scene/Scene.hpp>
 #include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
@@ -37,6 +40,9 @@ struct ForwardFrameTest {
 
     static VkDeviceSize inspect(const Forward& forward, const API::Swapchain& chain) {
         CHECK(forward._framesData.size() == chain.getImages().size());
+        const auto& resolution = forward._resolution;
+        CHECK(resolution.displayExtent.width == chain.getExtent().width && resolution.displayExtent.height == chain.getExtent().height);
+        const auto extent = resolution.renderExtent;
         const auto& targets = forward._renderer.getRenderWindow()->getForwardTargets();
         CHECK(targets.presentation == chain.getFormat().format);
         std::set<VkImage> images;
@@ -50,6 +56,7 @@ struct ForwardFrameTest {
             CHECK(fb.swapchainImageView == &chain.getImagesViews()[i]);
             CHECK(fb.swapchainImageView->getImage() == &chain.getImages()[i]);
             CHECK(static_cast<VkFramebuffer>(fb.framebuffer));
+            CHECK(fb.framebuffer.getExtent().width == extent.width && fb.framebuffer.getExtent().height == extent.height);
             CHECK(frame.renderCmdBuffer.getCommandPool() == &forward._graphicsCommandPool);
             CHECK(frame.transferCmdBuffer.getCommandPool() == &forward._transferCommandPool);
             for (const auto* cmd : {&frame.renderCmdBuffer, &frame.transferCmdBuffer}) {
@@ -63,6 +70,9 @@ struct ForwardFrameTest {
             CHECK(memory && allocations.insert(memory).second);
             total += fb.memory.getSize();
             const auto samples = fb.antialiasing == Renderer::Antialiasing::NoAA ? VK_SAMPLE_COUNT_1_BIT : VK_SAMPLE_COUNT_4_BIT;
+            const bool local = resolution.isScaled() || samples != VK_SAMPLE_COUNT_1_BIT;
+            CHECK(forward.backgroundView(frame) == (local ? &fb.skyboxImage.imageView : fb.swapchainImageView));
+            const auto depthUsage = resolution.isScaled() ? ForwardTargets::sampledDepthUsage : ForwardTargets::depthUsage;
             CHECK(fb.skyboxImage.image.getFormat() == targets.presentation);
             CHECK(fb.sampledSkyboxImage.image.getFormat() == targets.presentation);
             CHECK(fb.sceneImage.image.getFormat() == targets.scene);
@@ -76,15 +86,65 @@ struct ForwardFrameTest {
                 const bool resolved = attachment == &fb.sampledSkyboxImage || attachment == &fb.sampledSceneImage ||
                                       attachment == &fb.sampledGlowImage;
                 CHECK(image.getSampleCount() == (resolved ? VK_SAMPLE_COUNT_1_BIT : samples));
-                CHECK(image.getUsage() == (attachment == &fb.depthBuffer ? ForwardTargets::depthUsage : ForwardTargets::colorUsage));
+                CHECK(image.getUsage() == (attachment == &fb.depthBuffer ? depthUsage : ForwardTargets::colorUsage));
                 CHECK(static_cast<VkImage>(image) && images.insert(static_cast<VkImage>(image)).second);
                 CHECK(static_cast<VkImageView>(attachment->imageView) && attachment->imageView.getImage() == &image);
                 CHECK(image.getDeviceMemory() == &fb.memory);
                 CHECK(image.getDeviceMemoryOffset() + image.getRequirements().size <= fb.memory.getSize());
-                CHECK(image.getExtent().width == chain.getExtent().width && image.getExtent().height == chain.getExtent().height);
+                CHECK(image.getExtent().width == extent.width && image.getExtent().height == extent.height);
             }
         }
         return total;
+    }
+
+    static void checkResolution(Renderer& renderer, Forward& forward, const std::function<void()>& draw) {
+        const auto& chain = renderer.getRenderWindow()->getSwapchain();
+        const auto handle = static_cast<VkSwapchainKHR>(chain);
+        const auto camera = forward._renderView.getCamera();
+        const auto projection = camera->getProjectionMatrix();
+        CHECK(renderer.getDevice().waitIdle());
+        const auto nativeBytes = inspect(forward, chain);
+        CHECK(chain.getExtent().width == 1280 && chain.getExtent().height == 720);
+        CHECK(forward.configureResolution(chain.getImagesViews(), 2.0 / 3.0));
+        CHECK(forward._resolution.renderExtent.width == 853 && forward._resolution.renderExtent.height == 480);
+        const auto reducedBytes = inspect(forward, chain);
+        CHECK(reducedBytes < nativeBytes);
+        {
+            AllocationProbe calls;
+            CHECK(forward.configureResolution(chain.getImagesViews(), 2.0 / 3.0));
+            CHECK(!calls.created && !calls.destroyed && !calls.allocated && !calls.freed);
+        }
+
+        // Exercise Forward+ rather than the short light list used by Materials.
+        ::lug::Graphics::Builder::Light builder{renderer};
+        builder.setType(::lug::Graphics::Render::Light::Type::Point);
+        builder.setDistance(0.5f);
+        builder.setConstantAttenuation(1.f);
+        auto light = builder.build();
+        CHECK(light);
+        auto& scene = camera->getParent()->getScene();
+        for (unsigned i = 0; i < 33; ++i) {
+            auto* node = scene.createSceneNode("local" + std::to_string(i));
+            CHECK(node);
+            scene.getRoot().attachChild(*node);
+            node->attachLight(light);
+        }
+        const auto& grid = forward._lightGrid.header;
+        for (bool bloom : {false, true}) {
+            renderer.isBloomEnabled(bloom);
+            for (size_t i = 0; i <= chain.getImages().size(); ++i) draw();
+            CHECK(grid.words && grid.columns == 14 && grid.rows == 8);
+            CHECK(grid.originX == 0.f && grid.originY == 0.f);
+        }
+        CHECK(renderer.getDevice().waitIdle());
+        CHECK(camera->getProjectionMatrix() == projection);
+        CHECK(forward.onSwapchainRecreated(chain.getImagesViews()));
+        CHECK(!forward._resolution.isScaled() && inspect(forward, chain) == nativeBytes);
+        CHECK(handle == static_cast<VkSwapchainKHR>(renderer.getRenderWindow()->getSwapchain()));
+        draw();
+        CHECK(grid.words && grid.columns == 20 && grid.rows == 12);
+        std::cout << "PASS Forward 1280x720 -> 853x480 -> 1280x720, tiles 14x8 -> 20x12, bloom off/on, attachment bytes "
+                  << nativeBytes << " -> " << reducedBytes << " -> " << nativeBytes << '\n';
     }
 
     static bool run(Application& app, Renderer& renderer, Forward& forward) {
@@ -152,4 +212,12 @@ bool testForwardFrameCount(Application& app) {
     auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
     auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
     return vk::Render::ForwardFrameTest::run(app, renderer, forward);
+}
+
+void testForwardResolution(Application& app, const std::function<void()>& draw) {
+    namespace vk = lug::Graphics::Vulkan;
+    auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
+    auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
+    auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
+    vk::Render::ForwardFrameTest::checkResolution(renderer, forward, draw);
 }

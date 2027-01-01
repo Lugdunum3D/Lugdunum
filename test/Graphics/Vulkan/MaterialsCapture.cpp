@@ -253,6 +253,10 @@ int run(int argc, char* argv[]) {
 
     const auto firstFrame = draw();
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--render-resolution")) {
+        testForwardResolution(app, [&] { draw(); });
+        return 0;
+    }
     if (option("--rebuild-failure")) {
         testSwapchainRebuildFailure(app);
         return 0;

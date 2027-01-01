@@ -22,6 +22,7 @@
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 #include <lug/Graphics/Vulkan/Render/LightGrid.hpp>
+#include <lug/Graphics/Vulkan/Render/RenderResolution.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -153,11 +154,14 @@ private:
     bool initShadowFallback(const API::CommandBuffer& commands);
     bool initFrameData(size_t count);
     void destroyFrameData();
+    bool configureResolution(const std::vector<API::ImageView>& imageViews, double scale);
+    const API::ImageView* backgroundView(const FrameData& frame) const;
     bool rebuildFrameResources(const std::vector<API::ImageView>& imageViews, bool rebuildOffscreen);
     bool initAttachments(FrameData& frameData);
     bool buildFramebuffer(FrameData& frameData);
 
 private:
+    RenderResolution _resolution;
     LightGrid _lightGrid;
     std::vector<FrameData> _framesData;
 

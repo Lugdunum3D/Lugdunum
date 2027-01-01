@@ -1,0 +1,57 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <lug/Graphics/Vulkan/Vulkan.hpp>
+
+namespace lug {
+namespace Graphics {
+namespace Vulkan {
+namespace Render {
+
+// Pixel extents of one view. The camera and presentation keep the display aspect ratio.
+struct RenderResolution {
+    VkExtent2D displayExtent{};
+    VkExtent2D renderExtent{};
+
+    static RenderResolution fromDisplay(VkExtent2D display, double scale = 1.0) {
+        if (!display.width || !display.height || !(scale > 0.0 && scale <= 1.0)) {
+            return {};
+        }
+        // Round down per axis, keeping at least one pixel on a non-empty surface.
+        const auto pixels = [scale](uint32_t size) {
+            return std::max(1u, static_cast<uint32_t>(size * scale));
+        };
+        return {display, {pixels(display.width), pixels(display.height)}};
+    }
+
+    bool isScaled() const {
+        return renderExtent.width != displayExtent.width || renderExtent.height != displayExtent.height;
+    }
+
+    // Offscreen attachments start at (0, 0). Clip in display space, then round
+    // the two edges outwards so a partially covered pixel survives downscaling.
+    VkRect2D localScissor(VkOffset2D origin, VkRect2D rect) const {
+        VkRect2D result{};
+        const auto axis = [](int32_t view, int32_t start, uint32_t length, uint32_t display, uint32_t render,
+                             int32_t& offset, uint32_t& extent) {
+            const int64_t relative = static_cast<int64_t>(start) - view;
+            const int64_t left = std::max<int64_t>(0, relative);
+            const int64_t right = std::min<int64_t>(display, relative + length);
+            if (left < right) {
+                offset = static_cast<int32_t>(left * render / display);
+                extent = static_cast<uint32_t>((right * render + display - 1) / display - offset);
+            }
+        };
+        axis(origin.x, rect.offset.x, rect.extent.width, displayExtent.width, renderExtent.width,
+             result.offset.x, result.extent.width);
+        axis(origin.y, rect.offset.y, rect.extent.height, displayExtent.height, renderExtent.height,
+             result.offset.y, result.extent.height);
+        return result;
+    }
+};
+
+} // Render
+} // Vulkan
+} // Graphics
+} // lug
