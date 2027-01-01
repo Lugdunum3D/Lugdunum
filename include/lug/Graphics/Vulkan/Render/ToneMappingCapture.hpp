@@ -18,9 +18,10 @@ public:
     struct Frame {
         uint64_t frameNumber{0};
         bool bloomEnabled{false};
-        ImageReadback::Pixels before; // Resolved scene or bloom composite sampled by hdr.frag.
-        ImageReadback::Pixels after;  // Tone-mapped output before ImGui.
-        ImageReadback::Pixels background; // Diagnostic UNORM sky/clear, black under geometry. Empty in Pair mode.
+        VkRect2D displayArea{}; // This view's rectangle in after, in swapchain pixels.
+        ImageReadback::Pixels before; // Linear HDR input at render resolution, including bloom if enabled.
+        ImageReadback::Pixels after; // Entire swapchain image after this view's tone mapping, before ImGui.
+        ImageReadback::Pixels background; // Optional UNORM sky/clear at render resolution, black under geometry.
     };
 
     bool isSupported() const { return _supported; }
@@ -35,8 +36,8 @@ public:
 private:
     explicit ToneMappingCapture(const API::Device& device);
     void configure(const API::Image& input, const API::Image& output);
-    bool recordBefore(const API::CommandBuffer& commands, const API::Image& image, const API::Image& target);
-    void recordAfter(const API::CommandBuffer& commands, const API::Image& image);
+    bool recordBefore(const API::CommandBuffer& commands, const API::Image& image, const API::Image& background);
+    void recordAfter(const API::CommandBuffer& commands, const API::Image& image, VkRect2D displayArea);
     void submitted(const API::Fence& fence, uint64_t frameNumber, bool bloomEnabled);
     void collect();
     void discard();

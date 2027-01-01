@@ -217,7 +217,7 @@ bool BloomPass::renderHdr(
         frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, sceneStages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image, _window.getCurrentImage());
+    const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image, _forward.getBackgroundImage(currentImageIndex));
     std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
 
     // The fullscreen triangle samples normalized UVs. The linear sampler scales
@@ -274,7 +274,7 @@ bool BloomPass::renderHdr(
     frameData.hdrCmdBuffer.endRenderPass();
     _profiler.endToneMapping(frameData.hdrCmdBuffer, currentImageIndex);
     if (capturing) {
-        _capture.recordAfter(frameData.hdrCmdBuffer, _window.getCurrentImage());
+        _capture.recordAfter(frameData.hdrCmdBuffer, _window.getCurrentImage(), area);
     }
 
     // Restore the layout expected by the next frame, even if bloom is toggled back on.

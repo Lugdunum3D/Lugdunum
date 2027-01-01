@@ -660,7 +660,7 @@ bool Forward::render(
             const API::Image* dst;
         };
         const ResolvePair resolves[] = {
-            {&fb.skyboxImage.image, usesSwapchainBackground(frameData) ? fb.swapchainImageView->getImage() : &fb.sampledSkyboxImage.image},
+            {&fb.skyboxImage.image, &getBackgroundImage(currentImageIndex)},
             {&fb.sceneImage.image, &fb.sampledSceneImage.image},
             {&fb.glowImage.image, &fb.sampledGlowImage.image}
         };
@@ -1314,6 +1314,15 @@ const API::ImageView& Forward::getGlowOffscreenImageView(uint32_t currentImageIn
     }
 
     return _framesData[currentImageIndex].framebuffer.glowImage.imageView;
+}
+
+const API::Image& Forward::getBackgroundImage(uint32_t currentImageIndex) const {
+    const auto& frame = _framesData[currentImageIndex];
+    const auto& fb = frame.framebuffer;
+    if (usesSwapchainBackground(frame)) {
+        return *fb.swapchainImageView->getImage();
+    }
+    return fb.antialiasing == Renderer::Antialiasing::NoAA ? fb.skyboxImage.image : fb.sampledSkyboxImage.image;
 }
 
 const API::Image& Forward::getSceneOffscreenImage(uint32_t currentImageIndex) const {

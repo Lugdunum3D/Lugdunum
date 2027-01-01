@@ -1,4 +1,6 @@
 #include <lug/Graphics/Vulkan/Render/RenderResolution.hpp>
+#include "../BilinearReference.hpp"
+#include "../PbrColorReference.hpp"
 #include <iostream>
 #include <limits>
 
@@ -34,4 +36,28 @@ int main() {
     CHECK(reduced.localScissor({{0, 0}, {100, 100}}).extent.width == 0);
     CHECK(reduced.localScissor({{107, 57}, {0, 1}}).extent.width == 0);
     std::cout << "PASS native, scaled, tiny, invalid sizes and clipped view-local scissors\n";
+
+    for (uint32_t i = 0; i < 853; ++i) {
+        const auto nativeTap = pbr::linearTaps(i, 853, 853);
+        CHECK(nativeTap.first == i && nativeTap.weight == 0.);
+        const auto single = pbr::linearTaps(i, 1, 853);
+        CHECK(single.first == 0 && single.second == 0);
+    }
+    const auto left = pbr::linearTaps(0, 2, 4);
+    const auto right = pbr::linearTaps(3, 2, 4);
+    CHECK(left.first == 0 && left.second == 0 && right.first == 1 && right.second == 1);
+    const auto x = pbr::linearTaps(1, 2, 4);
+    const auto y = pbr::linearTaps(1, 2, 3);
+    CHECK(x.first == 0 && x.second == 1 && x.weight == 0.25);
+    CHECK(y.first == 0 && y.second == 1 && y.weight == 0.5);
+    CHECK(pbr::bilinear(0., 4., 2., 10., x.weight, y.weight) == 2.5);
+    const auto center = pbr::linearTaps(426, 568, 853);
+    CHECK(center.first == 283 && center.second == 284 && center.weight == 0.5);
+    const auto halfway = pbr::linearTaps(587, 853, 1280);
+    CHECK(halfway.first == 391 && halfway.weight * 256. == 3.5);
+    // A bright texel next to black distinguishes linear HDR filtering from interpolation in SDR.
+    const double hdr = pbr::bilinear(0., 4., 0., 4., x.weight, y.weight);
+    CHECK(hdr == 1. && pbr::evaluateOutput(hdr, 0.).sdr == 224);
+    CHECK(std::round(x.weight * pbr::evaluateOutput(4., 0.).sdr) == 64);
+    std::cout << "PASS pixel centers, clamp-to-edge, bilinear weights and HDR before tone mapping\n";
 }

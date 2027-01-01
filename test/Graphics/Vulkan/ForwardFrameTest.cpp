@@ -1,13 +1,17 @@
 #include "Application.hpp"
 #include "AllocationProbe.hpp"
 #include "SwapchainFrameTest.hpp"
+#include "../BilinearReference.hpp"
 #include "../PbrColorReference.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <iostream>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <imgui.h>
 #include <lug/Graphics/Builder/Camera.hpp>
 #include <lug/Graphics/Builder/Light.hpp>
@@ -232,11 +236,98 @@ void testForwardResolution(Application& app, const std::function<void()>& draw) 
     vk::Render::ForwardFrameTest::checkResolution(renderer, forward, draw);
 }
 
+static void checkToneMapping(const lug::Graphics::Vulkan::Render::ToneMappingCapture::Frame& frame, uint32_t subTexelBits) {
+    const auto& src = frame.before;
+    const auto area = frame.displayArea;
+    const auto dst = area.extent;
+    using Color = std::array<float, 4>;
+    std::vector<Color> linear(size_t(src.width) * src.height);
+    for (uint32_t y = 0; y < src.height; ++y) {
+        for (uint32_t x = 0; x < src.width; ++x) {
+            auto& texel = linear[size_t(y) * src.width + x];
+            CHECK(src.rgba(x, y, texel));
+            for (size_t c = 0; c < 3; ++c) CHECK(std::isfinite(texel[c]) && texel[c] >= 0.f);
+        }
+    }
+
+    std::array<size_t, 256> errors{};
+    const double steps = std::ldexp(1., static_cast<int>(subTexelBits));
+    size_t total = 0, outside = 0;
+    int worst = -1, expected = 0, actual = 0;
+    uint32_t worstX = 0, worstY = 0, channel = 0;
+    for (uint32_t y = 0; y < dst.height; ++y) {
+        const auto v = pbr::linearTaps(y, src.height, dst.height);
+        const auto* top = linear.data() + size_t(v.first) * src.width;
+        const auto* bottom = linear.data() + size_t(v.second) * src.width;
+        for (uint32_t x = 0; x < dst.width; ++x) {
+            const auto u = pbr::linearTaps(x, src.width, dst.width);
+            const auto px = x + static_cast<uint32_t>(area.offset.x);
+            const auto py = y + static_cast<uint32_t>(area.offset.y);
+            Color output;
+            CHECK(frame.after.rgba(px, py, output));
+            for (uint32_t c = 0; c < 3; ++c) {
+                // hdr.frag samples the resolved input (including any bloom) before the nonlinear curve.
+                const auto sample = [&](double wx, double wy) -> int {
+                    const auto hdr = pbr::bilinear(top[u.first][c], top[u.second][c], bottom[u.first][c],
+                                                   bottom[u.second][c], wx, wy);
+                    return pbr::evaluateOutput(hdr, 0.).sdr;
+                };
+                const int cpu = sample(u.weight, v.weight);
+                const int gpu = pbr::quantizeUnorm8(output[c]);
+                const int delta = std::abs(cpu - gpu);
+                if (delta > 1) {
+                    // Bound the ideal filter by adjacent representable weights. Bilinear extrema
+                    // occur at the four corners and tone mapping is monotonic for this input.
+                    const double fx = u.weight * steps, fy = v.weight * steps;
+                    int lo = cpu, hi = cpu;
+                    for (double wx : {std::floor(fx), std::ceil(fx)}) {
+                        for (double wy : {std::floor(fy), std::ceil(fy)}) {
+                            const int code = sample(wx / steps, wy / steps);
+                            lo = std::min(lo, code);
+                            hi = std::max(hi, code);
+                        }
+                    }
+                    if (gpu < lo - 1 || gpu > hi + 1) ++outside;
+                }
+                ++errors[delta];
+                total += delta;
+                if (delta > worst) {
+                    worst = delta;
+                    worstX = px;
+                    worstY = py;
+                    channel = c;
+                    expected = cpu;
+                    actual = gpu;
+                }
+            }
+        }
+    }
+    const size_t count = size_t(dst.width) * dst.height * 3;
+    const auto percentile = [&](double fraction) {
+        size_t cumulative = 0;
+        for (size_t i = 0; i < errors.size(); ++i) {
+            cumulative += errors[i];
+            if (double(cumulative) >= fraction * double(count)) return i;
+        }
+        return errors.size();
+    };
+    std::cout << "HDR reference src=" << src.width << 'x' << src.height << " dst=" << dst.width << 'x' << dst.height
+              << " origin=" << area.offset.x << ',' << area.offset.y << " bloom=" << frame.bloomEnabled
+              << " background=" << !frame.background.bytes.empty() << " channels=" << count << " sum=" << total
+              << " mean=" << double(total) / double(count) << " p95=" << percentile(.95) << " p99=" << percentile(.99)
+              << " p999=" << percentile(.999) << " max=" << worst << " over1=" << count - errors[0] - errors[1]
+              << " bits=" << subTexelBits << " outside=" << outside
+              << " worst=" << worstX << ',' << worstY << ',' << "RGB"[channel] << " cpu=" << expected << " gpu=" << actual << '\n';
+    CHECK(outside == 0);
+}
+
 void testHdrPresentation(Application& app, const char* title) {
     namespace gfx = lug::Graphics;
     namespace vk = gfx::Vulkan;
     using vk::Render::ForwardFrameTest;
     using vk::Render::ImageReadback;
+    using Capture = vk::Render::ToneMappingCapture;
+    using Mode = Capture::Mode;
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = *renderer.getRenderWindow();
     auto& view = static_cast<vk::Render::View&>(*window.getRenderViews().front());
@@ -282,27 +373,60 @@ void testHdrPresentation(Application& app, const char* title) {
     };
 
     const VkRect2D full{{0, 0}, {1280, 720}};
+    auto& capture = *view.getRenderTechnique()->getToneMappingCapture();
+    const auto frameId = [&]() { return renderer.getRenderStats().frame.frameNumber; };
+    const auto verify = [&](vk::Render::View& target, VkRect2D area, VkExtent2D render, VkExtent2D output,
+                            Mode mode, uint64_t id) {
+        auto& probe = *target.getRenderTechnique()->getToneMappingCapture();
+        Capture::Frame frame;
+        CHECK(!probe.request());
+        CHECK(probe.tryTake(frame) && probe.getState() == Capture::State::Idle);
+        CHECK(frame.frameNumber == id && frame.bloomEnabled == renderer.isBloomEnabled());
+        CHECK(frame.displayArea.offset.x == area.offset.x && frame.displayArea.offset.y == area.offset.y);
+        CHECK(frame.displayArea.extent.width == area.extent.width && frame.displayArea.extent.height == area.extent.height);
+        CHECK(frame.before.width == render.width && frame.before.height == render.height);
+        CHECK(frame.after.width == output.width && frame.after.height == output.height);
+        CHECK(frame.before.format == VK_FORMAT_R16G16B16A16_SFLOAT && frame.after.format == window.getSwapchain().getFormat().format);
+        std::array<float, 4> color;
+        CHECK(frame.after.rgba(output.width - 20, output.height - 20, color));
+        CHECK(!(color[0] == 1.f && color[1] == 0.f && color[2] == 1.f)); // No ImGui marker.
+        if (mode == Mode::WithBackground) {
+            const auto& bg = frame.background;
+            CHECK(bg.width == render.width && bg.height == render.height && bg.format == frame.after.format);
+            for (auto x : {0u, bg.width - 1}) {
+                for (auto y : {0u, bg.height - 1}) {
+                    CHECK(bg.rgba(x, y, color));
+                    for (uint8_t i = 0; i < 3; ++i) CHECK(std::abs(color[i] - target.getClearColor()(i)) <= 1.f / 255.f);
+                }
+            }
+            CHECK(bg.rgba(bg.width / 2, bg.height / 2, color));
+            CHECK(color[0] == 0.f && color[1] == 0.f && color[2] == 0.f);
+        } else {
+            CHECK(frame.background.bytes.empty() && frame.background.format == VK_FORMAT_UNDEFINED);
+        }
+        checkToneMapping(frame, renderer.getPhysicalDeviceInfo()->properties.limits.subTexelPrecisionBits);
+        return frame;
+    };
     renderer.isBloomEnabled(false);
+    CHECK(capture.request(Mode::WithBackground));
     const auto reference = draw();
+    verify(view, full, full.extent, full.extent, Mode::WithBackground, frameId());
     corners(reference, full, view.getClearColor());
     if (!msaa) {
         for (double scale : {0.75, 2.0 / 3.0, 0.5}) {
             ForwardFrameTest::setScale(renderer, view, scale);
+            const VkExtent2D render{uint32_t(1280 * scale), uint32_t(720 * scale)};
             for (bool bloom : {false, true}) {
                 renderer.isBloomEnabled(bloom);
+                CHECK(capture.request(Mode::WithBackground));
                 const auto image = draw();
                 corners(image, full, view.getClearColor());
-                if (scale == 0.5) {
-                    // Nearest magnification would repeat the same texel in every 2x2 block.
-                    size_t varying = 0;
-                    for (size_t y = 0; y < image.height; y += 2) {
-                        for (size_t x = 0; x < image.width; x += 2) {
-                            const auto* p = image.bytes.data() + 4 * (y * image.width + x);
-                            if (!std::equal(p, p + 3, p + 4)) ++varying;
-                        }
-                    }
-                    CHECK(varying > 1); // Exclude the single GUI marker.
-                    std::cout << "HDR 2x varying horizontal pairs=" << varying << '\n';
+                const auto withBackground = verify(view, full, render, full.extent, Mode::WithBackground, frameId());
+                if (scale == 2.0 / 3.0) {
+                    CHECK(capture.request());
+                    draw();
+                    const auto pair = verify(view, full, render, full.extent, Mode::Pair, frameId());
+                    CHECK(pair.before.bytes == withBackground.before.bytes && pair.after.bytes == withBackground.after.bytes);
                 }
                 std::cout << "PASS HDR scale=" << scale << " bloom=" << bloom << " corners and 1px GUI\n";
             }
@@ -312,7 +436,18 @@ void testHdrPresentation(Application& app, const char* title) {
         ForwardFrameTest::setScale(renderer, view, 2.0 / 3.0);
         const auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
         for (const auto step : {SwapchainStep{2, 853, 481}, SwapchainStep{3, 0, 0, true}, SwapchainStep{2, 1280, 720}}) {
+            const auto old = window.getSwapchain().getExtent();
+            CHECK(capture.request(Mode::WithBackground));
+            if (step.width) {
+                draw();
+                CHECK(capture.getState() == Capture::State::Submitted);
+            }
+            const auto previousId = frameId();
             const auto image = draw(step);
+            // Keep a submitted capture across resize, or a pending request across minimize/restore.
+            if (step.width) CHECK(capture.getState() == Capture::State::Ready);
+            verify(view, {{0, 0}, old}, {old.width * 2 / 3, old.height * 2 / 3}, old,
+                   Mode::WithBackground, step.width ? previousId : frameId());
             const auto extent = forward.getSceneOffscreenImage(0).getExtent();
             CHECK(extent.width == image.width * 2 / 3 && extent.height == image.height * 2 / 3);
             corners(image, {{0, 0}, {image.width, image.height}}, view.getClearColor());
@@ -346,8 +481,12 @@ void testHdrPresentation(Application& app, const char* title) {
             if (msaa) break;
             ForwardFrameTest::setScale(renderer, *inset, scale);
         }
+        const VkRect2D area{{320, 180}, {640, 360}};
+        CHECK(capture.request() && inset->getRenderTechnique()->getToneMappingCapture()->request(Mode::WithBackground));
         const auto image = draw();
-        corners(image, {{320, 180}, {640, 360}}, inset->getClearColor());
+        verify(view, full, full.extent, full.extent, Mode::Pair, frameId());
+        verify(*inset, area, {uint32_t(640 * scale), uint32_t(360 * scale)}, full.extent, Mode::WithBackground, frameId());
+        corners(image, area, inset->getClearColor());
         for (size_t y = 0; y < image.height; ++y) {
             const auto* row = image.bytes.data() + 4 * y * image.width;
             const auto* ref = reference.bytes.data() + 4 * y * image.width;
