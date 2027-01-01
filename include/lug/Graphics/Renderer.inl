@@ -30,6 +30,14 @@ inline void Renderer::setAntialiasing(Renderer::Antialiasing antialiasing) {
     _antialiasing = antialiasing;
 }
 
+inline bool Renderer::isAlphaToCoverageEnabled() const {
+    return _alphaToCoverageEnabled;
+}
+
+inline void Renderer::setAlphaToCoverageEnabled(bool enabled) {
+    _alphaToCoverageEnabled = enabled;
+}
+
 inline bool Renderer::isBloomEnabled() const {
     return _bloomEnabled;
 }

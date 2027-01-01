@@ -55,8 +55,8 @@ std::vector<uint32_t> Pipeline::ShaderBuilder::buildShaderFromString(
         Pipeline::Id::Model::MaterialPart materialPart = id.getModelMaterialPart();
         Pipeline::Id::Model::ExtraPart extraPart = id.getModelExtraPart();
 
-        // Set bloom enabled
         options.AddMacroDefinition("DISPLAY_MODE", std::to_string(extraPart.displayMode));
+        options.AddMacroDefinition("ALPHA_TO_COVERAGE", extraPart.alphaToCoverage ? "1" : "0");
 
         // Primitive part
         {

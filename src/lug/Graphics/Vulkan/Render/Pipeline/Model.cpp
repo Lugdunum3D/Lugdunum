@@ -383,6 +383,10 @@ bool Pipeline::initModel() {
         return false;
     }
 
+    if (extraPart.alphaToCoverage) {
+        graphicsPipelineBuilder.getMultisampleState().enableAlphaToCoverage();
+    }
+
     VkResult result{VK_SUCCESS};
     if (!graphicsPipelineBuilder.build(_pipeline, &result)) {
         LUG_LOG.error("Vulkan::Render::Pipeline: Can't create pipeline: {}", result);
