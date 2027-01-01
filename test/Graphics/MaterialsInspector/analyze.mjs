@@ -1,7 +1,7 @@
 import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
-import {inspect, unpack, planeNames} from './pixels.mjs';
+import {captureLayout, inspect, planeNames, readMaterialPlanes, unpack} from './pixels.mjs';
 import {measure, coverage, distribution, ALL, OBJECT, EDGE, BACKGROUND} from './histograms.mjs';
 
 const [, , dir, dest] = process.argv;
@@ -10,11 +10,8 @@ const scopes = {frame:ALL, foreground:OBJECT|EDGE, object:OBJECT, edges:EDGE, ba
 const stats = [], pairs = [];
 function load(name) {
     const m = JSON.parse(readFileSync(join(dir,name+'.json'),'utf8'));
-    const buffer = Buffer.concat(planeNames.map(k => {
-        const file = m.planes[k].file;
-        assert.match(file,/^[a-z0-9.-]+$/);
-        return readFileSync(join(dir,file));
-    }));
+    assert.ok(captureLayout(m).full, 'The saturation study requires a native full-frame capture');
+    const buffer = Buffer.concat(readMaterialPlanes(m,name,file => readFileSync(join(dir,file))));
     return {m, data:unpack(m, new Uint8Array(buffer.buffer,buffer.byteOffset,buffer.length))};
 }
 

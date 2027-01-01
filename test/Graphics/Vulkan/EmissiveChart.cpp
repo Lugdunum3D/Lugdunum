@@ -303,11 +303,9 @@ void exportChart(const std::string& directory, const Capture::Frame& frame, bool
                     + "x" + std::to_string(frame.before.height);
     std::ostringstream json;
     json.imbue(std::locale::classic());
-    json << std::boolalpha << std::setprecision(10)
-         << "{\n  \"version\": 1, \"scene\": \"emissive-chart\", \"frame\": " << frame.frameNumber
-         << ",\n  \"width\": " << frame.before.width << ", \"height\": " << frame.before.height
-         << ", \"origin\": \"top-left\", \"packed\": true,\n"
-         << "  \"samples\": " << (msaa ? 4 : 1) << ", \"bloom\": " << frame.bloomEnabled
+    json << std::boolalpha << std::setprecision(10) << "{\n";
+    captureTest::writeLayout(json, frame, gpu);
+    json << "  \"scene\": \"emissive-chart\", \"samples\": " << (msaa ? 4 : 1) << ", \"bloom\": " << frame.bloomEnabled
          << ", \"standardSampleLocations\": " << (gpu.limits.standardSampleLocations == VK_TRUE) << ",\n";
     captureTest::writeDeviceAndCurve(json, gpu);
     json << "  \"inputs\": [";
@@ -320,8 +318,9 @@ void exportChart(const std::string& directory, const Capture::Frame& frame, bool
         const auto file = name + "." + label + ".raw";
         captureTest::writeBytes(directory + "/" + file, plane.bytes);
         json << "\n    \"" << label << "\": {\"file\": \"" << file << "\", \"vkFormat\": "
-             << static_cast<int>(plane.format) << ", \"bytes\": " << plane.bytes.size()
-             << ", \"crc32\": " << crc32(plane.bytes) << "}";
+             << static_cast<int>(plane.format);
+        captureTest::writePlaneSize(json, plane.width, plane.height, plane.bytes.size());
+        json << ", \"crc32\": " << crc32(plane.bytes) << "}";
     };
     write("before", frame.before);
     json << ",";

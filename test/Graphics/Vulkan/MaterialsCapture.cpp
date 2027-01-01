@@ -290,7 +290,8 @@ int run(int argc, char* argv[]) {
 
 #if defined(LUG_SYSTEM_WINDOWS)
     if (option("--hdr-presentation")) {
-        testHdrPresentation(app, title);
+        CHECK(exportDirectory.empty() || (!msaa && !lighting && !textured));
+        testHdrPresentation(app, title, exportDirectory);
         return 0;
     }
     if (option("--swapchain-resources")) {
@@ -373,7 +374,7 @@ int run(int argc, char* argv[]) {
     };
 
     const auto checkFull = [&](const Capture::Frame& frame, bool save = false, int azimuth = -1) {
-        const auto report = materials::capture::analyze(frame);
+        const auto report = materials::capture::analyze(frame, renderer.getPhysicalDeviceInfo()->properties.limits.subTexelPrecisionBits);
         std::cout << "Full-image frame=" << frame.frameNumber << " pixels=" << report.difference.size()
                   << " exact=" << report.exact << " max=" << report.maxError << " overOne=" << report.overTolerance
                   << " doubleAdd=" << report.doubleAddOverTolerance

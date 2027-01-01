@@ -4,17 +4,53 @@ export const nativePlaneNames = ['before', 'background', 'after'];
 export const planeNames = [...nativePlaneNames, 'reference', 'error'];
 const namesFor = m => m.scene === 'emissive-chart' ? nativePlaneNames : planeNames;
 
+// Resolve v1 geometry without mutating the archived manifest. Offsets are always in output pixels.
+export function captureLayout(m) {
+    const size = v => Number.isInteger(v) && v > 0 && v <= 16384;
+    const same = (a,b) => a.width === b.width && a.height === b.height;
+    const output = {width:m.width, height:m.height};
+    if (!size(m.width) || !size(m.height) || m.origin !== 'top-left' || m.packed !== true ||
+        ![1,2].includes(m.version)) throw Error('Invalid capture metadata');
+    if (m.version === 1) {
+        if (m.renderExtent || m.displayExtent || m.displayArea || m.upscaling) throw Error('Mixed capture metadata');
+        return {renderExtent:output,displayExtent:output,displayArea:{x:0,y:0,...output},upscaling:'native',full:true};
+    }
+    const {renderExtent:src,displayExtent:dst,displayArea:area,upscaling,subTexelPrecisionBits:bits} = m;
+    if (![src,dst,area].every(d => size(d?.width) && size(d?.height)) || !same(output,dst) ||
+        ![area.x,area.y].every(v => Number.isSafeInteger(v) && v >= 0) ||
+        area.x + area.width > dst.width || area.y + area.height > dst.height ||
+        src.width > area.width || src.height > area.height || !Number.isInteger(bits) || bits < 1 || bits > 32 ||
+        upscaling !== (same(src,area) ? 'native' : 'bilinear')) throw Error('Invalid capture layout');
+    return {renderExtent:src,displayExtent:dst,displayArea:area,upscaling,full:same(src,dst)};
+}
+
 export function planeSizes(m) {
-    const n = m.width * m.height;
+    const {renderExtent,displayExtent,displayArea} = captureLayout(m);
+    if (!m.planes || Object.keys(m.planes).length !== namesFor(m).length) throw Error('Invalid capture planes');
     return namesFor(m).map(name => {
         const p = m.planes[name];
-        if (name === 'reference' && p.channels === 'RGB') return 3 * n;
-        if (name === 'error' && p.channels === 'maxAbsRGB') return n;
-        const stride = p.vkFormat === 97 && name === 'before' ? 8 : [37, 44].includes(p.vkFormat) ? 4 : 0;
-        if (!stride || p.bytes !== n * stride || name === 'reference' || name === 'error') {
-            throw Error('Invalid capture plane ' + name);
-        }
+        const derived = name === 'reference' || name === 'error';
+        const {width,height} = derived ? displayArea : name === 'after' ? displayExtent : renderExtent;
+        const n = width * height;
+        const stride = name === 'reference' ? (p?.channels === 'RGB' ? 3 : 0)
+            : name === 'error' ? (p?.channels === 'maxAbsRGB' ? 1 : 0)
+            : p?.vkFormat === 97 && name === 'before' ? 8 : [37,44].includes(p?.vkFormat) ? 4 : 0;
+        if (!stride || (m.version === 2 && (p.width !== width || p.height !== height)) ||
+            ((!derived || m.version === 2) && p.bytes !== n * stride)) throw Error('Invalid capture plane ' + name);
         return n * stride;
+    });
+}
+
+// Derive file names from the requested case. Never read a path supplied by a manifest.
+export function readMaterialPlanes(m, key, read) {
+    const sizes = planeSizes(m);
+    const suffixes = ['before.raw', 'background.raw', 'after.raw', 'reference.rgb8', 'error.r8'];
+    return planeNames.map((name, i) => {
+        const file = key + '.' + suffixes[i];
+        if (m.planes[name].file !== file) throw Error('Unexpected file for ' + file);
+        const data = read(file);
+        if (data.length !== sizes[i]) throw Error('Invalid length for ' + file);
+        return data;
     });
 }
 
@@ -27,7 +63,7 @@ function half(value) {
 export function unpack(m, bytes) {
     const sizes = planeSizes(m);
     if (sizes.reduce((a,b) => a + b) !== bytes.length) throw Error('Invalid capture length');
-    const planes = {};
+    const planes = {layout:captureLayout(m)};
     if (m.backgroundInScene) planes.backgroundInScene = true;
     let offset = 0;
     namesFor(m).forEach((name, index) => {
@@ -38,7 +74,7 @@ export function unpack(m, bytes) {
             return;
         }
         const format = m.planes[name].vkFormat;
-        const n = 3 * m.width * m.height;
+        const n = 3 * sizes[index] / (format === 97 ? 8 : 4);
         if (format === 97) {
             const pixels = planes[name] = new Float32Array(n);
             for (let i = 0, j = 0; i < n; i += 3, j += 8) {
@@ -65,21 +101,26 @@ export async function decodePayload(m, compressed) {
     return unpack(m, new Uint8Array(await new Response(stream).arrayBuffer()));
 }
 
-export function inspect({before, background, after, reference, error}) {
-    const stats = {exact: 0, maxError: 0, overOne: 0, sumAbsoluteError: 0, partial: 0, partialOverOne: 0};
+export function inspect({before, background, after, reference, error, layout}) {
+    const stats = {exact: 0, maxError: 0, overOne: 0, sumAbsoluteError: 0};
+    const full = !layout || layout.full;
+    if (full) Object.assign(stats, {partial: 0, partialOverOne: 0});
+    const area = layout?.displayArea;
     const saturation = new Uint8Array(error.length);
     const bytes = before instanceof Uint8Array;
     let clipped = 0, edge = -1, peak = -1;
     for (let p = 0, i = 0; p < error.length; p++, i += 3) {
-        const r = Math.abs(after[i] - reference[i]);
-        const g = Math.abs(after[i+1] - reference[i+1]);
-        const b = Math.abs(after[i+2] - reference[i+2]);
+        const j = full ? i : 3 * ((area.y + Math.floor(p / area.width)) * layout.displayExtent.width + area.x + p % area.width);
+        const r = Math.abs(after[j] - reference[i]);
+        const g = Math.abs(after[j+1] - reference[i+1]);
+        const b = Math.abs(after[j+2] - reference[i+2]);
         const d = Math.max(r, g, b);
         if (error[p] !== d) throw Error('Error plane mismatch at pixel ' + p);
         if (d > stats.maxError) { stats.maxError = d; peak = p; }
         stats.exact += d === 0;
         stats.overOne += d > 1;
         stats.sumAbsoluteError += r + g + b;
+        if (!full) continue;
         if (bytes && (before[i] === 255 || before[i+1] === 255 || before[i+2] === 255)) {
             saturation[p] = 1;
             clipped++;

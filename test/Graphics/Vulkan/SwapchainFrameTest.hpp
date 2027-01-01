@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 #include <lug/Graphics/Vulkan/API/Swapchain.hpp>
 #include <lug/Graphics/Vulkan/Render/ImageReadback.hpp>
 
@@ -16,7 +17,7 @@ bool replaceTestSwapchain(lug::Graphics::Vulkan::Render::Window& window, uint32_
 bool testSwapchainFrameCount(Application& app, const RebindFrames& rebind = {});
 bool testForwardFrameCount(Application& app);
 void testForwardResolution(Application& app, const std::function<void()>& draw);
-void testHdrPresentation(Application& app, const char* title);
+void testHdrPresentation(Application& app, const char* title, const std::string& exportDirectory);
 bool replaceBloomSwapchain(Application& app, uint32_t minimum);
 
 // An explicit minimum drives surface negotiation in windowed tests only.

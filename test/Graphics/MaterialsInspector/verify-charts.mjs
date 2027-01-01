@@ -215,7 +215,7 @@ function reject(change, expected, key = keys[0]) {
     assert.throws(() => loadCharts(name => overrides.get(name) ?? read(name)), expected);
     failures++;
 }
-reject(m => m.version++, /metadata/);
+reject(m => m.version = 3, /metadata/);
 reject(m => m.width++, /metadata/);
 reject(m => delete m.planes.before, /metadata/);
 reject(m => m.samples = 4, /metadata/);

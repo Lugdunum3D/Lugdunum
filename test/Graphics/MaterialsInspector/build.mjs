@@ -2,7 +2,7 @@
 import {readFileSync, writeFileSync, realpathSync} from 'node:fs';
 import {join, resolve, extname} from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {inspect, planeNames, planeSizes, unpack} from './pixels.mjs';
+import {captureLayout, inspect, readMaterialPlanes, unpack} from './pixels.mjs';
 import {checkCaptureSource, loadCharts} from './chart-import.mjs';
 
 const [, , source, output, option, charts] = process.argv;
@@ -13,7 +13,6 @@ if (!source || !output || extname(output).toLowerCase() !== '.html' ||
 const directory = realpathSync(source);
 const template = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const manifest = [], payloads = [];
-const suffixes = ['before.raw', 'background.raw', 'after.raw', 'reference.rgb8', 'error.r8'];
 
 function embed(id, bytes) {
     const compressed = gzipSync(bytes, {level: 6});
@@ -40,21 +39,13 @@ if (charts) {
 function add(scene, samples, bloom, pose, angle) {
     const key = [scene, samples + 'x', bloom ? 'bloom' : 'plain', pose].join('-');
     const m = JSON.parse(readFileSync(join(directory, key + '.json'), 'utf8'));
-    if (m.version !== 1 || m.origin !== 'top-left' || m.packed !== true ||
+    if (!captureLayout(m).full || (m.version === 2 && (m.backgroundInScene !== true || m.stats?.outsideChannels !== 0)) ||
         m.scene !== scene || m.samples !== samples || m.bloom !== bloom ||
-        m.pose !== pose || m.azimuthDegrees !== angle || !Number.isSafeInteger(m.frame) || m.frame < 1 ||
-        ![m.width, m.height].every(x => Number.isInteger(x) && x > 0 && x <= 16384)) {
+        m.pose !== pose || m.azimuthDegrees !== angle || !Number.isSafeInteger(m.frame) || m.frame < 1) {
         throw Error('Incompatible Materials capture ' + key);
     }
     checkCaptureSource(m,key,chartManifest[0] ?? manifest[0]);
-    const sizes = planeSizes(m);
-    const bytes = Buffer.concat(planeNames.map((name, i) => {
-        const file = key + '.' + suffixes[i];
-        if (m.planes[name].file !== file) throw Error('Unexpected file for ' + file);
-        const data = readFileSync(join(directory, file));
-        if (data.length !== sizes[i]) throw Error('Invalid length for ' + file);
-        return data;
-    }));
+    const bytes = Buffer.concat(readMaterialPlanes(m, key, file => readFileSync(join(directory,file))));
     const {stats, clipped} = inspect(unpack(m, bytes));
     for (const [field, value] of Object.entries(stats)) {
         if (m.stats[field] !== value) throw Error(key + ' statistics mismatch for ' + field);

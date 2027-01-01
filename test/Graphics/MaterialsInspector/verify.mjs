@@ -11,7 +11,7 @@ const [, , directory, report] = process.argv;
 if (!directory || !report) throw Error('Usage: node verify.mjs <captures> <report.html>');
 
 // Synthetic channel order, half floats above one and every error class.
-const tiny = {width: 1, height: 1, planes: {
+const tiny = {version: 1, origin: 'top-left', packed: true, width: 1, height: 1, planes: {
     before: {vkFormat: 97, bytes: 8}, background: {vkFormat: 44, bytes: 4},
     after: {vkFormat: 37, bytes: 4}, reference: {channels: 'RGB'}, error: {channels: 'maxAbsRGB'}
 }};

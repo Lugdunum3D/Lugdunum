@@ -1,7 +1,7 @@
 // Node-only validation at report generation time. Never follow paths from a manifest.
 import {isDeepStrictEqual} from 'node:util';
 import {crc32} from 'node:zlib';
-import {nativePlaneNames, planeSizes, unpack} from './pixels.mjs';
+import {captureLayout, nativePlaneNames, planeSizes, unpack} from './pixels.mjs';
 import {centerExtent, chartRow, chartSide, edgeExtent} from './chart-layout.mjs';
 import {chartInputs, exposureModel, simulate, standardCurve} from './exposure.mjs';
 
@@ -86,7 +86,7 @@ function validatePixels(m, bytes) {
 function readChart(read, samples, {width,height}, first) {
     const key = 'chart-' + samples + 'x-' + width + 'x' + height;
     const m = JSON.parse(read(key + '.json').toString('utf8'));
-    if (m.version !== 1 || m.scene !== 'emissive-chart' || m.width !== width || m.height !== height ||
+    if (m.scene !== 'emissive-chart' || m.width !== width || m.height !== height || !captureLayout(m).full ||
         m.samples !== samples || m.bloom !== false || m.origin !== 'top-left' || m.packed !== true ||
         typeof m.standardSampleLocations !== 'boolean' || !Number.isSafeInteger(m.frame) || m.frame < 1 ||
         !isDeepStrictEqual(m.inputs, chartInputs) ||
