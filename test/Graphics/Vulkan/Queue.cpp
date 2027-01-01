@@ -18,6 +18,22 @@ protected:
     Render::Visibility visible;
     Vulkan::Render::Queue queue;
 
+    // Only the pipeline identifier is needed to batch these parts on the CPU.
+    struct BatchMesh final : Render::Mesh {
+        Vulkan::Render::Mesh::PrimitiveSetData data{};
+
+        BatchMesh(Render::Material& first, Render::Material& last) : Mesh("batch") {
+            _primitiveSets.resize(4);
+            for (auto& part : _primitiveSets) {
+                part._data = &data;
+            }
+            _primitiveSets[0].material = &first;
+            _primitiveSets[0].localBounds = {{2, 2, 2}, {3, 3, 3}};
+            _primitiveSets[1].material = &first;
+            _primitiveSets[3].material = &last;
+        }
+    };
+
     void SetUp() override {
         renderer.setDisplayMode(Renderer::DisplayMode::Full);
         renderer.setAntialiasing(Renderer::Antialiasing::NoAA);
@@ -186,21 +202,6 @@ TEST_F(VulkanQueue, ShadowLightUsesItsIndexInTheWholeView) {
 }
 
 TEST_F(VulkanQueue, PreservesDrawOrderAfterCullingAndSkippingMissingMaterials) {
-    // Only the pipeline identifier is needed to batch these parts on the CPU.
-    struct BatchMesh final : Render::Mesh {
-        Vulkan::Render::Mesh::PrimitiveSetData data{};
-
-        BatchMesh(Render::Material& first, Render::Material& last) : Mesh("batch") {
-            _primitiveSets.resize(4);
-            for (auto& part : _primitiveSets) {
-                part._data = &data;
-            }
-            _primitiveSets[0].material = &first;
-            _primitiveSets[0].localBounds = {{2, 2, 2}, {3, 3, 3}};
-            _primitiveSets[1].material = &first;
-            _primitiveSets[3].material = &last;
-        }
-    };
     auto first = Builder::Material(renderer).build();
     auto last = Builder::Material(renderer).build();
     BatchMesh mesh{*first, *last};
@@ -218,6 +219,38 @@ TEST_F(VulkanQueue, PreservesDrawOrderAfterCullingAndSkippingMissingMaterials) {
     EXPECT_EQ(draws[0].material, first.get());
     EXPECT_EQ(draws[1].primitive, &snapshot.getPrimitives()[3]);
     EXPECT_EQ(draws[1].material, last.get());
+}
+
+TEST_F(VulkanQueue, AlphaToCoverageSeparatesOnlyMaskedDrawsWithMsaa) {
+    Builder::Material builder(renderer);
+    auto opaque = builder.build();
+    builder.setAlphaCutoff(0.5f);
+    auto masked = builder.build();
+    BatchMesh mesh{*masked, *opaque};
+    scene->getRoot().attachMeshInstance(&mesh);
+    extract();
+
+    using AA = Renderer::Antialiasing;
+    const auto check = [&](AA aa, bool enabled, bool split) {
+        renderer.setAntialiasing(aa);
+        renderer.setAlphaToCoverageEnabled(enabled);
+        queue.build(snapshot, visible, viewAt(0), renderer);
+        const auto& batches = queue.getPrimitiveSets();
+        ASSERT_EQ(batches.size(), split ? 2u : 1u);
+        size_t draws = 0;
+        for (const auto& batch : batches) {
+            const bool covered = batch.first.getModelExtraPart().alphaToCoverage;
+            for (const auto& draw : batch.second) {
+                EXPECT_EQ(covered, split && draw.material == masked.get());
+                ++draws;
+            }
+        }
+        EXPECT_EQ(draws, 3u);
+    };
+    check(AA::NoAA, true, false);
+    check(AA::MSAA4X, false, false);
+    check(AA::MSAA4X, true, true);
+    check(AA::MSAA4X, false, false);
 }
 
 TEST_F(VulkanQueue, RetainsAllLightsAndSkipsMissingMaterials) {
