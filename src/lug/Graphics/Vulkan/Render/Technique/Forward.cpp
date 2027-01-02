@@ -21,6 +21,7 @@
 #include <lug/Graphics/Vulkan/API/Builder/Sampler.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
+#include <lug/Graphics/Vulkan/Render/HdrPass.hpp>
 #include <lug/Graphics/Vulkan/Render/Material.hpp>
 #include <lug/Graphics/Vulkan/Render/Mesh.hpp>
 #include <lug/Graphics/Vulkan/Render/Queue.hpp>
@@ -150,10 +151,19 @@ bool Forward::render(
     FrameData& frameData = _framesData[currentImageIndex];
     auto& stats = _renderer.getCurrentFrameStats();
 
-    if (!frameData.transferFence.wait() || !frameData.renderFence.wait() || !_bloomPass->waitForOutput(currentImageIndex)) {
+    if (!frameData.transferFence.wait() || !frameData.renderFence.wait() || !_hdrPass->waitForOutput(currentImageIndex)) {
         return false;
     }
     _gpuProfiler.collect(currentImageIndex, stats.gpu);
+
+    // Allocate the blur chain only on first use. Keep it when toggling back
+    // to the scene so in-flight frames can finish without a device stall.
+    const bool bloom = _renderer.isBloomEnabled();
+    if (bloom && !_bloomPass) {
+        auto pass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this);
+        if (!pass->init() || !pass->onSwapchainRecreated(true)) return false;
+        _bloomPass = std::move(pass);
+    }
 
     const auto& viewport = _renderView.getViewport();
     const auto extent = _resolution.renderExtent;
@@ -231,7 +241,6 @@ bool Forward::render(
     }
 
     const bool resolve = frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA;
-    const bool bloom = _renderer.isBloomEnabled();
     _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, {_shadowMapPass != nullptr, resolve, bloom});
     using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
     const auto* shadowLight = scene.getShadowLight();
@@ -723,23 +732,14 @@ bool Forward::render(
     std::vector<VkSemaphore> waitSemaphores {static_cast<VkSemaphore>(frameData.drawPassCompleteSemaphore)};
     std::vector<VkSemaphore> signalSemaphores {static_cast<VkSemaphore>(drawCompleteSemaphore)};
     if (bloom) {
-        if (!_bloomPass->endFrame(signalSemaphores, waitSemaphores, currentImageIndex)) {
-            return false;
-        }
+        return _bloomPass->render(waitSemaphores, currentImageIndex) &&
+            _hdrPass->render(_bloomPass->output(currentImageIndex), HdrPass::Input::Bloom,
+                {static_cast<VkSemaphore>(_bloomPass->sampled(currentImageIndex))},
+                {static_cast<VkSemaphore>(_bloomPass->ready(currentImageIndex))}, currentImageIndex) &&
+            _bloomPass->restore(signalSemaphores, currentImageIndex);
     }
-    else {
-        if (!_bloomPass->renderHdr(
-            getSceneOffscreenImage(currentImageIndex),
-            getSceneOffscreenImageView(currentImageIndex),
-            signalSemaphores,
-            waitSemaphores,
-            currentImageIndex)
-        ) {
-            return false;
-        }
-    }
-
-    return true;
+    return _hdrPass->render(getSceneOffscreenImageView(currentImageIndex), HdrPass::Input::Scene,
+                            signalSemaphores, waitSemaphores, currentImageIndex);
 }
 
 bool Forward::init(const std::vector<API::ImageView>& imageViews) {
@@ -778,8 +778,8 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
         }
     }
 
-    _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
-    return _bloomPass->init() && configureResolution(imageViews, 1.0);
+    _hdrPass = std::make_unique<HdrPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
+    return _hdrPass->init() && configureResolution(imageViews, 1.0);
 }
 
 bool Forward::initFrameData(size_t count) {
@@ -840,6 +840,7 @@ void Forward::destroy() {
         _transferQueue = nullptr;
     }
 
+    _hdrPass.reset();
     _bloomPass.reset();
     destroyFrameData();
     _gpuProfiler.destroy();
@@ -882,6 +883,16 @@ bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews
     return !_framesData.empty() && configureResolution(imageViews, _resolution.scale);
 }
 
+bool Forward::releasePostProcess(bool rebuildOffscreen) {
+    return _hdrPass->releaseSwapchainResources(rebuildOffscreen) &&
+        (!_bloomPass || _bloomPass->releaseSwapchainResources(rebuildOffscreen));
+}
+
+bool Forward::rebuildPostProcess(bool rebuildOffscreen) {
+    return _hdrPass->onSwapchainRecreated(_graphicsCommandPool) &&
+        (!_bloomPass || _bloomPass->onSwapchainRecreated(rebuildOffscreen));
+}
+
 bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews, double scale) {
     const auto& viewport = _renderView.getViewport();
     if (imageViews.empty()) {
@@ -917,12 +928,12 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
         _resolution.renderExtent.width != next.renderExtent.width ||
         _resolution.renderExtent.height != next.renderExtent.height || _resolution.isScaled() != next.isScaled();
 
-    if (!_framesData.empty() && !_bloomPass->releaseSwapchainResources(rebuildOffscreen)) {
+    if (!_framesData.empty() && !releasePostProcess(rebuildOffscreen)) {
         return false;
     }
     _resolution = next;
     if (!rebuildFrameResources(imageViews, rebuildOffscreen) ||
-        !_bloomPass->onSwapchainRecreated(rebuildOffscreen)) {
+        !rebuildPostProcess(rebuildOffscreen)) {
         // A valid first slot doesn't imply all remaining attachments survived.
         // Force a complete rebuild on retry while retaining the requested scale.
         _resolution.renderExtent = {};
@@ -1303,7 +1314,7 @@ bool Forward::buildFramebuffer(FrameData& frameData) {
 }
 
 ToneMappingCapture* Forward::getToneMappingCapture() {
-    return _bloomPass ? &_bloomPass->getToneMappingCapture() : nullptr;
+    return _hdrPass ? &_hdrPass->getToneMappingCapture() : nullptr;
 }
 
 const API::Image& Forward::getGlowOffscreenImage(uint32_t currentImageIndex) const {

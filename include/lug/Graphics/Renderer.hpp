@@ -51,7 +51,7 @@ public:
         Render::Technique::Type renderTechnique;
         DisplayMode displayMode{DisplayMode::Full};
         Antialiasing antialiasing{Antialiasing::NoAA};
-        bool bloomEnabled{true};
+        bool bloomEnabled{false};
         BloomOtions bloomOptions;
         bool gpuProfiling{false}; // Opt in to delayed Forward pass timings when supported.
     };

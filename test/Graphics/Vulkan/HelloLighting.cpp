@@ -71,7 +71,7 @@ int run(int argc, char* argv[]) {
     };
     using AA = lug::Graphics::Renderer::Antialiasing;
     CHECK(renderer.getAntialiasing() == (has("--no-msaa") ? AA::NoAA : AA::MSAA4X));
-    CHECK(frame.bloomEnabled == (argc == 1 || has("--reference=pex")));
+    CHECK(frame.bloomEnabled == has("--reference=pex"));
     CHECK(renderer.getBlurThreshold() == (has("--reference=pex") ? 1.f : 0.5f));
     const auto& image = frame.after;
     CHECK(image.width == 1280 && image.height == 720);

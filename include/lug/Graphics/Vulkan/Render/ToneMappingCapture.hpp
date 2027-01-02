@@ -9,7 +9,7 @@ namespace Render {
 
 /// A single capture per Forward view. Use from the render thread.
 class LUG_GRAPHICS_API ToneMappingCapture {
-    friend class BloomPass;
+    friend class HdrPass;
 
 public:
     enum class State { Idle, Requested, Submitted, Ready, Failed };

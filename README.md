@@ -1,8 +1,10 @@
 # Lugdunum3D
 
-Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Triangle](#triangle) to build a mesh from three vertices, or try [Hello](#hello) to see the Damaged Helmet with physically based materials, environment lighting and bloom. Compare surface finishes in [Materials](#materials), use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
+Lugdunum is a C++14 rendering engine built on Vulkan. Start with [Triangle](#triangle) to build a mesh from three vertices, or try [Hello](#hello) to see the Damaged Helmet with physically based materials, environment lighting and optional bloom. Compare surface finishes in [Materials](#materials), use [Stress](#stress) to explore grids of helmets, walk through [Sponza](#sponza) or [measure frustum culling](#frustum-culling-benchmarks) in both scenes.
 
-![Hello sample showing the Damaged Helmet](doc/bloom.png)
+Bloom starts disabled, including in the night scene. Press **B** in Hello, Stress or Sponza to try it. The explicit PEX presentation preset and bloom comparison benchmarks still enable it.
+
+![Hello sample showing the Damaged Helmet with bloom](doc/bloom.png)
 
 *Battle Damaged Sci-fi Helmet – PBR* by [theblueturtle_](https://sketchfab.com/models/b81008d513954189a063ff901f7abfe4).
 

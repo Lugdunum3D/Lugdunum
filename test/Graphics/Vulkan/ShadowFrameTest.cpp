@@ -14,9 +14,9 @@
 #include <imgui.h>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
 #include <lug/Graphics/Scene/Node.hpp>
-#include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
 #include <lug/Graphics/Vulkan/Render/ImageReadback.hpp>
 #include <lug/Graphics/Vulkan/Render/ShadowMapPass.hpp>
+#include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
@@ -131,7 +131,7 @@ struct ShadowFrameTest {
             for (const auto& frame : window._guiInstance._framesData) {
                 CHECK(!frame.sampledDepth && frame.texturesDescriptorSets.empty());
             }
-            CHECK(forward._bloomPass->releaseSwapchainResources(false));
+            CHECK(forward.releasePostProcess(false));
             view.update();
             {
                 size_t lightAllocations = 0;
@@ -149,7 +149,7 @@ struct ShadowFrameTest {
                     for (const auto& frame : forward._framesData) CHECK(!frame.lightDescriptorSet && !frame.lights);
                 }
             }
-            CHECK(forward._bloomPass->onSwapchainRecreated(false));
+            CHECK(forward.rebuildPostProcess(false));
             CHECK(pass == forward._shadowMapPass.get());
             if (pass) {
                 CHECK(handles == persistent(*pass));

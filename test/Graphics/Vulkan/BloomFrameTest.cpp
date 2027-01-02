@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
 #include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
+#include <lug/Graphics/Vulkan/Render/HdrPass.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
@@ -21,12 +22,12 @@ namespace Render {
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
 
 struct BloomFrameTest {
-    static std::array<VkPipeline, 4> pipelines(const BloomPass& pass) {
+    static std::array<VkPipeline, 4> pipelines(const BloomPass& pass, const HdrPass& hdr) {
         return {static_cast<VkPipeline>(pass._horizontalPipeline), static_cast<VkPipeline>(pass._verticalPipeline),
-                static_cast<VkPipeline>(pass._blendPipeline), static_cast<VkPipeline>(pass._hdrPipeline)};
+                static_cast<VkPipeline>(pass._blendPipeline), static_cast<VkPipeline>(hdr._pipeline)};
     }
 
-    static void inspect(const BloomPass& pass, const API::Swapchain& chain) {
+    static void inspect(const BloomPass& pass, const HdrPass& hdr, const API::Swapchain& chain) {
         const auto count = chain.getImages().size();
         CHECK(pass._framesData.size() == count && static_cast<VkDeviceMemory>(pass._offscreenImagesMemory));
         std::set<VkImage> images;
@@ -43,15 +44,18 @@ struct BloomFrameTest {
             CHECK(image.getExtent().width == std::max(1u, chain.getExtent().width / scale));
             CHECK(image.getExtent().height == std::max(1u, chain.getExtent().height / scale));
         };
-        for (const auto& frame : pass._framesData) {
-            CHECK(frame.fence.getStatus() == VK_SUCCESS && frame.hdrPass.fence.getStatus() == VK_SUCCESS);
-            CHECK(static_cast<VkFramebuffer>(frame.hdrFramebuffer) && static_cast<VkFramebuffer>(frame.blendPass.framebuffer));
+        CHECK(hdr._framesData.size() == count);
+        for (size_t index = 0; index < count; ++index) {
+            const auto& frame = pass._framesData[index];
+            const auto& output = hdr._framesData[index];
+            CHECK(frame.fence.getStatus() == VK_SUCCESS && output.fence.getStatus() == VK_SUCCESS);
+            CHECK(static_cast<VkFramebuffer>(output.framebuffer) && static_cast<VkFramebuffer>(frame.blendPass.framebuffer));
             CHECK(frame.transferCmdBuffers.size() == 2 && frame.blurPasses.size() == 2);
-            for (const auto* signal : {&frame.bloomFinishedSemaphores, &frame.glowCopyFinishedSemaphore,
-                                       &frame.blurFinishedSemaphore, &frame.hdrPass.hdrFinishedSemaphore}) {
+            for (const auto* signal : {&frame.glowCopyFinishedSemaphore,
+                                       &frame.blurFinishedSemaphore, &frame.sampled}) {
                 CHECK(static_cast<VkSemaphore>(*signal) && signals.insert(static_cast<VkSemaphore>(*signal)).second);
             }
-            for (const auto* cmd : {&frame.graphicsCmdBuffer, &frame.hdrCmdBuffer,
+            for (const auto* cmd : {&frame.graphicsCmdBuffer, &output.commands,
                                     &frame.transferCmdBuffers[0], &frame.transferCmdBuffers[1]}) {
                 CHECK(static_cast<VkCommandBuffer>(*cmd) && commands.insert(static_cast<VkCommandBuffer>(*cmd)).second);
             }
@@ -71,9 +75,11 @@ struct BloomFrameTest {
         auto& view = static_cast<View&>(*window.getRenderViews().front());
         auto& forward = static_cast<Technique::Forward&>(*view.getRenderTechnique());
         CHECK(!forward._shadowMapPass && !view.getShadowCascades().layout.count);
+        CHECK(forward._bloomPass && forward._hdrPass);
         auto& pass = *forward._bloomPass;
+        auto& hdr = *forward._hdrPass;
         const auto before = pass._framesData.size();
-        const auto persistent = pipelines(pass);
+        const auto persistent = pipelines(pass, hdr);
         const auto graphics = static_cast<VkCommandPool>(pass._graphicsCommandPool);
         const auto transfer = static_cast<VkCommandPool>(pass._transferQueueCommandPool);
         const auto* cache = pass._texturesDescriptorSetCache.get();
@@ -86,15 +92,16 @@ struct BloomFrameTest {
             const bool resized = before != count;
             std::set<const DescriptorSetCache::DescriptorSet*> bindings;
             for (const auto& frame : pass._framesData) {
-                for (const auto* group : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
-                    bindings.insert(group->begin(), group->end());
-                }
+                bindings.insert(frame.texturesDescriptorSets.begin(), frame.texturesDescriptorSets.end());
+            }
+            for (const auto& frame : hdr._framesData) {
+                if (frame.binding) bindings.insert(frame.binding);
             }
             CHECK(!bindings.empty());
             const auto live = allocator.getStats().descriptorSets;
             {
                 AllocationProbe calls;
-                CHECK(pass.releaseSwapchainResources(false));
+                CHECK(forward.releasePostProcess(false));
                 CHECK(!calls.created && !calls.allocated);
                 CHECK(calls.destroyed == (resized ? 5 * before : 0) && calls.freed == (resized ? 1 : 0));
                 CHECK(pass._framesData.empty() == resized);
@@ -103,12 +110,12 @@ struct BloomFrameTest {
             view.update();
             CHECK(forward.rebuildFrameResources(chain.getImagesViews(), false));
             AllocationProbe calls;
-            CHECK(pass.onSwapchainRecreated(false));
-            inspect(pass, chain);
+            CHECK(forward.rebuildPostProcess(false));
+            inspect(pass, hdr, chain);
             CHECK(!calls.destroyed && !calls.freed && calls.created == (resized ? 5 * count : 0));
             CHECK(calls.allocated == (resized ? 1 : 0));
             CHECK(calls.bytes == (resized ? pass._offscreenImagesMemory.getSize() : 0));
-            CHECK(persistent == pipelines(pass) && graphics == static_cast<VkCommandPool>(pass._graphicsCommandPool));
+            CHECK(persistent == pipelines(pass, hdr) && graphics == static_cast<VkCommandPool>(pass._graphicsCommandPool));
             CHECK(transfer == static_cast<VkCommandPool>(pass._transferQueueCommandPool));
             CHECK(cache == pass._texturesDescriptorSetCache.get() && capture == forward.getToneMappingCapture());
             std::cout << "Bloom " << before << "->" << count << " images=" << calls.created

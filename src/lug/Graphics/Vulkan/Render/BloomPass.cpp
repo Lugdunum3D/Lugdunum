@@ -29,8 +29,7 @@ namespace Render {
 BloomPass::BloomPass(
     lug::Graphics::Vulkan::Renderer& renderer,
     lug::Graphics::Vulkan::Render::Window& window,
-    lug::Graphics::Vulkan::Render::Technique::Forward& forward,
-    GpuProfiler& profiler) : _renderer(renderer), _window(window), _forward(forward), _profiler(profiler), _capture(renderer.getDevice()) {}
+    lug::Graphics::Vulkan::Render::Technique::Forward& forward) : _renderer(renderer), _window(window), _forward(forward) {}
 
 BloomPass::~BloomPass() {
     destroy();
@@ -94,22 +93,20 @@ bool BloomPass::initFrameData(size_t count) {
     API::Builder::Fence fence(device);
     fence.setFlags(VK_FENCE_CREATE_SIGNALED_BIT);
 
-    // Keep the addresses of submitted HDR fences and bound images stable.
+    // Keep the addresses of bound images stable.
     std::vector<FrameData> next(count);
     VkResult result{VK_SUCCESS};
     for (auto& frame : next) {
-        if (!semaphore.build(frame.bloomFinishedSemaphores, &result) ||
+        if (!semaphore.build(frame.sampled, &result) ||
             !semaphore.build(frame.glowCopyFinishedSemaphore, &result) ||
             !semaphore.build(frame.blurFinishedSemaphore, &result) ||
-            !semaphore.build(frame.hdrPass.hdrFinishedSemaphore, &result) ||
-            !fence.build(frame.fence, &result) || !fence.build(frame.hdrPass.fence, &result)) {
+            !fence.build(frame.fence, &result)) {
             LUG_LOG.error("BloomPass::initFrameData: Can't create synchronization objects: {}", result);
             return false;
         }
         frame.transferCmdBuffers.resize(2);
         if (!transfer.build(frame.transferCmdBuffers, &result) ||
-            !graphics.build(frame.graphicsCmdBuffer, &result) ||
-            !graphics.build(frame.hdrCmdBuffer, &result)) {
+            !graphics.build(frame.graphicsCmdBuffer, &result)) {
             LUG_LOG.error("BloomPass::initFrameData: Can't create command buffers: {}", result);
             return false;
         }
@@ -119,12 +116,10 @@ bool BloomPass::initFrameData(size_t count) {
 }
 
 void BloomPass::releaseBindings(FrameData& frame) {
-    for (auto* bindings : {&frame.texturesDescriptorSets, &frame.hdrPass.texturesDescriptorSets}) {
-        for (const auto* descriptor : *bindings) {
-            _texturesDescriptorSetCache->free(descriptor);
-        }
-        bindings->clear();
+    for (const auto* descriptor : frame.texturesDescriptorSets) {
+        _texturesDescriptorSetCache->free(descriptor);
     }
+    frame.texturesDescriptorSets.clear();
 }
 
 void BloomPass::destroyFrameData() {
@@ -136,22 +131,16 @@ void BloomPass::destroyFrameData() {
 }
 
 void BloomPass::destroy() {
-    _capture.discard();
     destroyFrameData();
     _texturesDescriptorSetCache.reset();
     _horizontalPipeline.destroy();
     _verticalPipeline.destroy();
     _blendPipeline.destroy();
-    _hdrPipeline.destroy();
     _transferQueueCommandPool.destroy();
     _graphicsCommandPool.destroy();
 }
 
-bool BloomPass::waitForOutput(uint32_t image) const {
-    return _framesData[image].hdrPass.fence.wait();
-}
-
-bool BloomPass::endFrame(const std::vector<VkSemaphore>& signalSemaphores, const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex) {
+bool BloomPass::render(const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex) {
     FrameData& frameData = _framesData[currentImageIndex];
 
     // transferCmdBuffers[0] copy the glow image into the first blur images
@@ -159,173 +148,25 @@ bool BloomPass::endFrame(const std::vector<VkSemaphore>& signalSemaphores, const
     {
         std::vector<VkPipelineStageFlags> waitDstStageMasks(waitSemaphores.size(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
         if (_transferQueue->submit(frameData.transferCmdBuffers[0], { static_cast<VkSemaphore>(frameData.glowCopyFinishedSemaphore) }, waitSemaphores, waitDstStageMasks, nullptr) == false) {
-            LUG_LOG.error("BloomPass::endFrame Can't submit commandBuffer");
+            LUG_LOG.error("BloomPass::render Can't submit commandBuffer");
             return false;
         }
     }
 
-    if (!renderBlurPass(currentImageIndex)) {
-        return false;
-    }
+    return renderBlurPass(currentImageIndex);
+}
 
-    // Change the window image layout for GUi draw
-    // Change blur images layout for next frame
+bool BloomPass::restore(const std::vector<VkSemaphore>& signalSemaphores, uint32_t currentImageIndex) {
+    auto& frameData = _framesData[currentImageIndex];
     {
-        std::vector<VkPipelineStageFlags> waitDstStageMasks(waitSemaphores.size(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-        if (_transferQueue->submit(frameData.transferCmdBuffers[1], signalSemaphores, {static_cast<VkSemaphore>(frameData.hdrPass.hdrFinishedSemaphore)}, waitDstStageMasks, nullptr) == false) {
-            LUG_LOG.error("BloomPass::endFrame Can't submit commandBuffer");
+        std::vector<VkPipelineStageFlags> waitDstStageMasks{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+        if (_transferQueue->submit(frameData.transferCmdBuffers[1], signalSemaphores, {static_cast<VkSemaphore>(frameData.sampled)}, waitDstStageMasks, nullptr) == false) {
+            LUG_LOG.error("BloomPass::restore: Cannot submit command buffer");
             return false;
         }
     }
 
     return true;
-}
-
-bool BloomPass::renderHdr(
-        const API::Image& image,
-        const API::ImageView& imageView,
-        const std::vector<VkSemaphore>& signalSemaphores,
-        const std::vector<VkSemaphore>& waitSemaphores,
-        uint32_t currentImageIndex
-) {
-    FrameData& frameData = _framesData[currentImageIndex];
-
-    // Forward already waited for this image's output fence before reusing its queries.
-    // A pending capture may still refer to this fence. Collect before resetting it.
-    _capture.collect();
-    if (!frameData.hdrCmdBuffer.reset() || !frameData.hdrCmdBuffer.begin()) {
-        return false;
-    }
-
-    _profiler.beginToneMapping(frameData.hdrCmdBuffer, currentImageIndex);
-
-    // With bloom disabled, HDR samples the scene directly. The usual blend
-    // and cleanup passes that transition this image are both skipped.
-    const bool samplesScene = &image == &_forward.getSceneOffscreenImage(currentImageIndex);
-    const VkPipelineStageFlags sceneStages =
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-    API::CommandBuffer::CmdPipelineBarrier sceneBarrier{};
-    if (samplesScene) {
-        sceneBarrier.imageMemoryBarriers.resize(1);
-        auto& barrier = sceneBarrier.imageMemoryBarriers.front();
-        barrier.image = &image;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        // The last writer is the render pass or the MSAA resolve.
-        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, sceneStages, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-    }
-
-    const bool capturing = _capture.recordBefore(frameData.hdrCmdBuffer, image, _forward.getBackgroundImage(currentImageIndex));
-    std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
-
-    // The fullscreen triangle samples normalized UVs. The linear sampler scales
-    // the scene or bloom composite in HDR before hdr.frag applies tone mapping.
-    const auto area = _forward.getDisplayArea();
-    frameData.hdrCmdBuffer.setViewport({{
-        static_cast<float>(area.offset.x), static_cast<float>(area.offset.y),
-        static_cast<float>(area.extent.width), static_cast<float>(area.extent.height), 0.f, 1.f
-    }});
-    frameData.hdrCmdBuffer.setScissor({_forward.getDisplayScissor()});
-    frameData.hdrCmdBuffer.beginRenderPass(*_hdrPipeline.getRenderPass(), {frameData.hdrFramebuffer, area, {}});
-
-    frameData.hdrCmdBuffer.bindPipeline(_hdrPipeline);
-
-    // Get the new (or old) textures descriptor set
-    const Render::DescriptorSetCache::DescriptorSet* texturesDescriptorSet = _texturesDescriptorSetCache->allocate(
-        _hdrPipeline,
-        imageView,
-        frameData.blendPass.sampler
-    );
-
-    if (!texturesDescriptorSet) {
-        if (capturing) {
-            _capture.discard();
-        }
-        LUG_LOG.error("BloomPass::renderHdr: Can't allocate textures descriptor set");
-        return false;
-    }
-
-    texturesDescriptorSets.push_back(texturesDescriptorSet);
-
-    // Bind descriptor set of the texture
-    {
-        const API::CommandBuffer::CmdBindDescriptors texturesBind{
-            /* texturesBind.pipelineLayout     */ *_hdrPipeline.getLayout(),
-            /* texturesBind.pipelineBindPoint  */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-            /* texturesBind.firstSet           */ 0,
-            /* texturesBind.descriptorSets     */ {&texturesDescriptorSet->getDescriptorSet()},
-            /* texturesBind.dynamicOffsets     */ {}
-        };
-
-        frameData.hdrCmdBuffer.bindDescriptorSets(texturesBind);
-    }
-
-    const API::CommandBuffer::CmdDraw cmdDraw {
-        /* cmdDraw.vertexCount */ 3,
-        /* cmdDraw.instanceCount */ 1,
-        /* cmdDraw.firstVertex */ 0,
-        /* cmdDraw.firstInstance */ 0
-    };
-
-    frameData.hdrCmdBuffer.draw(cmdDraw);
-    ++_renderer.getCurrentFrameStats().postProcessDrawCalls;
-    frameData.hdrCmdBuffer.endRenderPass();
-    _profiler.endToneMapping(frameData.hdrCmdBuffer, currentImageIndex);
-    if (capturing) {
-        _capture.recordAfter(frameData.hdrCmdBuffer, _window.getCurrentImage(), area);
-    }
-
-    // Restore the layout expected by the next frame, even if bloom is toggled back on.
-    if (samplesScene) {
-        auto& barrier = sceneBarrier.imageMemoryBarriers.front();
-        std::swap(barrier.oldLayout, barrier.newLayout);
-        std::swap(barrier.srcAccessMask, barrier.dstAccessMask);
-        frameData.hdrCmdBuffer.pipelineBarrier(sceneBarrier, 0, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, sceneStages);
-    }
-
-    if (!frameData.hdrCmdBuffer.end()) {
-        if (capturing) {
-            _capture.discard();
-        }
-        return false;
-    }
-
-    // Free and replace previous texturesDescriptorSets
-    {
-        for (const auto& descriptorSet : frameData.hdrPass.texturesDescriptorSets) {
-            _texturesDescriptorSetCache->free(descriptorSet);
-        }
-
-        frameData.hdrPass.texturesDescriptorSets = texturesDescriptorSets;
-    }
-
-    std::vector<VkPipelineStageFlags> waitDstStageMasks(waitSemaphores.size(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
-    if (!frameData.hdrPass.fence.reset() ||
-        !_graphicsQueue->submit(frameData.hdrCmdBuffer, signalSemaphores, waitSemaphores, waitDstStageMasks, static_cast<VkFence>(frameData.hdrPass.fence))) {
-        if (capturing) {
-            _capture.discard();
-        }
-        LUG_LOG.error("BloomPass::renderHdr: Can't submit commandBuffer");
-        return false;
-    }
-    if (capturing) {
-        _capture.submitted(frameData.hdrPass.fence, _renderer.getCurrentFrameStats().frameNumber, !samplesScene);
-    } else {
-        // Captures insert readback work into this interval. Exclude them from timing samples.
-        _profiler.submitted(currentImageIndex, _renderer.getCurrentFrameStats().frameNumber);
-    }
-
-    return true;
-}
-
-const Vulkan::API::Semaphore& BloomPass::getBloomSemaphore(uint32_t currentImageIndex) const {
-    return _framesData[currentImageIndex].bloomFinishedSemaphores;
-}
-
-const Vulkan::API::Semaphore& BloomPass::getHdrSemaphore(uint32_t currentImageIndex) const {
-    return _framesData[currentImageIndex].hdrPass.hdrFinishedSemaphore;
 }
 
 bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
@@ -458,147 +299,6 @@ bool BloomPass::renderBlurPass(uint32_t currentImageIndex) {
             {static_cast<VkSemaphore>(frameData.glowCopyFinishedSemaphore)}, waitDstStageMasks, static_cast<VkFence>(frameData.fence))) {
         LUG_LOG.error("BloomPass::renderBlurPass: Can't submit commandBuffer");
         return false;
-    }
-
-    return renderHdr(frameData.blendPass.image, frameData.blendPass.imageView, { static_cast<VkSemaphore>(frameData.hdrPass.hdrFinishedSemaphore) }, { static_cast<VkSemaphore>(frameData.blurFinishedSemaphore) }, currentImageIndex);
-}
-
-bool BloomPass::initHdrPipeline() {
- API::Device &device = _renderer.getDevice();
-
-    API::Builder::GraphicsPipeline graphicsPipelineBuilder(_renderer.getDevice());
-
-    // Set shaders state
-    if (!graphicsPipelineBuilder.setShaderFromFile(VK_SHADER_STAGE_VERTEX_BIT, "main", _renderer.getInfo().shadersRoot + "fullscreen-quad.vert.spv")
-        || !graphicsPipelineBuilder.setShaderFromFile(VK_SHADER_STAGE_FRAGMENT_BIT, "main", _renderer.getInfo().shadersRoot + "hdr.frag.spv")) {
-        LUG_LOG.error("BloomPass::initHdrPipeline: Can't create pipeline's shaders.");
-        return false;
-    }
-
-    // Set viewport state
-    const VkViewport viewport{
-        /* viewport.x */ 0.0f,
-        /* viewport.y */ 0.0f,
-        /* viewport.width */ 0.0f,
-        /* viewport.height */ 0.0f,
-        /* viewport.minDepth */ 0.0f,
-        /* viewport.maxDepth */ 1.0f,
-    };
-
-    const VkRect2D scissor{
-        /* scissor.offset */{ 0, 0 },
-        /* scissor.extent */{ 0, 0 }
-    };
-
-    auto viewportState = graphicsPipelineBuilder.getViewportState();
-    viewportState.addViewport(viewport);
-    viewportState.addScissor(scissor);
-
-    // Set rasterization state
-    auto rasterizationState = graphicsPipelineBuilder.getRasterizationState();
-    rasterizationState.setCullMode(VK_CULL_MODE_NONE);
-
-    // The HDR input already includes the sky or clear color. Overwrite the presentation target.
-    VkPipelineColorBlendAttachmentState colorBlendAttachment{};
-    colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-
-    auto colorBlendState = graphicsPipelineBuilder.getColorBlendState();
-    colorBlendState.addAttachment(colorBlendAttachment);
-
-    // Set dynamic states
-    graphicsPipelineBuilder.setDynamicStates({
-        VK_DYNAMIC_STATE_VIEWPORT,
-        VK_DYNAMIC_STATE_SCISSOR
-    });
-
-    std::vector<Vulkan::API::DescriptorSetLayout> descriptorSetLayouts;
-    {
-        // descriptorSetLayout
-        {
-            API::Builder::DescriptorSetLayout descriptorSetLayoutBuilder(device);
-
-            // Blur texture
-            const VkDescriptorSetLayoutBinding binding{
-                /* binding.binding */ 0,
-                /* binding.descriptorType */ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                /* binding.descriptorCount */ 1,
-                /* binding.stageFlags */ VK_SHADER_STAGE_FRAGMENT_BIT,
-                /* binding.pImmutableSamplers */ nullptr
-            };
-
-            descriptorSetLayoutBuilder.setBindings({ binding });
-
-            // create descriptor set
-            VkResult result{VK_SUCCESS};
-            descriptorSetLayouts.resize(1);
-            if (!descriptorSetLayoutBuilder.build(descriptorSetLayouts[0], &result)) {
-                LUG_LOG.error("BloomPass::initHdrPipeline: Can't create pipeline descriptor: {}", result);
-                return false;
-            }
-        }
-
-        API::Builder::PipelineLayout pipelineLayoutBuilder(device);
-
-        pipelineLayoutBuilder.setDescriptorSetLayouts(std::move(descriptorSetLayouts));
-
-        API::PipelineLayout pipelineLayout;
-        VkResult result{VK_SUCCESS};
-        if (!pipelineLayoutBuilder.build(pipelineLayout, &result)) {
-            LUG_LOG.error("BloomPass::initHdrPipeline: Can't create pipeline layout: {}", result);
-            return false;
-        }
-        graphicsPipelineBuilder.setPipelineLayout(std::move(pipelineLayout));
-    }
-
-    // Set render pass
-    {
-        API::Builder::RenderPass renderPassBuilder(_renderer.getDevice());
-
-        const auto colorFormat = _window.getForwardTargets().presentation;
-        const VkSampleCountFlagBits nbSamples = VK_SAMPLE_COUNT_1_BIT;
-        const VkAttachmentDescription colorAttachment{
-            /* colorAttachment.flags */ 0,
-            /* colorAttachment.format */ colorFormat,
-            /* colorAttachment.samples */ nbSamples,
-            /* colorAttachment.loadOp */ VK_ATTACHMENT_LOAD_OP_LOAD,
-            /* colorAttachment.storeOp */ VK_ATTACHMENT_STORE_OP_STORE,
-            /* colorAttachment.stencilLoadOp */ VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-            /* colorAttachment.stencilStoreOp */ VK_ATTACHMENT_STORE_OP_DONT_CARE,
-            /* colorAttachment.initialLayout */ VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            /* colorAttachment.finalLayout */ VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-        };
-
-        auto colorAttachmentIndex = renderPassBuilder.addAttachment(colorAttachment);
-
-        const API::Builder::RenderPass::SubpassDescription subpassDescription{
-            /* subpassDescription.pipelineBindPoint */ VK_PIPELINE_BIND_POINT_GRAPHICS,
-            /* subpassDescription.inputAttachments */{},
-            /* subpassDescription.colorAttachments */{ { colorAttachmentIndex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL } },
-            /* subpassDescription.resolveAttachments */{},
-            /* subpassDescription.depthStencilAttachment */{},
-            /* subpassDescription.preserveAttachments */{},
-        };
-
-        renderPassBuilder.addSubpass(subpassDescription);
-
-        VkResult result{VK_SUCCESS};
-        API::RenderPass renderPass;
-        if (!renderPassBuilder.build(renderPass, &result)) {
-            LUG_LOG.error("BloomPass::initHdrPipeline: Can't create render pass: {}", result);
-            return false;
-        }
-
-        graphicsPipelineBuilder.setRenderPass(std::move(renderPass), 0);
-    }
-
-    // Create pipeline
-    {
-        VkResult result{VK_SUCCESS};
-        if (!graphicsPipelineBuilder.build(_hdrPipeline, &result)) {
-            LUG_LOG.error("BloomPass::initHdrPipeline: Can't create pipeline: {}", result);
-            return false;
-        }
     }
 
     return true;
@@ -914,7 +614,7 @@ bool BloomPass::initBlurPipeline(API::GraphicsPipeline& pipeline, int blurDirect
 }
 
 bool BloomPass::initPipelines() {
-    return initBlurPipeline(_horizontalPipeline, 1) && initBlurPipeline(_verticalPipeline, 0) && initBlendPipeline() && initHdrPipeline();
+    return initBlurPipeline(_horizontalPipeline, 1) && initBlurPipeline(_verticalPipeline, 0) && initBlendPipeline();
 }
 
 bool BloomPass::releaseSwapchainResources(bool rebuildOffscreen) {
@@ -923,23 +623,12 @@ bool BloomPass::releaseSwapchainResources(bool rebuildOffscreen) {
         return false;
     }
 
-    // ImageReadback borrows this generation's HDR fence. Never retire it while
-    // a copy is outstanding. Ready pixels and unsubmitted requests survive.
-    _capture.collect();
-    if (_capture.getState() == ToneMappingCapture::State::Submitted) {
-        LUG_LOG.error("BloomPass: HDR capture still pending after the device became idle");
-        return false;
-    }
     if (count != _framesData.size()) {
         destroyFrameData();
         return true;
     }
 
     for (auto& frame : _framesData) {
-        if (!frame.hdrCmdBuffer.reset()) {
-            return false;
-        }
-        frame.hdrFramebuffer.destroy();
         if (!rebuildOffscreen) {
             continue;
         }
@@ -983,21 +672,6 @@ bool BloomPass::onSwapchainRecreated(bool rebuildOffscreen) {
         return false;
     }
 
-    // Only the final HDR pass targets the swapchain, including when bloom is disabled.
-    _capture.configure(_forward.getSceneOffscreenImage(0), swapchain.getImages().front());
-    for (size_t i = 0; i < _framesData.size(); ++i) {
-        API::Builder::Framebuffer builder(_renderer.getDevice());
-        builder.setRenderPass(_hdrPipeline.getRenderPass());
-        builder.addAttachment(&swapchain.getImagesViews()[i]);
-        builder.setWidth(swapchain.getExtent().width);
-        builder.setHeight(swapchain.getExtent().height);
-
-        VkResult result{VK_SUCCESS};
-        if (!builder.build(_framesData[i].hdrFramebuffer, &result)) {
-            LUG_LOG.error("BloomPass::onSwapchainRecreated: Can't create HDR framebuffer: {}", result);
-            return false;
-        }
-    }
     return true;
 }
 
@@ -1285,7 +959,7 @@ bool BloomPass::initBlurPass() {
         return false;
     }
 
-    if (!fence.wait() || !_transferQueue->waitIdle()) {
+    if (!fence.wait()) {
         LUG_LOG.error("BloomPass::initBlurPass: Can't wait fence");
         return false;
     }
