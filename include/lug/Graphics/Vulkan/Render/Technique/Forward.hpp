@@ -36,6 +36,7 @@ class Queue;
 namespace Render {
 
 class BloomPass;
+class HdrPass;
 class ShadowMapPass;
 struct ForwardFrameTest;
 struct BloomFrameTest;
@@ -157,6 +158,8 @@ private:
     bool initShadowFallback(const API::CommandBuffer& commands);
     bool initFrameData(size_t count);
     void destroyFrameData();
+    bool releasePostProcess(bool rebuildOffscreen);
+    bool rebuildPostProcess(bool rebuildOffscreen);
     bool configureResolution(const std::vector<API::ImageView>& imageViews, double scale);
     bool usesSwapchainBackground(const FrameData& frame) const;
     const API::ImageView* backgroundView(const FrameData& frame) const;
@@ -178,6 +181,7 @@ private:
     GpuProfiler _gpuProfiler;
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
+    std::unique_ptr<HdrPass> _hdrPass;
     std::unique_ptr<ShadowMapPass> _shadowMapPass;
     ShadowMapConfig _requestedShadowMap;
 

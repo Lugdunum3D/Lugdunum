@@ -37,7 +37,6 @@ bool Application::init(int argc, char* argv[]) {
         _showGui = false;
         getRenderWindowInfo().windowInitInfo.title = "Lugdunum / Sponza at night";
         auto& renderer = getGraphicsInfo().rendererInitInfo;
-        renderer.bloomEnabled = true;
         renderer.bloomOptions.blurThreshold = 0.91f;
     } else if (argc > 1) {
         SampleBenchmark::Options options;

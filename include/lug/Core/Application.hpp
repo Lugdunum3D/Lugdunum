@@ -174,7 +174,7 @@ private:
             lug::Graphics::Render::Technique::Type::Forward,    // renderTechnique
             lug::Graphics::Renderer::DisplayMode::Full,         // displayMode
             lug::Graphics::Renderer::Antialiasing::NoAA,        // antialiasing
-            true,                                               // bloomEnabled
+            false,                                               // bloomEnabled
             {                                                   // bloomOptions
                 0.5f                                            // blurThreshold
             }

@@ -16,7 +16,7 @@
 #include <lug/Graphics/Builder/Light.hpp>
 #include <lug/Graphics/Render/Camera/Camera.hpp>
 #include <lug/Graphics/Scene/Scene.hpp>
-#include <lug/Graphics/Vulkan/Render/BloomPass.hpp>
+#include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
 #include <lug/Graphics/Vulkan/Render/View.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/Graphics/Vulkan/Renderer.hpp>
@@ -153,6 +153,7 @@ struct ForwardFrameTest {
         for (bool bloom : {false, true}) {
             renderer.isBloomEnabled(bloom);
             for (size_t i = 0; i <= chain.getImages().size(); ++i) draw();
+            CHECK(bool(forward._bloomPass) == bloom);
             CHECK(grid.words && grid.columns == 14 && grid.rows == 8);
             CHECK(grid.originX == 0.f && grid.originY == 0.f);
         }
@@ -183,7 +184,7 @@ struct ForwardFrameTest {
 
         // Isolate Forward's allocations while borrowing images from a second window.
         CHECK(!forward.onSwapchainRecreated({}));
-        CHECK(forward._bloomPass->releaseSwapchainResources(true));
+        CHECK(forward.releasePostProcess(true));
         const auto& allocator = renderer.getDescriptorSetAllocator();
         const bool changed = testSwapchainFrameCount(app, [&](const API::Swapchain& chain) {
             const auto before = forward._framesData.size();
@@ -216,7 +217,7 @@ struct ForwardFrameTest {
                       << " bytes=" << bytes << " setsReleased=" << (resize ? borrowed : 0) << '\n';
         });
         inspect(forward, original);
-        CHECK(forward._bloomPass->onSwapchainRecreated(true));
+        CHECK(forward.rebuildPostProcess(true));
         return changed;
     }
 };

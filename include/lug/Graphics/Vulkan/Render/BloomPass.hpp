@@ -16,7 +16,6 @@
 #include <lug/Graphics/Vulkan/API/Sampler.hpp>
 #include <lug/Graphics/Vulkan/API/Semaphore.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
-#include <lug/Graphics/Vulkan/Render/ToneMappingCapture.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -53,27 +52,17 @@ private:
         API::Framebuffer framebuffer;
     };
 
-    struct HdrPass {
-        API::Semaphore hdrFinishedSemaphore;
-        std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
-        API::Fence fence;
-    };
-
     struct FrameData {
         API::Semaphore glowCopyFinishedSemaphore{};
         API::Semaphore blurFinishedSemaphore{};
-        API::Semaphore bloomFinishedSemaphores{};
+        API::Semaphore sampled{};
 
         std::vector<API::CommandBuffer> transferCmdBuffers;
         API::CommandBuffer graphicsCmdBuffer;
-        API::CommandBuffer hdrCmdBuffer;
 
         std::vector<BlurPass> blurPasses;
         BlendPass blendPass;
-        HdrPass hdrPass;
         API::Fence fence;
-
-        API::Framebuffer hdrFramebuffer;
 
         std::vector<const Render::DescriptorSetCache::DescriptorSet*> texturesDescriptorSets;
     };
@@ -94,23 +83,14 @@ public:
 
     void destroy();
 
-    // Covers all graphics timestamps for the previous use of this image.
-    bool waitForOutput(uint32_t image) const;
-    bool endFrame(const std::vector<VkSemaphore>& signalSemaphores, const std::vector<VkSemaphore>& waitSemaphores, uint32_t currentImageIndex);
-    bool renderHdr(
-        const API::Image& image,
-        const API::ImageView& imageView,
-        const std::vector<VkSemaphore>& signalSemaphores,
-        const std::vector<VkSemaphore>& waitSemaphores,
-        uint32_t currentImageIndex
-    );
+    bool render(const std::vector<VkSemaphore>& waitSemaphores, uint32_t image);
+    const API::ImageView& output(uint32_t i) const { return _framesData[i].blendPass.imageView; }
+    const API::Semaphore& ready(uint32_t i) const { return _framesData[i].blurFinishedSemaphore; }
+    const API::Semaphore& sampled(uint32_t i) const { return _framesData[i].sampled; }
+    bool restore(const std::vector<VkSemaphore>& signalSemaphores, uint32_t image);
 
-    const Vulkan::API::Semaphore& getBloomSemaphore(uint32_t currentImageIndex) const;
-    const Vulkan::API::Semaphore& getHdrSemaphore(uint32_t currentImageIndex) const;
-
-    ToneMappingCapture& getToneMappingCapture() { return _capture; }
     // The new swapchain is already installed and the device is idle. Call these
-    // on either side of the Forward attachment rebuild, even with bloom disabled.
+    // on either side of the Forward attachment rebuild once bloom has been used.
     bool releaseSwapchainResources(bool rebuildOffscreen);
     bool onSwapchainRecreated(bool rebuildOffscreen);
 
@@ -121,7 +101,6 @@ private:
     bool initBlurPass();
     bool buildEndCommandBuffer();
     bool renderBlurPass(uint32_t currentImageIndex);
-    bool initHdrPipeline();
     bool initBlendPipeline();
     bool initBlurPipeline(API::GraphicsPipeline& pipeline, int blurDirection);
     bool initPipelines();
@@ -137,7 +116,6 @@ private:
     const API::Queue* _graphicsQueue{nullptr};
 
     std::vector<FrameData> _framesData;
-    ToneMappingCapture _capture;
 
     API::CommandPool _graphicsCommandPool;
     API::CommandPool _transferQueueCommandPool;
@@ -147,7 +125,6 @@ private:
     API::GraphicsPipeline _horizontalPipeline;
     API::GraphicsPipeline _verticalPipeline;
     API::GraphicsPipeline _blendPipeline;
-    API::GraphicsPipeline _hdrPipeline;
 
     std::unique_ptr<Render::DescriptorSetCache::BloomSampler> _texturesDescriptorSetCache;
 };
