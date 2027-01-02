@@ -42,6 +42,8 @@ public:
         MSAA16X
     };
 
+    enum class TemporalMode : uint8_t { Off, MotionVectors };
+
     struct BloomOtions {
         float blurThreshold{0.5f};
     };
@@ -54,6 +56,7 @@ public:
         bool bloomEnabled{false};
         BloomOtions bloomOptions;
         bool gpuProfiling{false}; // Opt in to delayed Forward pass timings when supported.
+        TemporalMode temporal{TemporalMode::Off};
     };
 
 public:
@@ -92,6 +95,7 @@ public:
     bool isAlphaToCoverageEnabled() const;
     void setAlphaToCoverageEnabled(bool enabled);
 
+    bool hasMotionVectors() const { return _initInfo.temporal != TemporalMode::Off; }
     bool isBloomEnabled() const;
     void isBloomEnabled(bool enabled);
 

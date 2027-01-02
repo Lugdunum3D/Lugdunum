@@ -27,7 +27,7 @@ inline const Renderer::Antialiasing& Renderer::getAntialiasing() const {
 }
 
 inline void Renderer::setAntialiasing(Renderer::Antialiasing antialiasing) {
-    _antialiasing = antialiasing;
+    if (!hasMotionVectors()) _antialiasing = antialiasing;
 }
 
 inline bool Renderer::isAlphaToCoverageEnabled() const {
@@ -43,7 +43,7 @@ inline bool Renderer::isBloomEnabled() const {
 }
 
 inline void Renderer::isBloomEnabled(bool enabled) {
-    _bloomEnabled = enabled;
+    _bloomEnabled = enabled && !hasMotionVectors();
 }
 
 inline bool Renderer::isBloomDirty() const {

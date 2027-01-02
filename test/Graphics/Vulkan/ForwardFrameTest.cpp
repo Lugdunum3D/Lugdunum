@@ -1,11 +1,13 @@
 #include "Application.hpp"
 #include "AllocationProbe.hpp"
 #include "SwapchainFrameTest.hpp"
+#include "MotionProbe.hpp"
 #include "MaterialsCaptureReport.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -233,6 +235,76 @@ bool testForwardFrameCount(Application& app) {
     auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
     auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
     return vk::Render::ForwardFrameTest::run(app, renderer, forward);
+}
+
+void testMotion(Application& app, const std::function<void()>& draw, const std::string& directory) {
+    namespace vk = lug::Graphics::Vulkan;
+    using Test = vk::Render::ForwardFrameTest;
+    auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
+    auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
+    auto camera = view.getCamera();
+    auto* eye = camera->getParent();
+    auto* sphere = eye->getScene().getSceneNode("sphere24");
+    CHECK(sphere && renderer.hasMotionVectors());
+    renderer.isBloomEnabled(true);
+    CHECK(!renderer.isBloomEnabled());
+    const auto projection = camera->getProjectionMatrix();
+    const auto transform = projection * camera->getViewMatrix();
+    const auto delta = app.rig().world({0.18f, 0.09f, 0.f});
+    const auto center = transform * lug::Math::Vec4f{0.f, 0.f, 0.f, 1.f};
+    const auto moved = transform * lug::Math::Vec4f{delta.x(), delta.y(), delta.z(), 1.f};
+    // Project the object centre independently. Surface depths differ by up to a sphere radius.
+    const float x = 0.5f * (center.x() / center.w() - moved.x() / moved.w());
+    const float y = 0.5f * (moved.y() / moved.w() - center.y() / center.w());
+    CHECK(x < -0.001f && y > 0.001f);
+    const auto probe = [&](const char* name, float factor, bool stationary) {
+        const auto image = vk::Render::MotionProbe::read(renderer, view);
+        CHECK(image.width && image.height && camera->getProjectionMatrix() == projection);
+        std::array<float, 4> pixel{};
+        CHECK(image.rgba(image.width / 2, image.height / 2, pixel));
+        std::cout << "Motion " << name << " " << image.width << 'x' << image.height << " px "
+                  << pixel[0] * image.width << "," << pixel[1] * image.height << " expected "
+                  << x * factor * image.width << "," << y * factor * image.height << '\n';
+        CHECK(std::abs(pixel[0] - x * factor) < std::abs(x * factor) * .08f + .002f / image.width);
+        CHECK(std::abs(pixel[1] - y * factor) < std::abs(y * factor) * .08f + .002f / image.height);
+        if (stationary) {
+            for (uint32_t row = 0; row < image.height; ++row) {
+                for (uint32_t col = 0; col < image.width; ++col) {
+                    CHECK(image.rgba(col, row, pixel));
+                    CHECK(std::abs(pixel[0] * image.width) < .002f && std::abs(pixel[1] * image.height) < .002f);
+                }
+            }
+        }
+        if (!directory.empty()) {
+            std::ofstream file(directory + "/" + name + ".rg16f", std::ios::binary);
+            file.write(reinterpret_cast<const char*>(image.bytes.data()), image.bytes.size());
+            CHECK(file.good());
+        }
+    };
+
+    using Space = lug::Graphics::Node::TransformSpace;
+    probe("first", 0, true);
+    draw();
+    probe("static", 0, true);
+    sphere->translate(delta, Space::World);
+    draw();
+    probe("object", 1, false);
+    eye->translate(delta, Space::World);
+    draw();
+    probe("camera", -1, false);
+    draw();
+    probe("stopped", 0, true);
+    eye->translate(delta, Space::World);
+    view.resetTemporalHistory();
+    draw();
+    probe("cut", 0, true);
+    Test::setScale(renderer, view, 2.0 / 3.0);
+    draw();
+    probe("resized", 0, true);
+    eye->translate(-delta, Space::World);
+    draw();
+    probe("reduced", 1, false);
+    std::cout << "PASS motion in previous minus current UV, rigid instance, camera, cut and resize\n";
 }
 
 void testForwardResolution(Application& app, const std::function<void()>& draw) {

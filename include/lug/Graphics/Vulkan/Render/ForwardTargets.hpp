@@ -24,6 +24,7 @@ struct ForwardTargets {
     static constexpr VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     static constexpr VkImageUsageFlags sampledDepthUsage = depthUsage | VK_IMAGE_USAGE_SAMPLED_BIT;
 
+    static constexpr VkFormat velocity = VK_FORMAT_R16G16_SFLOAT;
     VkFormat presentation{VK_FORMAT_UNDEFINED};
     VkFormat scene{VK_FORMAT_UNDEFINED};
     VkFormat bloom{VK_FORMAT_UNDEFINED};
@@ -32,13 +33,15 @@ struct ForwardTargets {
     bool init(const API::Device& device, VkFormat swapchainFormat);
     static VkSampleCountFlagBits sampleCount(Antialiasing aa);
     bool supports(VkExtent2D extent, VkSampleCountFlagBits samples, bool sampleDepth) const;
+    bool supportsVelocity(VkExtent2D extent) const;
     bool configurePipeline(const API::Device& device, API::Builder::GraphicsPipeline& pipeline,
-                           Antialiasing aa, VkImageLayout initialColorLayout) const;
+                           Antialiasing aa, VkImageLayout initialColorLayout, bool motionVectors) const;
 
 private:
     VkSampleCountFlags _supportedSamples{0};
     VkExtent2D _maxExtent{};
     VkExtent2D _maxSampledDepthExtent{};
+    VkExtent2D _maxVelocityExtent{};
 };
 
 } // Render

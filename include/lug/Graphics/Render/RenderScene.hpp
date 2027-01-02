@@ -29,6 +29,7 @@ public:
         Math::Geometry::BoundingBoxf worldBounds;
         uint32_t triangleCount;
         bool castShadows{true};
+        uint64_t instanceId{0};
     };
 
     struct LightInstance {
@@ -55,10 +56,12 @@ public:
         return _shadowLightIndex < _lights.size() ? &_lights[_shadowLightIndex] : nullptr;
     }
     const Resource::SharedPtr<SkyBox>& getSkyBox() const { return _skyBox; }
+    uint32_t getSceneId() const { return _sceneId; }
 
 private:
     void extractNode(const Scene::Node& node);
 
+    uint32_t _sceneId{0};
     std::vector<Primitive> _primitives;
     std::vector<LightInstance> _lights;
     std::size_t _shadowLightIndex{static_cast<std::size_t>(-1)};

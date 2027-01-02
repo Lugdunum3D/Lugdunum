@@ -47,11 +47,13 @@
     macro(antialiasing, 3)                      \
     macro(irradianceMapInfo, 1)                 \
     macro(prefilteredMapInfo, 1)                \
-    macro(alphaToCoverage, 1)
+    macro(alphaToCoverage, 1)                   \
+    macro(motionVectors, 1)
 
 /*
     antialiasing        ///< Corresponding to the value in Renderer::Antialiasing.
 */
 
 #define LUG_PIPELINE_ID_SKYBOX_EXTRA_PART(macro) \
-    macro(antialiasing, 4)
+    macro(antialiasing, 4)                        \
+    macro(motionVectors, 1)

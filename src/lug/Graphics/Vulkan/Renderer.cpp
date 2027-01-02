@@ -121,6 +121,10 @@ bool Renderer::beginInit(const std::string& appName, const Core::Version& appVer
     _displayMode = _initInfo.displayMode;
     _antialiasing = _initInfo.antialiasing;
     _bloomEnabled = _initInfo.bloomEnabled;
+    if (hasMotionVectors() && (_antialiasing != Antialiasing::NoAA || _bloomEnabled)) {
+        LUG_LOG.error("Temporal rendering requires single-sample rendering and bloom disabled");
+        return false;
+    }
     _bloomOptions = _initInfo.bloomOptions;
 
     if (!initInstance(appName, appVersion)) {

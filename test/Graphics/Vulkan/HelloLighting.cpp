@@ -1,4 +1,6 @@
 #include "Application.hpp"
+#include "MotionProbe.hpp"
+#include <lug/Graphics/Scene/Node.hpp>
 #include "../PbrColorReference.hpp"
 
 #include <algorithm>
@@ -29,6 +31,13 @@ int run(int argc, char* argv[]) {
         output = argv[argc - 1];
         argc -= 2;
     }
+    const bool motion = argc == 2 && std::string(argv[1]) == "--motion";
+    if (motion) {
+        --argc;
+        auto& info = app.getGraphicsInfo().rendererInitInfo;
+        info.antialiasing = lug::Graphics::Renderer::Antialiasing::NoAA;
+        info.temporal = lug::Graphics::Renderer::TemporalMode::MotionVectors;
+    }
     CHECK(app.init(argc, argv));
     auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
     auto& window = static_cast<vk::Render::Window&>(*app.getWindow());
@@ -39,7 +48,7 @@ int run(int argc, char* argv[]) {
         return 77;
     }
     // Exercise the ImGui BRDF LUT preview without changing reference captures.
-    const bool showOverlay = argc == 1 && output.empty();
+    const bool showOverlay = !motion && argc == 1 && output.empty();
     const auto draw = [&]() {
         app.getInput().beginFrame();
         lug::Window::Event event;
@@ -56,6 +65,37 @@ int run(int argc, char* argv[]) {
         CHECK(stats.sceneDrawCalls == 1 && stats.skyBoxDrawCalls == 1);
     };
     draw();
+    if (motion) {
+        auto camera = view.getCamera();
+        auto* eye = camera->getParent();
+        draw();
+        eye->translate({0.05f, 0.f, 0.f});
+        draw();
+        std::array<float, 4> pixel{};
+        constexpr uint32_t x = 50, y = 64;
+        const auto sky = vk::Render::MotionProbe::read(renderer, view);
+        CHECK(sky.rgba(x, y, pixel));
+        CHECK(std::abs(pixel[0]) < 2e-6f && std::abs(pixel[1]) < 2e-6f);
+        const auto projection = camera->getProjectionMatrix();
+        const auto previous = projection * camera->getViewMatrix();
+        eye->rotate(0.025f, {0.f, 1.f, 0.f});
+        draw();
+        const auto moving = vk::Render::MotionProbe::read(renderer, view);
+        CHECK(moving.rgba(x, y, pixel));
+        const float u = (x + .5f) / moving.width, v = (y + .5f) / moving.height;
+        auto ray = projection.inverse() * lug::Math::Vec4f{2.f * u - 1.f, 1.f - 2.f * v, 1.f, 1.f};
+        ray.w() = 0.f;
+        const auto direction = camera->getViewMatrix().inverse() * ray;
+        // Unproject a direction rather than a world-space point.
+        const auto projected = previous * direction;
+        const float du = .5f * (projected.x() / projected.w() + 1.f) - u;
+        const float dv = .5f * (1.f - projected.y() / projected.w()) - v;
+        std::cout << "Sky px " << pixel[0] * moving.width << "," << pixel[1] * moving.height
+                  << " expected " << du * moving.width << "," << dv * moving.height << '\n';
+        CHECK(std::abs(du * moving.width) > 1.f);
+        CHECK(std::abs(pixel[0] - du) * moving.width < .05f && std::abs(pixel[1] - dv) * moving.height < .05f);
+        return 0;
+    }
     CHECK(capture->request(Capture::Mode::WithBackground));
     Capture::Frame frame;
     draw();

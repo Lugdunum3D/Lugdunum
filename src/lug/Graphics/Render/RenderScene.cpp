@@ -8,6 +8,7 @@ namespace Graphics {
 namespace Render {
 
 void RenderScene::extract(const Scene::Scene& scene) {
+    _sceneId = scene.getHandle().value;
     _primitives.clear();
     _lights.clear();
     _shadowLightIndex = static_cast<std::size_t>(-1);
@@ -27,7 +28,7 @@ void RenderScene::extractNode(const Scene::Node& node) {
         for (std::size_t i = 0; i < parts.size(); ++i) {
             const auto& material = instance->materials[i] ? instance->materials[i] : parts[i].material;
             _primitives.push_back({&parts[i], material, transform, instance->worldBounds[i],
-                                   parts[i].getTriangleCount(), instance->castShadows});
+                                   parts[i].getTriangleCount(), instance->castShadows, instance->id});
         }
     }
 

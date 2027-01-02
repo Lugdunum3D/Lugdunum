@@ -150,6 +150,10 @@ layout (set = 3, binding = TEXTURE_PREFILTERED_MAP_BINDING) uniform samplerCube 
 #endif
 
 layout (location = IN_FREE_LOCATION) in vec3 inCameraPositionWorldSpace;
+#if MOTION_VECTORS
+layout (location = IN_FREE_LOCATION + 1) in vec4 currentClip;
+layout (location = IN_FREE_LOCATION + 2) in vec4 previousClip;
+#endif
 
 
 //////////////////////////////////////////////////////////////////////////////
@@ -158,7 +162,18 @@ layout (location = IN_FREE_LOCATION) in vec3 inCameraPositionWorldSpace;
 
 layout (location = 0) out vec4 outSkyboxColor;
 layout (location = 1) out vec4 outSceneColor;
+#if MOTION_VECTORS
+layout (location = 2) out vec2 outVelocity;
+void storeAuxiliary(vec4 glow) {
+    // Vulkan framebuffer UV, previous minus current. Divide after perspective interpolation.
+    outVelocity = previousClip.w > 1e-5
+        ? clamp(0.5 * (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w), vec2(-1.0), vec2(1.0))
+        : vec2(0.0);
+}
+#else
 layout (location = 2) out vec4 outGlowColor;
+void storeAuxiliary(vec4 glow) { outGlowColor = glow; }
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 // BRDF FUNCTIONS
@@ -399,7 +414,7 @@ void main() {
 
     #if DISPLAY_MODE == 1
     outSceneColor = vec4(albedo.rgb, 1.0);
-    outGlowColor = vec4(albedo.rgb, 1.0);
+    storeAuxiliary(vec4(albedo.rgb, 1.0));
     return;
     #endif
 
@@ -419,11 +434,11 @@ void main() {
 
     #if DISPLAY_MODE == 3
     outSceneColor = vec4(vec3(metallic), 1.0);
-    outGlowColor = vec4(vec3(metallic), 1.0);
+    storeAuxiliary(vec4(vec3(metallic), 1.0));
     return;
     #elif DISPLAY_MODE == 4
     outSceneColor = vec4(vec3(roughness), 1.0);
-    outGlowColor = vec4(vec3(roughness), 1.0);
+    storeAuxiliary(vec4(vec3(roughness), 1.0));
     return;
     #endif
 
@@ -484,7 +499,7 @@ void main() {
 
     #if DISPLAY_MODE == 2
     outSceneColor = vec4(normalWorldSpace, 1.0);
-    outGlowColor = vec4(normalWorldSpace, 1.0);
+    storeAuxiliary(vec4(normalWorldSpace, 1.0));
     return;
     #endif
 
@@ -500,11 +515,11 @@ void main() {
 
     #if DISPLAY_MODE == 5
     outSceneColor = vec4(vec3(occlusion), 1.0);
-    outGlowColor = vec4(vec3(occlusion), 1.0);
+    storeAuxiliary(vec4(vec3(occlusion), 1.0));
     return;
     #elif DISPLAY_MODE == 6
     outSceneColor = vec4(vec3(occlusion, roughness, metallic), 1.0);
-    outGlowColor = vec4(vec3(occlusion, roughness, metallic), 1.0);
+    storeAuxiliary(vec4(vec3(occlusion, roughness, metallic), 1.0));
     return;
     #endif
 
@@ -520,7 +535,7 @@ void main() {
 
     #if DISPLAY_MODE == 7
     outSceneColor = vec4(emissive, 1.0);
-    outGlowColor = vec4(emissive, 1.0);
+    storeAuxiliary(vec4(emissive, 1.0));
     return;
     #endif
 
@@ -666,10 +681,14 @@ void main() {
     // The overlay must not inject energy into the bloom pass.
     outSceneColor = vec4(shadow.debugMode == 0u ? color : visualizeSunCascade(color, selection), 1.0);
 
+#if MOTION_VECTORS
+    storeAuxiliary(vec4(0.0));
+#else
     float brightness = (color.r * 0.2126) + (color.g * 0.7152) + (color.b * 0.0722);
     if (brightness > bloom.blurThreshold) {
-        outGlowColor = vec4(color, 1.0);
+        storeAuxiliary(vec4(color, 1.0));
     } else {
-        outGlowColor = vec4(0.0);
+        storeAuxiliary(vec4(0.0));
     }
+#endif
 }

@@ -1,4 +1,5 @@
 #include <lug/Graphics/Scene/Node.hpp>
+#include <atomic>
 #include <lug/Graphics/Scene/Scene.hpp>
 
 namespace lug {
@@ -22,6 +23,8 @@ void Node::attachMeshInstance(Resource::SharedPtr<Render::Mesh> mesh, Resource::
     }
     const auto& primitiveSets = mesh->getPrimitiveSets();
     if (_meshInstance.mesh.get() != mesh.get()) {
+        static std::atomic<uint64_t> nextId{1};
+        _meshInstance.id = nextId.fetch_add(1, std::memory_order_relaxed);
         _meshInstance.mesh = mesh;
         _meshInstance.worldBounds.resize(primitiveSets.size());
         _worldBoundsDirty = true;
