@@ -160,6 +160,7 @@ void RenderStatsOverlay::draw(lug::Graphics::Render::View& view) const {
         ImGui::SetItemTooltip("Geometry, skybox and MSAA resolve.");
         ImGui::Text("  Geometry    %7.3f ms", gpu.geometryMs);
         optionalPass("  MSAA resolve", gpu.resolvePasses, gpu.resolveMs);
+        if (gpu.upscalePasses) optionalPass("  Temporal upscale", gpu.upscalePasses, gpu.upscaleMs);
         optionalPass("Bloom", gpu.bloomPasses, gpu.bloomMs);
         ImGui::SetItemTooltip("From Forward completion to tone mapping, including glow copy, blur and blend.");
         ImGui::Text("Tone mapping  %7.3f ms", gpu.toneMappingMs);

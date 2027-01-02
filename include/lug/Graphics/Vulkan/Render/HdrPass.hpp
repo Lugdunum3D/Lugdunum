@@ -34,7 +34,7 @@ class Window;
 class LUG_GRAPHICS_API HdrPass {
     friend struct BloomFrameTest;
 public:
-    enum class Input { Scene, Bloom };
+    enum class Input { Scene, Bloom, Upscaled };
 
     HdrPass(Renderer& renderer, Window& window, Technique::Forward& forward, GpuProfiler& profiler);
     ~HdrPass();

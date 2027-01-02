@@ -39,9 +39,11 @@ struct RenderStats {
         uint32_t viewCount{0};
         uint32_t shadowPasses{0}; // One timed interval per view with shadows, including all its layers.
         double shadowMs{0.0};
-        double sceneMs{0.0};   // Main pass including optional MSAA resolves.
+        double sceneMs{0.0};   // Main pass including the optional resolve or temporal upscale.
         double forwardMs{0.0}; // Historical span through the scene and its resolves.
         uint32_t resolvePasses{0};
+        uint32_t upscalePasses{0};
+        double upscaleMs{0.0};
         uint32_t bloomPasses{0};
         double geometryMs{0.0}; // Main render pass including the skybox.
         double resolveMs{0.0};  // Time from geometry completion to the last resolve.

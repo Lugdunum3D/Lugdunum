@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "../../common/Upscaling.hpp"
 #include "SphereMesh.hpp"
 
 #include <algorithm>
@@ -67,6 +68,7 @@ Application::Application() : lug::Core::Application{{"Materials", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
+    if (!samples::parseUpscaling(argc, argv, getGraphicsInfo().rendererInitInfo)) return false;
     if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
         return false;
     }

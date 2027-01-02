@@ -57,6 +57,7 @@
     macro(vkGetPhysicalDeviceFeatures2)                 \
     macro(vkGetPhysicalDeviceQueueFamilyProperties)     \
     macro(vkGetPhysicalDeviceFormatProperties)          \
+    macro(vkGetPhysicalDeviceFormatProperties2)         \
     macro(vkGetPhysicalDeviceImageFormatProperties)     \
     macro(vkGetDeviceProcAddr)                          \
     macro(vkCreateDevice)                               \

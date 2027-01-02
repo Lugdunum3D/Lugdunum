@@ -14,11 +14,21 @@ std::unique_ptr<FidelityFX> FidelityFX::load(const PhysicalDeviceInfo& gpu) {
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &half};
     vkGetPhysicalDeviceFeatures2(gpu.handle, &features);
 
-    if (!gpu.features.shaderInt16 || !half.shaderFloat16 ||
+    // FSR writes the app-provided image through an untyped storage binding.
+    VkFormatProperties3 flags{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
+    VkFormatProperties2 format{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, &flags};
+    vkGetPhysicalDeviceFormatProperties2(gpu.handle, VK_FORMAT_R16G16B16A16_SFLOAT, &format);
+    constexpr auto required = VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+    if ((flags.optimalTilingFeatures & required) != required) {
+        LUG_LOG.info("FSR unavailable: missing RGBA16F storage image support");
+        return nullptr;
+    }
+
+    if (!gpu.features.shaderInt16 || !half.shaderFloat16 || !gpu.features.shaderStorageImageExtendedFormats ||
         !(subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) ||
         !(subgroup.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT) ||
         !gpu.containsExtension(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME)) {
-        LUG_LOG.info("FSR unavailable on {}: requires shaderInt16, shaderFloat16, compute quad operations and VK_KHR_get_memory_requirements2", gpu.properties.deviceName);
+        LUG_LOG.info("FSR unavailable on {}: requires shaderInt16, shaderFloat16, extended storage formats, compute quad operations and VK_KHR_get_memory_requirements2", gpu.properties.deviceName);
         return nullptr;
     }
 

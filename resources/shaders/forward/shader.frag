@@ -153,6 +153,9 @@ layout (location = IN_FREE_LOCATION) in vec3 inCameraPositionWorldSpace;
 #if MOTION_VECTORS
 layout (location = IN_FREE_LOCATION + 1) in vec4 currentClip;
 layout (location = IN_FREE_LOCATION + 2) in vec4 previousClip;
+layout (location = IN_FREE_LOCATION + 3) flat in float materialMipBias;
+#else
+const float materialMipBias = 0.0;
 #endif
 
 
@@ -366,7 +369,7 @@ void main() {
     vec4 albedo = material.color;
 
     #if TEXTURE_COLOR
-    vec4 baseColor = texture(textureColor, TEXTURE_COLOR_UV);
+    vec4 baseColor = texture(textureColor, TEXTURE_COLOR_UV, materialMipBias);
     albedo.rgb *= baseColor.rgb; // sRGB textures decode before filtering
     albedo.a *= baseColor.a;
     #endif
@@ -423,7 +426,7 @@ void main() {
     //////////////////////////////////////////////////////////////////////
 
     #if TEXTURE_METALLIC_ROUGHNESS
-    const vec3 textureValue = texture(textureMetallicRoughness, TEXTURE_METALLIC_ROUGHNESS_UV).rgb;
+    const vec3 textureValue = texture(textureMetallicRoughness, TEXTURE_METALLIC_ROUGHNESS_UV, materialMipBias).rgb;
 
     const float metallic = material.metallic * textureValue.b;
     const float roughness = max(material.roughness * textureValue.g, 0.05);
@@ -459,7 +462,8 @@ void main() {
     // Keep the geometric normal when the tangent frame is degenerate.
     vec3 normalWorldSpace = faceSign * unitNormal;
     #if TEXTURE_NORMAL
-    vec3 normalTangentSpace = 2.0 * textureGrad(textureNormal, TEXTURE_NORMAL_UV, deltaUvX, deltaUvY).rgb - 1.0;
+    const float mipScale = exp2(materialMipBias);
+    vec3 normalTangentSpace = 2.0 * textureGrad(textureNormal, TEXTURE_NORMAL_UV, deltaUvX * mipScale, deltaUvY * mipScale).rgb - 1.0;
     normalTangentSpace.xy *= material.normalTextureScale;
 
     # if IN_TANGENT
@@ -508,7 +512,7 @@ void main() {
     //////////////////////////////////////////////////////////////////////
 
     #if TEXTURE_OCCLUSION
-    const float occlusion = texture(textureOcclusion, TEXTURE_OCCLUSION_UV).r;
+    const float occlusion = texture(textureOcclusion, TEXTURE_OCCLUSION_UV, materialMipBias).r;
     #else
     const float occlusion = 1.0;
     #endif
@@ -528,7 +532,7 @@ void main() {
     //////////////////////////////////////////////////////////////////////
 
     #if TEXTURE_EMISSIVE
-    const vec3 emissive = material.emissive * texture(textureEmissive, TEXTURE_EMISSIVE_UV).rgb;
+    const vec3 emissive = material.emissive * texture(textureEmissive, TEXTURE_EMISSIVE_UV, materialMipBias).rgb;
     #else
     const vec3 emissive = material.emissive;
     #endif

@@ -19,7 +19,7 @@ public:
         uint64_t frameNumber{0};
         bool bloomEnabled{false};
         VkRect2D displayArea{}; // This view's rectangle in after, in swapchain pixels.
-        ImageReadback::Pixels before; // Linear HDR input at render resolution, including bloom if enabled.
+        ImageReadback::Pixels before; // Linear input to tone mapping. Display-sized after temporal reconstruction.
         ImageReadback::Pixels after; // Entire swapchain image after this view's tone mapping, before ImGui.
         ImageReadback::Pixels background; // Optional UNORM sky/clear at render resolution, black under geometry.
     };

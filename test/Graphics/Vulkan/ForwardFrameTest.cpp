@@ -47,6 +47,15 @@ struct ForwardFrameTest {
         CHECK(!forward._resolution.isScaled());
     }
 
+    static void rejectTinyInput(Renderer& renderer, View& view) {
+        auto& forward = static_cast<Forward&>(*view.getRenderTechnique());
+        const auto& chain = renderer.getRenderWindow()->getSwapchain();
+        CHECK(renderer.getDevice().waitIdle());
+        const auto previous = forward._upscaler.get();
+        CHECK(previous && !forward.configureResolution(chain.getImagesViews(), 1.0 / 720.0));
+        CHECK(forward._upscaler.get() == previous && forward._resolution.renderExtent.height == 480);
+    }
+
     static size_t descriptors(const Forward& forward) {
         std::set<const DescriptorSetCache::DescriptorSet*> sets;
         for (const auto& frame : forward._framesData) {
@@ -236,6 +245,13 @@ bool testForwardFrameCount(Application& app) {
     auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
     auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
     return vk::Render::ForwardFrameTest::run(app, renderer, forward);
+}
+
+void testTinyTemporalInput(Application& app) {
+    namespace vk = lug::Graphics::Vulkan;
+    auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
+    auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
+    vk::Render::ForwardFrameTest::rejectTinyInput(renderer, view);
 }
 
 void testJitter(Application& app, const std::function<void()>& draw) {

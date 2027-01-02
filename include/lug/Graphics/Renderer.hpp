@@ -42,7 +42,7 @@ public:
         MSAA16X
     };
 
-    enum class TemporalMode : uint8_t { Off, MotionVectors, Jittered };
+    enum class TemporalMode : uint8_t { Off, MotionVectors, Jittered, Quality };
 
     struct BloomOtions {
         float blurThreshold{0.5f};
@@ -57,6 +57,8 @@ public:
         BloomOtions bloomOptions;
         bool gpuProfiling{false}; // Opt in to delayed Forward pass timings when supported.
         TemporalMode temporal{TemporalMode::Off};
+        float temporalMipBias{-0.5849625f}; // log2(2/3) keeps material texel density close to native.
+        double renderScale{1.0}; // Spatial baseline. Temporal Quality chooses its own input size.
     };
 
 public:
@@ -96,7 +98,8 @@ public:
     void setAlphaToCoverageEnabled(bool enabled);
 
     bool hasMotionVectors() const { return _initInfo.temporal != TemporalMode::Off; }
-    bool hasTemporalJitter() const { return _initInfo.temporal == TemporalMode::Jittered; }
+    bool hasTemporalJitter() const { return _initInfo.temporal == TemporalMode::Jittered || usesTemporalUpscaling(); }
+    bool usesTemporalUpscaling() const { return _initInfo.temporal == TemporalMode::Quality; }
     bool isBloomEnabled() const;
     void isBloomEnabled(bool enabled);
 

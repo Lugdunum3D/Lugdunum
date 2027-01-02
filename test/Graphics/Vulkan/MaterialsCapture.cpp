@@ -137,7 +137,7 @@ int run(int argc, char* argv[]) {
         if (arg.find("--lighting=") == 0) {
             sampleArgs.push_back(argv[i]);
             lighting = true;
-        } else if (arg == "--textured") {
+        } else if (arg == "--textured" || arg == "--bilinear" || arg == "--fsr-quality") {
             sampleArgs.push_back(argv[i]);
         } else if (arg == "--export") {
             CHECK(enabled && i + 1 < argc);
@@ -260,6 +260,62 @@ int run(int argc, char* argv[]) {
 
     const auto firstFrame = draw();
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--fsr-quality") || option("--bilinear")) {
+        const bool temporal = option("--fsr-quality");
+        if (temporal) testTinyTemporalInput(app);
+        CHECK(renderer.usesTemporalUpscaling() == temporal && !renderer.isBloomEnabled());
+        CHECK(renderer.getAntialiasing() == AA::NoAA);
+        const auto take = [&](uint32_t width = 1280, uint32_t height = 720) {
+            CHECK(capture.request(full));
+            draw();
+            Capture::Frame frame;
+            CHECK(renderer.getDevice().waitIdle() && capture.tryTake(frame));
+            CHECK(frame.before.width == (temporal ? width : width * 2 / 3) && frame.before.height == (temporal ? height : height * 2 / 3));
+            CHECK(frame.background.width == width * 2 / 3 && frame.background.height == height * 2 / 3);
+            CHECK(frame.after.width == width && frame.after.height == height && !frame.bloomEnabled);
+            size_t lit = 0;
+            for (uint32_t y = 0; y < frame.before.height; ++y) {
+                for (uint32_t x = 0; x < frame.before.width; ++x) {
+                    std::array<float, 4> rgba{};
+                    CHECK(frame.before.rgba(x, y, rgba));
+                    CHECK(std::isfinite(rgba[0]) && std::isfinite(rgba[1]) && std::isfinite(rgba[2]));
+                    if (rgba[0] > 0.06f) ++lit;
+                }
+            }
+            CHECK(lit > 10000);
+            std::cout << "Reconstruction " << (temporal ? "temporal" : "bilinear") << " HDR "
+                      << frame.before.width << "x" << frame.before.height << " lit=" << lit << '\n';
+            return frame.after.bytes;
+        };
+        view.resetTemporalHistory();
+        const auto reference = take();
+        for (unsigned frame = 0; frame < 24; ++frame) draw();
+        const auto& times = renderer.getRenderStats().frame.gpu;
+        if (times.viewCount) {
+            CHECK(times.upscalePasses == (temporal ? 1u : 0u));
+            CHECK(temporal ? times.upscaleMs > 0. : times.upscaleMs == 0.);
+            CHECK(!times.bloomPasses && !times.resolvePasses);
+            std::cout << "Reconstruction GPU ms " << times.upscaleMs << '\n';
+        }
+        take();
+        view.resetTemporalHistory();
+        const auto reset = take();
+        CHECK(reference.size() == reset.size());
+        size_t changed = 0;
+        for (size_t i = 0; i < reference.size(); ++i) {
+            if (std::abs(int(reference[i]) - int(reset[i])) > 1) ++changed;
+        }
+        std::cout << "Channels differing by more than one after reset " << changed << '\n';
+        CHECK(!changed);
+        // Changing just one display pixel may keep the input extent exactly the same.
+        captureTest::resizeWindow(title, 1280, 721);
+        take(1280, 721);
+        captureTest::resizeWindow(title, 960, 540);
+        take(960, 540);
+        captureTest::resizeWindow(title, 1280, 720);
+        take();
+        return 0;
+    }
     if (option("--jitter")) {
         testJitter(app, [&] { draw(); });
         return 0;
