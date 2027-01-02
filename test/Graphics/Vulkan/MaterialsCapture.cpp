@@ -176,6 +176,9 @@ int run(int argc, char* argv[]) {
     if (option("--bloom-image-count") || dynamic) {
         app.getGraphicsInfo().rendererInitInfo.gpuProfiling = option("--profile");
     }
+    if (option("--jitter")) {
+        app.getGraphicsInfo().rendererInitInfo.temporal = lug::Graphics::Renderer::TemporalMode::Jittered;
+    }
     if (option("--motion")) {
         app.getGraphicsInfo().rendererInitInfo.temporal = lug::Graphics::Renderer::TemporalMode::MotionVectors;
     }
@@ -257,6 +260,10 @@ int run(int argc, char* argv[]) {
 
     const auto firstFrame = draw();
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--jitter")) {
+        testJitter(app, [&] { draw(); });
+        return 0;
+    }
     if (option("--motion")) {
         testMotion(app, [&] { draw(); }, exportDirectory);
         return 0;

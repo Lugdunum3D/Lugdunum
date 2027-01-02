@@ -16,6 +16,7 @@ using RebindFrames = std::function<void(const lug::Graphics::Vulkan::API::Swapch
 bool replaceTestSwapchain(lug::Graphics::Vulkan::Render::Window& window, uint32_t minimum, const RebindFrames& rebind);
 bool testSwapchainFrameCount(Application& app, const RebindFrames& rebind = {});
 bool testForwardFrameCount(Application& app);
+void testJitter(Application& app, const std::function<void()>& draw);
 void testMotion(Application& app, const std::function<void()>& draw, const std::string& directory);
 void testForwardResolution(Application& app, const std::function<void()>& draw);
 void testHdrPresentation(Application& app, const char* title, const std::string& exportDirectory);

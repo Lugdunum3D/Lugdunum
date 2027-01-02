@@ -17,13 +17,18 @@ namespace Render {
 
 // Read the just-submitted attachment on the graphics queue, without a persistent engine probe.
 struct MotionProbe {
-    static ImageReadback::Pixels read(Renderer& renderer, View& view) {
+    static TemporalJitter jitter(View& view) {
+        return static_cast<Technique::Forward&>(*view.getRenderTechnique())._jitter;
+    }
+
+    static ImageReadback::Pixels read(Renderer& renderer, View& view, bool scene = false) {
         auto& forward = static_cast<Technique::Forward&>(*view.getRenderTechnique());
         auto& device = renderer.getDevice();
         const auto& window = *renderer.getRenderWindow();
         const auto index = &window.getCurrentImage() - window.getSwapchain().getImages().data();
-        const auto& image = forward._framesData.at(index).framebuffer.glowImage.image;
-        if (!(image.getFormat() == VK_FORMAT_R16G16_SFLOAT)) throw std::runtime_error("Motion readback failed");
+        const auto& fb = forward._framesData.at(index).framebuffer;
+        const auto& image = scene ? fb.sceneImage.image : fb.glowImage.image;
+        if (!(image.getFormat() == (scene ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R16G16_SFLOAT))) throw std::runtime_error("Motion readback failed");
         API::CommandBuffer commands;
         API::Builder::CommandBuffer builder(device, forward._graphicsCommandPool);
         API::Fence fence;

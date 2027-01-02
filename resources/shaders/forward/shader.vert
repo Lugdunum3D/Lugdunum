@@ -14,6 +14,7 @@ layout (push_constant) uniform modelBlock {
 layout(std140, set = 0, binding = 0) uniform cameraBlock {
     mat4 view;
     mat4 proj;
+    vec4 jitter;
 } camera;
 
 layout (location = 0) in vec3 inPosition;
@@ -155,5 +156,6 @@ void main() {
     currentClip = gl_Position;
     previousClip = model.previousMVP * vec4(inPosition, 1.0);
     previousClip.y = -previousClip.y;
+    gl_Position.xy += camera.jitter.xy * gl_Position.w;
 #endif
 }

@@ -158,8 +158,12 @@ bool Forward::render(
     const bool motion = _renderer.hasMotionVectors();
     if (motion) {
         auto camera = _renderView.getCamera();
+        if (!(stats.frameTimeMs > 0.f)) _motion.reset();
         _motion.begin(stats.frameNumber, camera->getHandle().value, _renderView.getHistoryRevision(),
                       camera->getProjectionMatrix() * camera->getViewMatrix(), scene);
+        if (_renderer.hasTemporalJitter()) {
+            _jitter.advance(_motion.valid(), _resolution.renderExtent.width, _resolution.displayArea.extent.width);
+        }
     }
 
     // Allocate the blur chain only on first use. Keep it when toggling back
@@ -231,7 +235,9 @@ bool Forward::render(
 
     // Get the new (or old) camera buffer
     {
-        const BufferPool::SubBuffer* cameraBuffer = _pools.cameraBuffers.allocate(frameData.transferCmdBuffer, *_renderView.getCamera());
+        // The GPU shifts only raster positions. Culling, light tiles and shadows keep the original projection.
+        const Math::Vec4f jitter{2.f * _jitter.x / extent.width, 2.f * _jitter.y / extent.height, 0.f, 0.f};
+        const auto* cameraBuffer = _pools.cameraBuffers.allocate(frameData.transferCmdBuffer, *_renderView.getCamera(), jitter);
 
         if (!cameraBuffer) {
             LUG_LOG.error("Forward::render: Can't allocate camera buffer");

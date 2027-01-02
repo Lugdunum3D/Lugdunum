@@ -42,7 +42,7 @@ public:
         MSAA16X
     };
 
-    enum class TemporalMode : uint8_t { Off, MotionVectors };
+    enum class TemporalMode : uint8_t { Off, MotionVectors, Jittered };
 
     struct BloomOtions {
         float blurThreshold{0.5f};
@@ -96,6 +96,7 @@ public:
     void setAlphaToCoverageEnabled(bool enabled);
 
     bool hasMotionVectors() const { return _initInfo.temporal != TemporalMode::Off; }
+    bool hasTemporalJitter() const { return _initInfo.temporal == TemporalMode::Jittered; }
     bool isBloomEnabled() const;
     void isBloomEnabled(bool enabled);
 

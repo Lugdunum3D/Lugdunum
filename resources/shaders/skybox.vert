@@ -3,6 +3,7 @@
 layout(std140, set = 0, binding = 0) uniform cameraBlock {
     mat4 view;
     mat4 proj;
+    vec4 jitter;
 } camera;
 
 layout (location = 0) in vec3 inPos;
@@ -24,4 +25,5 @@ void main() {
     // A direction at infinity cannot pick up camera translation.
     previousClip = history.previousVP * vec4(inPos, 0.0);
     previousClip.y = -previousClip.y;
+    gl_Position.xy += camera.jitter.xy * gl_Position.w;
 }
