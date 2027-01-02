@@ -27,10 +27,11 @@ public:
         bool shadows{false};
         bool resolve{false};
         bool bloom{false};
+        bool upscale{false}; // Temporal reconstruction and MSAA resolve are mutually exclusive.
 
         constexpr uint32_t sceneStart() const { return shadows ? 2u : 0u; }
         constexpr uint32_t geometryEnd() const { return sceneStart() + 1; }
-        constexpr uint32_t sceneEnd() const { return geometryEnd() + (resolve ? 1u : 0u); }
+        constexpr uint32_t sceneEnd() const { return geometryEnd() + (resolve || upscale ? 1u : 0u); }
         constexpr uint32_t toneStart() const { return sceneEnd() + 1; }
         constexpr uint32_t toneEnd() const { return toneStart() + 1; }
         constexpr uint32_t count() const { return toneEnd() + 1; }

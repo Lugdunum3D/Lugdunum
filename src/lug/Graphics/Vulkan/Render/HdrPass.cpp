@@ -119,8 +119,8 @@ bool HdrPass::render(const API::ImageView& imageView, Input input,
 
     _profiler.beginToneMapping(frameData.commands, currentImageIndex);
 
-    // With bloom disabled, HDR samples the scene directly. The usual blend
-    // and cleanup passes that transition this image are both skipped.
+    // Only the direct scene still needs a transition. Both the temporal
+    // reconstruction and the bloom composite arrive shader-readable.
     const bool samplesScene = input == Input::Scene;
     const VkPipelineStageFlags sceneStages =
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;

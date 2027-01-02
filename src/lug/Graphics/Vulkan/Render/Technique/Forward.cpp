@@ -1,4 +1,5 @@
 #include <lug/Graphics/Vulkan/Render/Technique/Forward.hpp>
+#include "../TemporalUpscaler.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -236,7 +237,8 @@ bool Forward::render(
     // Get the new (or old) camera buffer
     {
         // The GPU shifts only raster positions. Culling, light tiles and shadows keep the original projection.
-        const Math::Vec4f jitter{2.f * _jitter.x / width, 2.f * _jitter.y / height, 0.f, 0.f};
+        const Math::Vec4f jitter{2.f * _jitter.x / width, 2.f * _jitter.y / height,
+                                 _upscaler ? _renderer.getInfo().temporalMipBias : 0.f, 0.f};
         const auto* cameraBuffer = _pools.cameraBuffers.allocate(frameData.transferCmdBuffer, *_renderView.getCamera(), jitter);
 
         if (!cameraBuffer) {
@@ -253,7 +255,7 @@ bool Forward::render(
     }
 
     const bool resolve = frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA;
-    _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, {_shadowMapPass != nullptr, resolve, bloom});
+    _gpuProfiler.begin(frameData.renderCmdBuffer, currentImageIndex, {_shadowMapPass != nullptr, resolve, bloom, _upscaler != nullptr});
     using ShadowFilter = ::lug::Graphics::Render::ShadowFilter;
     const auto* shadowLight = scene.getShadowLight();
     const auto filter = _renderer.usesShadowComparison() && shadowLight ? shadowLight->shadows.filter : ShadowFilter::Hard;
@@ -725,6 +727,16 @@ bool Forward::render(
         _gpuProfiler.endResolve(frameData.renderCmdBuffer, currentImageIndex);
     }
 
+    if (_upscaler) {
+        const auto& images = frameData.framebuffer;
+        if (!_upscaler->dispatch(frameData.renderCmdBuffer, frameData.renderFence, images.sceneImage.image,
+                                images.depthBuffer.image, images.glowImage.image, images.sampledSceneImage.image,
+                                *_renderView.getCamera(), _jitter, stats.frameTimeMs, !_motion.valid())) {
+            return false;
+        }
+        _gpuProfiler.endResolve(frameData.renderCmdBuffer, currentImageIndex);
+    }
+
     if (!frameData.renderCmdBuffer.end() || !frameData.transferCmdBuffer.end()) {
         return false;
     }
@@ -756,7 +768,8 @@ bool Forward::render(
                 {static_cast<VkSemaphore>(_bloomPass->ready(currentImageIndex))}, currentImageIndex) &&
             _bloomPass->restore(signalSemaphores, currentImageIndex);
     }
-    return _hdrPass->render(getSceneOffscreenImageView(currentImageIndex), HdrPass::Input::Scene,
+    const auto input = _upscaler ? HdrPass::Input::Upscaled : HdrPass::Input::Scene;
+    return _hdrPass->render(getSceneOffscreenImageView(currentImageIndex), input,
                             signalSemaphores, waitSemaphores, currentImageIndex);
 }
 
@@ -797,7 +810,8 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
     }
 
     _hdrPass = std::make_unique<HdrPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
-    return _hdrPass->init() && configureResolution(imageViews, 1.0);
+    const double scale = _renderer.usesTemporalUpscaling() ? 2.0 / 3.0 : _renderer.getInfo().renderScale;
+    return _hdrPass->init() && configureResolution(imageViews, scale);
 }
 
 bool Forward::initFrameData(size_t count) {
@@ -859,6 +873,7 @@ void Forward::destroy() {
     }
 
     _hdrPass.reset();
+    _upscaler.reset();
     _bloomPass.reset();
     destroyFrameData();
     _gpuProfiler.destroy();
@@ -944,7 +959,14 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
     }
 
     // The display can change by a pixel while the rounded internal size stays the same.
+    const bool temporal = _renderer.usesTemporalUpscaling();
+    if (temporal && (!next.isScaled() || targets.depth != VK_FORMAT_D32_SFLOAT)) {
+        LUG_LOG.error("Temporal Quality requires sampled D32 depth and a smaller render extent");
+        return false;
+    }
     const bool rebuildOffscreen = imageViews.size() != _framesData.size() ||
+        (temporal && (_resolution.displayArea.extent.width != next.displayArea.extent.width ||
+                      _resolution.displayArea.extent.height != next.displayArea.extent.height)) ||
         !static_cast<VkImage>(_framesData.front().framebuffer.depthBuffer.image) ||
         _framesData.front().framebuffer.antialiasing != _renderer.getAntialiasing() ||
         _resolution.renderExtent.width != next.renderExtent.width ||
@@ -955,7 +977,10 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
     }
     _motion.reset();
     _resolution = next;
-    if (!rebuildFrameResources(imageViews, rebuildOffscreen) ||
+    _upscaler.reset();
+    if (temporal) _upscaler = std::make_unique<TemporalUpscaler>();
+    if ((_upscaler && !_upscaler->init(_renderer, next)) ||
+        !rebuildFrameResources(imageViews, rebuildOffscreen) ||
         !rebuildPostProcess(rebuildOffscreen)) {
         // A valid first slot doesn't imply all remaining attachments survived.
         // Force a complete rebuild on retry while retaining the requested scale.
@@ -1048,9 +1073,19 @@ bool Forward::initAttachments(FrameData& frameData) {
 
             imageBuilder.setSampleCount(VK_SAMPLE_COUNT_1_BIT);
             if (!buildColor(fb.sampledSkyboxImage.image, targets.presentation) ||
-                !buildColor(fb.sampledSceneImage.image, targets.scene) ||
                 !buildColor(fb.sampledGlowImage.image, targets.bloom)) {
                 LUG_LOG.error("Forward::initAttachments: Can't create sampled image: {}", result);
+                return false;
+            }
+            if (_upscaler) {
+                // MSAA is disabled. Reuse the resolve slot for the display-sized HDR output.
+                const auto display = _resolution.displayArea.extent;
+                imageBuilder.setExtent({display.width, display.height, 1});
+                imageBuilder.setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+                imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+            }
+            if (!buildColor(fb.sampledSceneImage.image, targets.scene)) {
+                LUG_LOG.error("Forward: cannot allocate the reconstructed scene ({})", result);
                 return false;
             }
         }
@@ -1249,8 +1284,10 @@ bool Forward::initAttachments(FrameData& frameData) {
         imagesLayoutCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
 
         // Scene image
-        pipelineBarrier.imageMemoryBarriers[0].image = &fb.sampledSceneImage.image;
-        imagesLayoutCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+        if (!_upscaler) {
+            pipelineBarrier.imageMemoryBarriers[0].image = &fb.sampledSceneImage.image;
+            imagesLayoutCmdBuffer.pipelineBarrier(pipelineBarrier, VK_DEPENDENCY_BY_REGION_BIT);
+        }
 
         // Glow image
         pipelineBarrier.imageMemoryBarriers[0].image = &fb.sampledGlowImage.image;
@@ -1367,7 +1404,7 @@ const API::Image& Forward::getBackgroundImage(uint32_t currentImageIndex) const 
 }
 
 const API::Image& Forward::getSceneOffscreenImage(uint32_t currentImageIndex) const {
-    if (_framesData[currentImageIndex].framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
+    if (_upscaler || _framesData[currentImageIndex].framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
         return _framesData[currentImageIndex].framebuffer.sampledSceneImage.image;
     }
 
@@ -1375,7 +1412,7 @@ const API::Image& Forward::getSceneOffscreenImage(uint32_t currentImageIndex) co
 }
 
 const API::ImageView& Forward::getSceneOffscreenImageView(uint32_t currentImageIndex) const {
-    if (_framesData[currentImageIndex].framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
+    if (_upscaler || _framesData[currentImageIndex].framebuffer.antialiasing != Renderer::Antialiasing::NoAA) {
         return _framesData[currentImageIndex].framebuffer.sampledSceneImage.imageView;
     }
 

@@ -100,6 +100,8 @@ set(SRC
 
     ${SRCROOT}/Vulkan/Render/BloomPass.cpp
     ${SRCROOT}/Vulkan/Render/HdrPass.cpp
+    ${SRCROOT}/Vulkan/Render/TemporalUpscaler.cpp
+    ${SRCROOT}/Vulkan/Render/TemporalUpscaler.hpp
     ${SRCROOT}/Vulkan/Render/ForwardTargets.cpp
     ${SRCROOT}/Vulkan/Render/ShadowMapPass.cpp
     ${SRCROOT}/Vulkan/Render/BufferPool/Bloom.cpp

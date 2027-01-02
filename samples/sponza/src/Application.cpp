@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "../../common/Upscaling.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -27,6 +28,7 @@ Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
+    if (!samples::parseUpscaling(argc, argv, getGraphicsInfo().rendererInitInfo)) return false;
     const bool alphaToCoverage = argc == 2 && std::string(argv[1]) == "--alpha-to-coverage";
     if (alphaToCoverage) {
         getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;

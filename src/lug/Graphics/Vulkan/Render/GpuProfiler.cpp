@@ -91,6 +91,10 @@ void GpuProfiler::Layout::accumulate(const Clock& clock, const uint64_t* ticks, 
         ++sample.resolvePasses;
         sample.resolveMs += elapsed(geometryEnd(), sceneEnd());
     }
+    if (upscale) {
+        ++sample.upscalePasses;
+        sample.upscaleMs += elapsed(geometryEnd(), sceneEnd());
+    }
     if (bloom) {
         // The semaphore chain orders the glow copy, blur and blend between these
         // two graphics timestamps. Never compare clocks from different queues.
@@ -135,7 +139,7 @@ void GpuProfiler::endGeometry(const API::CommandBuffer& commands, uint32_t image
 }
 
 void GpuProfiler::endResolve(const API::CommandBuffer& commands, uint32_t image) const {
-    if (image < _slots.size() && _slots[image].layout.resolve) {
+    if (image < _slots.size() && (_slots[image].layout.resolve || _slots[image].layout.upscale)) {
         _pool.writeTimestamp(commands, image * Count + _slots[image].layout.sceneEnd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 }

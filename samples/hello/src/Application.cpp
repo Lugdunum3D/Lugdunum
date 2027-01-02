@@ -1,4 +1,5 @@
 #include "Application.hpp"
+#include "../../common/Upscaling.hpp"
 #include <algorithm>
 #include <fstream>
 #include <numeric>
@@ -41,6 +42,7 @@ void collectBounds(const lug::Graphics::Scene::Node& node, lug::Math::Geometry::
 } // namespace
 
 bool Application::init(int argc, char* argv[]) {
+    if (!samples::parseUpscaling(argc, argv, getGraphicsInfo().rendererInitInfo)) return false;
     if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
         return false;
     }

@@ -104,7 +104,19 @@ The first build fetches the required parts of [FidelityFX SDK 1.1.4](https://git
 
 To reuse an existing SDK Git checkout, add `-DLUG_FSR_SDK_DIR=C:/path/to/FidelityFX-SDK` when configuring. The checkout must contain the pinned commit and required Git objects. CMake reads the committed sources into the build directory and leaves local changes untouched. This avoids the AMD download. vcpkg still needs its dependencies or a populated cache.
 
-CMake copies `amd_fidelityfx_vk.dll` and `LICENSE-FidelityFX.txt` to the engine and sample output directories. The Vulkan renderer loads the DLL from the executable directory. If the DLL or a required GPU capability is missing, the renderer continues on the selected GPU with FSR unavailable. On a compatible GPU, the headless test verifies the provider version and creates and destroys an FSR 3.1.4 context before and after device recreation. Rendering and anti-aliasing remain unchanged.
+CMake copies `amd_fidelityfx_vk.dll` and `LICENSE-FidelityFX.txt` to the engine and sample output directories. The Vulkan renderer loads the DLL from the executable directory. If the DLL or a required GPU capability is missing, the renderer continues on the selected GPU with FSR unavailable. On a compatible GPU, the headless test verifies the provider version and creates and destroys an FSR 3.1.4 context before and after device recreation. Samples use their native resolution by default.
+
+Try the same camera at native resolution, with a bilinear upscale (`--bilinear`) and with temporal reconstruction (`--fsr-quality`). For example, run these from the repository root after building the samples.
+
+```bat
+build\fsr\samples\materials\materials.exe --fsr-quality
+build\fsr\samples\hello\hello.exe --bilinear
+build\fsr\samples\sponza\sponza.exe --night --fsr-quality
+```
+
+Both switches use single-sample rendering at two thirds of the display size on each axis (853 × 480 at 1280 × 720). They disable bloom and enable GPU timings. Bilinear works without the AMD SDK. Quality requires an available FSR provider. It adds subpixel jitter and rigid motion vectors and reconstructs HDR before tone mapping. The overlay includes the reconstruction time in Forward. These switches cannot be combined with benchmark presets, MSAA, alpha-to-coverage or the PEX preset. They do not enable frame generation.
+
+When integrating cameras, call `View::resetTemporalHistory()` on cuts. Camera replacement, resolution changes and view recreation reset history automatically. The current path supports opaque and cutout geometry, rigid transforms and skybox rotation. It has no reactive mask for animated materials.
 
 ### 5. Build and run a sample
 

@@ -39,6 +39,7 @@ namespace Render {
 
 class BloomPass;
 class HdrPass;
+class TemporalUpscaler;
 class ShadowMapPass;
 struct ForwardFrameTest;
 struct MotionProbe;
@@ -187,6 +188,7 @@ private:
     GpuProfiler _gpuProfiler;
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
+    std::unique_ptr<TemporalUpscaler> _upscaler;
     std::unique_ptr<HdrPass> _hdrPass;
     std::unique_ptr<ShadowMapPass> _shadowMapPass;
     ShadowMapConfig _requestedShadowMap;
