@@ -84,6 +84,7 @@ if (resolution) {
             const base = manifest.find(v => v.scene === 'grid' && v.samples === 1 && v.bloom === bloom);
             checkCaptureSource(m,key,base);
             if (m.version !== 2 || m.scene !== 'grid' || m.pose !== pose || m.bloom !== bloom || m.samples !== 1 ||
+                !Number.isSafeInteger(m.frame) || m.frame < 1 ||
                 r.width !== width || r.height !== height || m.width !== base.width || m.height !== base.height ||
                 a.x !== (inset ? 320 : 0) || a.y !== (inset ? 180 : 0) || a.width !== (inset ? 640 : 1280) ||
                 a.height !== (inset ? 360 : 720) || m.fovYDegrees !== base.fovYDegrees || m.azimuthDegrees !== 0 ||

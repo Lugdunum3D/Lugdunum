@@ -2,12 +2,22 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {gunzipSync} from 'node:zlib';
 import {checkCaptureSource} from './chart-import.mjs';
 import {channelAt, exposureModel} from './exposure.mjs';
 import {captureLayout, inspect, planeSizes, readMaterialPlanes, unpack} from './pixels.mjs';
 
-const [, , directory, native] = process.argv;
-if (!directory) throw Error('Usage: node verify-resolution.mjs <resolution> [materials]');
+const [, , directory, native, report] = process.argv;
+if (!directory) throw Error('Usage: node verify-resolution.mjs <resolution> [materials [report.html]]');
+const html = report && readFileSync(report,'utf8');
+const block = id => {
+    const start = 'id="'+id+'">';
+    const index = html.indexOf(start);
+    assert.notEqual(index,-1,'Missing '+id);
+    return html.slice(index+start.length,html.indexOf('</script>',index));
+};
+const embedded = html?.includes('id="resolution-manifest"') ? JSON.parse(block('resolution-manifest')) : [];
+let matched = true;
 const read = name => readFileSync(join(directory,name));
 let first = native && JSON.parse(readFileSync(join(native,'grid-1x-plain-home.json'),'utf8'));
 
@@ -31,7 +41,10 @@ function checkReference(m, planes) {
             for (let c=0; c<3; ++c) {
                 const a = before[3*(top+left)+c], b = before[3*(top+right)+c];
                 const d = before[3*(bottom+left)+c], e = before[3*(bottom+right)+c];
-                const sample = (s,t) => channelAt((1-t)*((1-s)*a+s*b)+t*((1-s)*d+s*e),model).sdr;
+                const sample = (s,t) => {
+                    const topValue = a+s*(b-a);
+                    return channelAt(topValue+t*((d+s*(e-d))-topValue),model).sdr;
+                };
                 const code = sample(u,v), gpu = after[output+c];
                 if (code !== reference[pixel+c]) throw Error('Reference mismatch at '+[x,y,c]);
                 if (Math.abs(code-gpu) <= 1) continue;
@@ -63,6 +76,20 @@ function verify(width,height,bloom,inset) {
     if (first.version === 2) assert.equal(m.subTexelPrecisionBits,first.subTexelPrecisionBits);
     const bytes = Buffer.concat(readMaterialPlanes(m,key,read));
     const planes = unpack(m,bytes);
+    if (html && !inset) {
+        const base = 'grid-1x-'+(bloom?'bloom':'plain')+'-home';
+        const file = name => readFileSync(join(native,name));
+        const source = JSON.parse(file(base+'.json'));
+        const grid = unpack(source,Buffer.concat(readMaterialPlanes(source,base,file)));
+        matched &&= source.backgroundInScene && source.planes.before.vkFormat === 97 &&
+            grid.background.slice(0,3).every((v,i)=>v===planes.background[i]);
+    }
+    if (embedded.length) {
+        const index = embedded.findIndex(entry=>entry.key===key);
+        assert.deepEqual(embedded[index],{...m,key});
+        const payload = gunzipSync(Buffer.from(block('resolution-data-'+index),'base64'),{maxOutputLength:bytes.length});
+        assert.ok(payload.equals(bytes),'Embedded planes differ for '+key);
+    }
     checkReference(m,planes);
     const {stats} = inspect(planes);
     assert.deepEqual({...stats,outsideChannels:0},m.stats);
@@ -73,6 +100,7 @@ for (const [w,h] of [[960,540],[853,480],[640,360]]) {
     for (const bloom of [false,true]) verify(w,h,bloom,false);
 }
 for (const [w,h] of [[640,360],[320,180]]) verify(w,h,false,true);
+if (html) assert.equal(embedded.length,matched?8:0,'Unexpected resolution manifest');
 
 const key = 'grid-1x-plain-inset-320x180';
 const original = JSON.parse(read(key+'.json'));

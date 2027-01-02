@@ -227,7 +227,7 @@ bool BloomPass::renderHdr(
         static_cast<float>(area.offset.x), static_cast<float>(area.offset.y),
         static_cast<float>(area.extent.width), static_cast<float>(area.extent.height), 0.f, 1.f
     }});
-    frameData.hdrCmdBuffer.setScissor({area});
+    frameData.hdrCmdBuffer.setScissor({_forward.getDisplayScissor()});
     frameData.hdrCmdBuffer.beginRenderPass(*_hdrPipeline.getRenderPass(), {frameData.hdrFramebuffer, area, {}});
 
     frameData.hdrCmdBuffer.bindPipeline(_hdrPipeline);

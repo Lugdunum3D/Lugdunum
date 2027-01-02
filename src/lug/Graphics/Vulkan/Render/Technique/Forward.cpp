@@ -303,19 +303,8 @@ bool Forward::render(
             /* vkViewport.maxDepth  */ viewport.maxDepth,
         };
 
-        const VkRect2D scissor{
-            /* scissor.offset */ {
-               static_cast<int32_t>(_renderView.getScissor().offset.x),
-               static_cast<int32_t>(_renderView.getScissor().offset.y)
-            },
-            /* scissor.extent */ {
-               static_cast<uint32_t>(_renderView.getScissor().extent.width),
-               static_cast<uint32_t>(_renderView.getScissor().extent.height)
-            }
-        };
-
         frameData.renderCmdBuffer.setViewport({vkViewport});
-        frameData.renderCmdBuffer.setScissor({_resolution.localScissor(scissor)});
+        frameData.renderCmdBuffer.setScissor({_resolution.localScissor(getDisplayScissor())});
     }
 
     // Get the new (or old) camera descriptor set
@@ -932,8 +921,14 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
         return false;
     }
     _resolution = next;
-    return rebuildFrameResources(imageViews, rebuildOffscreen) &&
-           _bloomPass->onSwapchainRecreated(rebuildOffscreen);
+    if (!rebuildFrameResources(imageViews, rebuildOffscreen) ||
+        !_bloomPass->onSwapchainRecreated(rebuildOffscreen)) {
+        // A valid first slot doesn't imply all remaining attachments survived.
+        // Force a complete rebuild on retry while retaining the requested scale.
+        _resolution.renderExtent = {};
+        return false;
+    }
+    return true;
 }
 
 // The GPU must be idle and dependent passes must have released their image bindings.
@@ -1256,10 +1251,21 @@ bool Forward::initAttachments(FrameData& frameData) {
     return true;
 }
 
+VkRect2D Forward::getDisplayScissor() const {
+    const auto& rect = _renderView.getScissor();
+    if (!(rect.extent.width > 0 && rect.extent.height > 0)) return {};
+    return _resolution.displayScissor({
+        {static_cast<int32_t>(rect.offset.x), static_cast<int32_t>(rect.offset.y)},
+        {static_cast<uint32_t>(rect.extent.width), static_cast<uint32_t>(rect.extent.height)}
+    });
+}
+
 bool Forward::usesSwapchainBackground(const FrameData& frame) const {
     // A partial view must not discard other views when its geometry pass clears attachment 0.
     const auto& target = frame.framebuffer.swapchainImageView->getImage()->getExtent();
-    return _resolution.renderExtent.width == target.width && _resolution.renderExtent.height == target.height;
+    const auto clip = getDisplayScissor();
+    return _resolution.renderExtent.width == target.width && _resolution.renderExtent.height == target.height &&
+           clip.extent.width == target.width && clip.extent.height == target.height;
 }
 
 const API::ImageView* Forward::backgroundView(const FrameData& frame) const {

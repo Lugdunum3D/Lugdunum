@@ -12,7 +12,8 @@ export function captureLayout(m) {
     if (!size(m.width) || !size(m.height) || m.origin !== 'top-left' || m.packed !== true ||
         ![1,2].includes(m.version)) throw Error('Invalid capture metadata');
     if (m.version === 1) {
-        if (m.renderExtent || m.displayExtent || m.displayArea || m.upscaling) throw Error('Mixed capture metadata');
+        if (m.renderExtent || m.displayExtent || m.displayArea || m.upscaling || 'subTexelPrecisionBits' in m)
+            throw Error('Mixed capture metadata');
         return {renderExtent:output,displayExtent:output,displayArea:{x:0,y:0,...output},upscaling:'native',full:true};
     }
     const {renderExtent:src,displayExtent:dst,displayArea:area,upscaling,subTexelPrecisionBits:bits} = m;

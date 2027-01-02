@@ -135,6 +135,14 @@ async function checkResolution() {
     await select('resY',0);
     assert.ok(await evaluate('document.getElementById("resPrecision").textContent.includes("(320, 180)")'));
     assert.ok(await evaluate('Array.from(document.querySelectorAll("#resTaps td:first-child")).every(t=>t.textContent==="0 0")'));
+    for (const u of [.05,.7]) {
+        await evaluate(`(()=>{const c=document.getElementById("resImage"),r=c.getBoundingClientRect();
+            c.dispatchEvent(new WheelEvent("wheel",{clientX:r.x+${u}*r.width,clientY:r.y+r.height/2,
+                deltaY:-100,bubbles:true,cancelable:true}));})()`);
+        assert.equal(await evaluate('document.getElementById("resFit").textContent'),'2×');
+        assert.ok(await evaluate('document.getElementById("resPrecision").textContent.includes("(320, 180)")'));
+        await click('resFit');
+    }
     await select('resB',640);
     assert.equal((await score()).at(-1),'0');
     await evaluate('for(const id of ["resHome","resInset","resHome"]) document.getElementById(id).click()');

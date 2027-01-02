@@ -231,12 +231,12 @@ function setupResolution() {
         $('resMark').style.top=percent((point.y+.5+o.y-panY)*zoom/d.height);
         probe();
     }
-    function magnify(z,u=.5,v=.5) {
+    function magnify(z,u=.5,v=.5,anchor=point) {
         if (!layers) return;
         const o=origin();
         zoom=clamp(z,1,16);
-        panX=o.x+point.x+.5-u*image.width/zoom;
-        panY=o.y+point.y+.5-v*image.height/zoom;
+        panX=o.x+anchor.x+.5-u*image.width/zoom;
+        panY=o.y+anchor.y+.5-v*image.height/zoom;
         drawView();
     }
     function coords(e) {
@@ -287,10 +287,14 @@ function setupResolution() {
     view.onwheel=e=>{
         if (!layers || e.ctrlKey) return;
         const p=coords(e);
-        if (!p.inside) return;
+        if (!p.inside && !outer()) return;
         e.preventDefault();
-        point=p;
-        magnify(zoom*(e.deltaY<0?2:.5),p.u,p.v);
+        if (!frozen && p.inside) point=p;
+        const o=origin();
+        magnify(zoom*(e.deltaY<0?2:.5),p.u,p.v,{
+            x:panX+p.u*image.width/zoom-o.x-.5,
+            y:panY+p.v*image.height/zoom-o.y-.5
+        });
     };
     $('resLine').onkeydown=e=>{
         if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
@@ -328,7 +332,7 @@ function setupResolution() {
     $('resDiff').onclick=()=>{diff=!diff; refresh();};
     $('resGain').onchange=refresh;
     for (const opt of $('resGain').options) {opt.value=opt.text; opt.text='× '+opt.value;}
-    $('resMode').onchange=()=>{diff=false; full=false; refresh();};
+    $('resMode').onchange=()=>{diff=false; if (full) zoom=1; full=false; refresh();};
     $('resFull').onclick=()=>{full=!full; zoom=1; refresh();};
     $('resA').onchange=$('resB').onchange=load;
     $('resSwap').onclick=()=>{[$('resA').value,$('resB').value]=[$('resB').value,$('resA').value]; load();};

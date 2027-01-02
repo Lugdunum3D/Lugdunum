@@ -37,6 +37,13 @@ struct ForwardFrameTest {
         CHECK(forward.configureResolution(renderer.getRenderWindow()->getSwapchain().getImagesViews(), scale));
     }
 
+    static void rejectScaledMsaa(Renderer& renderer, View& view) {
+        auto& forward = static_cast<Forward&>(*view.getRenderTechnique());
+        CHECK(renderer.getDevice().waitIdle());
+        CHECK(!forward.configureResolution(renderer.getRenderWindow()->getSwapchain().getImagesViews(), 0.5));
+        CHECK(!forward._resolution.isScaled());
+    }
+
     static size_t descriptors(const Forward& forward) {
         std::set<const DescriptorSetCache::DescriptorSet*> sets;
         for (const auto& frame : forward._framesData) {
@@ -356,6 +363,7 @@ void testHdrPresentation(Application& app, const char* title, const std::string&
     const auto reference = draw();
     verify(view, full, full.extent, full.extent, Mode::WithBackground, frameId());
     corners(reference, full, view.getClearColor());
+    if (msaa) ForwardFrameTest::rejectScaledMsaa(renderer, view);
     if (!msaa) {
         // Compare the scaled grid to Materials' native grid with the same linear background.
         const auto testClear = view.getClearColor();
@@ -443,5 +451,36 @@ void testHdrPresentation(Application& app, const char* title, const std::string&
             if (inside) CHECK(std::equal(row + 4 * 960, row + 4 * 1280, ref + 4 * 960));
         }
         std::cout << "PASS inset scale=" << scale << " MSAA=" << msaa << " unchanged outside 640x360 at 320,180\n";
+    }
+
+    // A full-sized viewport with a smaller scissor must preserve earlier views,
+    // including when the internal edge falls between texels and bloom is on.
+    renderer.isBloomEnabled(true);
+    const auto underneath = draw();
+    info.viewport = view.getInfo().viewport;
+    info.scissor.offset = {0.125f, 0.125f};
+    info.scissor.extent = {0.125f, 0.125f};
+    info.camera = builder.build();
+    auto* clipNode = scene.createSceneNode("scissored camera");
+    CHECK(clipNode && info.camera);
+    scene.getRoot().attachChild(*clipNode);
+    clipNode->attachCamera(info.camera);
+    clipNode->setPosition({0.f, 0.f, 32.f});
+    auto* clipped = static_cast<vk::Render::View*>(window.createView(info));
+    CHECK(clipped);
+    clipped->setClearColor({0.125f, 0.0625f, 0.25f});
+    for (double scale : {1.0, 2.0 / 3.0}) {
+        if (scale != 1.0 && msaa) break;
+        if (scale != 1.0) ForwardFrameTest::setScale(renderer, *clipped, scale);
+        const auto image = draw();
+        corners(image, {{160, 90}, {160, 90}}, clipped->getClearColor());
+        for (size_t y = 0; y < image.height; ++y) {
+            const auto* row = image.bytes.data() + 4 * y * image.width;
+            const auto* ref = underneath.bytes.data() + 4 * y * image.width;
+            const bool inside = y >= 90 && y < 180;
+            CHECK(std::equal(row, row + 4 * (inside ? 160 : 1280), ref));
+            if (inside) CHECK(std::equal(row + 4 * 320, row + 4 * 1280, ref + 4 * 320));
+        }
+        std::cout << "PASS scissored view with bloom scale=" << scale << " MSAA=" << msaa << '\n';
     }
 }

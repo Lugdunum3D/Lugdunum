@@ -38,6 +38,14 @@ struct RenderResolution {
                static_cast<uint32_t>(area.offset.y) <= target.height - area.extent.height;
     }
 
+    VkRect2D displayScissor(VkRect2D rect) const {
+        // The final draw keeps the exact clip, independent of render scale.
+        auto clipped = RenderResolution{displayArea, displayArea.extent}.localScissor(rect);
+        clipped.offset.x += displayArea.offset.x;
+        clipped.offset.y += displayArea.offset.y;
+        return clipped;
+    }
+
     // Offscreen attachments start at (0, 0). Clip in display space, then round
     // the two edges outwards so a partially covered pixel survives downscaling.
     VkRect2D localScissor(VkRect2D rect) const {

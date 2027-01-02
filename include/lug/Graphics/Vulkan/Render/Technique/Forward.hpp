@@ -140,6 +140,7 @@ public:
 
     ToneMappingCapture* getToneMappingCapture() override;
     VkRect2D getDisplayArea() const { return _resolution.displayArea; }
+    VkRect2D getDisplayScissor() const;
     const API::Image& getBackgroundImage(uint32_t currentImageIndex) const;
     const API::Image& getGlowOffscreenImage(uint32_t currentImageIndex) const;
     const API::ImageView& getGlowOffscreenImageView(uint32_t currentImageIndex) const;

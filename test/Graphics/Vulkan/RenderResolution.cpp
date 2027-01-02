@@ -30,6 +30,10 @@ int main() {
     const auto full = reduced.localScissor({{0, 0}, {1920, 1080}});
     CHECK(full.offset.x == 0 && full.offset.y == 0 && full.extent.width == 853 && full.extent.height == 480);
     const auto partial = reduced.localScissor({{740, 410}, {650, 400}});
+    const auto finalClip = reduced.displayScissor({{741, 411}, {650, 400}});
+    CHECK(finalClip.offset.x == 741 && finalClip.offset.y == 411);
+    CHECK(finalClip.extent.width == 639 && finalClip.extent.height == 359);
+    CHECK(reduced.displayScissor({{0, 0}, {10, 10}}).extent.width == 0);
     CHECK(partial.offset.x == 426 && partial.offset.y == 240 && partial.extent.width == 427 && partial.extent.height == 240);
     const auto last = reduced.localScissor({{1379, 769}, {1, 1}});
     CHECK(last.offset.x == 852 && last.offset.y == 479 && last.extent.width == 1 && last.extent.height == 1);

@@ -47,7 +47,7 @@ Use [run-validation.mjs](MaterialsInspector/run-validation.mjs) from the reposit
 | Mode | Input | What runs |
 |---|---|---|
 | `--cpu-only` (default) | Configured Ninja build | Graphics unit tests, C++ exposure reference, JavaScript comparison and synthetic resolve checks |
-| `--full` | Configured Ninja build and desktop Vulkan session | CPU checks, System and Math tests, eight Vulkan checks, fresh exports and offline verification |
+| `--full` | Configured Ninja build and desktop Vulkan session | CPU checks, System and Math tests, eleven Vulkan checks, fresh exports and offline verification |
 | `--offline` | Directory containing a previous export set | Rebuild and verify the report directly from the saved bytes, with no compiler, window or GPU |
 
 ### Prepare a Windows x64 build
@@ -244,7 +244,7 @@ node test\Graphics\MaterialsInspector\build.mjs build\samples\materials\captures
 
 MAE and RMSE use all RGB8 channel samples. PSNR uses a peak of 255. P95 and P99 use nearest ranks on the maximum absolute channel difference per pixel. SSIM uses Rec. 709 luma on SDR codes, population moments and disjoint 8 × 8 blocks clipped to the selection, weighted by pixel count. Constants are (0.01 × 255)² and (0.03 × 255)². The common clear color can dominate whole-view statistics. Inspect a silhouette or highlight separately.
 
-Use the X and Y fields for an exact pixel or step through neighboring pixels with the arrow keys on the image. Only the selected pair is decoded in this mode. Older reports without a resolution directory keep the native inspector. Early v2 exports with a different grid clear color still undergo numerical verification. The generator warns and omits the resolution tab when the upper-left background samples disagree.
+Use the X and Y fields for an exact pixel or step through neighboring pixels with the arrow keys on the image. Wheel zoom preserves a pinned probe, including when zooming outside the inset. Only the selected pair is decoded in this mode. Replay checks every embedded presentation plane against its export. Older reports without a resolution directory keep the native inspector. Early v2 exports with a different grid clear color still undergo numerical verification. The generator warns and omits the resolution tab when the upper-left background samples disagree.
 
 ## Offline Materials inspector
 
