@@ -262,6 +262,7 @@ int run(int argc, char* argv[]) {
 #if defined(LUG_SYSTEM_WINDOWS)
     if (option("--fsr-quality") || option("--bilinear")) {
         const bool temporal = option("--fsr-quality");
+        if (temporal) testTinyTemporalInput(app);
         CHECK(renderer.usesTemporalUpscaling() == temporal && !renderer.isBloomEnabled());
         CHECK(renderer.getAntialiasing() == AA::NoAA);
         const auto take = [&](uint32_t width = 1280, uint32_t height = 720) {

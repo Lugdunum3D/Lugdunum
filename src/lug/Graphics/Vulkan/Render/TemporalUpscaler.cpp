@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <utility>
 #include <lug/Graphics/Render/Camera/Perspective.hpp>
 #include <lug/Graphics/Vulkan/API/Image.hpp>
 #include <lug/System/Logger/Logger.hpp>
@@ -78,6 +77,7 @@ bool TemporalUpscaler::dispatch(const API::CommandBuffer& commands, const API::F
                                const API::Image& scene, const API::Image& depth, const API::Image& motion, const API::Image& output,
                                const ::lug::Graphics::Render::Camera::Camera& camera, const TemporalJitter& jitter,
                                float elapsedMs, bool reset) {
+    if (!_context) return false;
     const auto* perspective = dynamic_cast<const ::lug::Graphics::Render::Camera::Perspective*>(&camera);
     if (!perspective || !std::isfinite(camera.getZFar()) || !(camera.getZNear() > 0.f && camera.getZFar() > camera.getZNear() &&
                           perspective->getFovY() > 0.f && perspective->getFovY() < 180.f)) {
@@ -101,8 +101,8 @@ bool TemporalUpscaler::dispatch(const API::CommandBuffer& commands, const API::F
     constexpr auto compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     // Order the provider's shared history across consecutive submissions on this graphics queue.
     const VkMemoryBarrier history{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
-                                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-    vkCmdPipelineBarrier(cmd, raster | compute, compute, 0, 1, &history, 0, nullptr, 4, barriers);
+                                  VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
+    vkCmdPipelineBarrier(cmd, raster | compute, compute | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &history, 0, nullptr, 4, barriers);
 
     ffxDispatchDescUpscale pass{{FFX_API_DISPATCH_DESC_TYPE_UPSCALE}};
     pass.commandList = cmd;
@@ -129,15 +129,12 @@ bool TemporalUpscaler::dispatch(const API::CommandBuffer& commands, const API::F
     _inFlight[_next] = &completion;
     _next = (_next + 1) % _inFlight.size();
 
-    for (size_t i = 0; i < 3; ++i) {
-        std::swap(barriers[i].srcAccessMask, barriers[i].dstAccessMask);
-        std::swap(barriers[i].oldLayout, barriers[i].newLayout);
-    }
+    // Inputs are cleared from UNDEFINED on the next use. Only HDR reads the output.
     destination.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
     destination.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     destination.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     destination.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(cmd, compute, raster | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 4, barriers);
+    vkCmdPipelineBarrier(cmd, compute, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &destination);
     return true;
 }
 

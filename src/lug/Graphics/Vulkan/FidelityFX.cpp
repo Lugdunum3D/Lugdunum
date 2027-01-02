@@ -24,11 +24,11 @@ std::unique_ptr<FidelityFX> FidelityFX::load(const PhysicalDeviceInfo& gpu) {
         return nullptr;
     }
 
-    if (!gpu.features.shaderInt16 || !half.shaderFloat16 ||
+    if (!gpu.features.shaderInt16 || !half.shaderFloat16 || !gpu.features.shaderStorageImageExtendedFormats ||
         !(subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) ||
         !(subgroup.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT) ||
         !gpu.containsExtension(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME)) {
-        LUG_LOG.info("FSR unavailable on {}: requires shaderInt16, shaderFloat16, compute quad operations and VK_KHR_get_memory_requirements2", gpu.properties.deviceName);
+        LUG_LOG.info("FSR unavailable on {}: requires shaderInt16, shaderFloat16, extended storage formats, compute quad operations and VK_KHR_get_memory_requirements2", gpu.properties.deviceName);
         return nullptr;
     }
 

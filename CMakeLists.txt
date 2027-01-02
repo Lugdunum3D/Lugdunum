@@ -313,6 +313,8 @@ if(BUILD_GPU_TESTS)
             lug_test_capture(bilinear lug-materials-capture-tests --bilinear)
             if(LUG_ENABLE_FSR)
                 lug_test_capture(fsr-quality lug-materials-capture-tests --fsr-quality)
+                set_tests_properties(graphics.capture.fsr-quality PROPERTIES
+                    FAIL_REGULAR_EXPRESSION "${validation_failures}|FSR diagnostic")
             endif()
             lug_test_capture(jitter lug-materials-capture-tests --jitter)
             lug_test_capture(motion lug-materials-capture-tests --motion)

@@ -420,6 +420,7 @@ bool Renderer::initDevice() {
     auto provider = FidelityFX::load(*_physicalDeviceInfo);
     if (provider) {
         _loadedDeviceFeatures.shaderInt16 = VK_TRUE;
+        _loadedDeviceFeatures.shaderStorageImageExtendedFormats = VK_TRUE;
         if (!isDeviceExtensionLoaded(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME)) {
             _loadedDeviceExtensions.push_back(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
         }
@@ -457,6 +458,10 @@ bool Renderer::initDevice() {
 
     if (provider && provider->bind(_device)) {
         _fidelityFX = std::move(provider);
+    }
+    if (usesTemporalUpscaling() && !isFsrSupported()) {
+        LUG_LOG.error("Temporal Quality requires LUG_ENABLE_FSR=ON, the provider DLL and a supported GPU");
+        return false;
     }
 
     return true;

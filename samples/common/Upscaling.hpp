@@ -14,7 +14,10 @@ inline bool parseUpscaling(int& argc, char** argv, lug::Graphics::Renderer::Init
     for (int i = 1; i < argc; ++i) {
         const std::string option{argv[i]};
         if (option == "--fsr-quality" || option == "--bilinear") {
-            if (selected) return false;
+            if (selected) {
+                LUG_LOG.error("Specify --bilinear or --fsr-quality only once");
+                return false;
+            }
             selected = i;
         }
         conflict |= option.find("--benchmark") == 0 || option == "--msaa4x" ||

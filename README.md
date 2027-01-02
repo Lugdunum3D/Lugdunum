@@ -114,7 +114,7 @@ build\fsr\samples\hello\hello.exe --bilinear
 build\fsr\samples\sponza\sponza.exe --night --fsr-quality
 ```
 
-Both switches use single-sample rendering at two thirds of the display size on each axis (853 × 480 at 1280 × 720). They disable bloom and enable GPU timings. Bilinear works without the AMD SDK. Quality requires an available FSR provider. It adds subpixel jitter and rigid motion vectors and reconstructs HDR before tone mapping. The overlay includes the reconstruction time in Forward. These switches cannot be combined with benchmark presets, MSAA, alpha-to-coverage or the PEX preset. They do not enable frame generation.
+Both switches use single-sample rendering at two thirds of the display size on each axis (853 × 480 at 1280 × 720). They start with bloom off and enable GPU timings. Only the bilinear path can turn bloom back on. Bilinear works without the AMD SDK. Quality requires the FSR provider, sampled D32 depth and an internal image of at least 2 × 2 pixels. Requesting it on an unsupported configuration fails at initialization. It adds subpixel jitter and rigid motion vectors and reconstructs HDR before tone mapping. The overlay includes the reconstruction time in Forward. These switches cannot be combined with benchmark presets, MSAA, alpha-to-coverage or the PEX preset. They do not enable frame generation.
 
 When integrating cameras, call `View::resetTemporalHistory()` on cuts. Camera replacement, resolution changes and view recreation reset history automatically. The current path supports opaque and cutout geometry, rigid transforms and skybox rotation. It has no reactive mask for animated materials.
 

@@ -41,6 +41,8 @@ namespace Vulkan {
 namespace Render {
 namespace Technique {
 
+constexpr VkImageUsageFlags upscaleUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+
 ForwardPools::ForwardPools(Renderer& renderer) :
     cameraBuffers(renderer), bloomBuffers(renderer), shadowBuffers(renderer), materialBuffers(renderer),
     cameraSets(renderer), lightSets(renderer), materialSets(renderer), materialTextureSets(renderer), skyBoxSets(renderer) {}
@@ -960,9 +962,21 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
 
     // The display can change by a pixel while the rounded internal size stays the same.
     const bool temporal = _renderer.usesTemporalUpscaling();
-    if (temporal && (!next.isScaled() || targets.depth != VK_FORMAT_D32_SFLOAT)) {
-        LUG_LOG.error("Temporal Quality requires sampled D32 depth and a smaller render extent");
-        return false;
+    if (temporal) {
+        // The provider allocates half-resolution intermediates, rounding down.
+        if (next.renderExtent.width < 2 || next.renderExtent.height < 2 ||
+            !next.isScaled() || targets.depth != VK_FORMAT_D32_SFLOAT) {
+            LUG_LOG.error("Temporal Quality requires sampled D32 depth and a reduced input of at least 2x2");
+            return false;
+        }
+        VkImageFormatProperties output{};
+        if (vkGetPhysicalDeviceImageFormatProperties(_renderer.getPhysicalDeviceInfo()->handle, targets.scene,
+                VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, upscaleUsage, 0, &output) != VK_SUCCESS ||
+            next.displayArea.extent.width > output.maxExtent.width || next.displayArea.extent.height > output.maxExtent.height ||
+            !(output.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+            LUG_LOG.error("Temporal Quality: unsupported display-sized HDR storage image");
+            return false;
+        }
     }
     const bool rebuildOffscreen = imageViews.size() != _framesData.size() ||
         (temporal && (_resolution.displayArea.extent.width != next.displayArea.extent.width ||
@@ -978,9 +992,15 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
     _motion.reset();
     _resolution = next;
     _upscaler.reset();
-    if (temporal) _upscaler = std::make_unique<TemporalUpscaler>();
-    if ((_upscaler && !_upscaler->init(_renderer, next)) ||
-        !rebuildFrameResources(imageViews, rebuildOffscreen) ||
+    if (temporal) {
+        auto upscaler = std::make_unique<TemporalUpscaler>();
+        if (!upscaler->init(_renderer, next)) {
+            _resolution.renderExtent = {};
+            return false;
+        }
+        _upscaler = std::move(upscaler);
+    }
+    if (!rebuildFrameResources(imageViews, rebuildOffscreen) ||
         !rebuildPostProcess(rebuildOffscreen)) {
         // A valid first slot doesn't imply all remaining attachments survived.
         // Force a complete rebuild on retry while retaining the requested scale.
@@ -1081,7 +1101,7 @@ bool Forward::initAttachments(FrameData& frameData) {
                 // MSAA is disabled. Reuse the resolve slot for the display-sized HDR output.
                 const auto display = _resolution.displayArea.extent;
                 imageBuilder.setExtent({display.width, display.height, 1});
-                imageBuilder.setUsage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+                imageBuilder.setUsage(upscaleUsage);
                 imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
             }
             if (!buildColor(fb.sampledSceneImage.image, targets.scene)) {
