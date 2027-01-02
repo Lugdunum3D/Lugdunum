@@ -160,7 +160,7 @@ bool Forward::render(
     // to the scene so in-flight frames can finish without a device stall.
     const bool bloom = _renderer.isBloomEnabled();
     if (bloom && !_bloomPass) {
-        auto pass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
+        auto pass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this);
         if (!pass->init() || !pass->onSwapchainRecreated(true)) return false;
         _bloomPass = std::move(pass);
     }

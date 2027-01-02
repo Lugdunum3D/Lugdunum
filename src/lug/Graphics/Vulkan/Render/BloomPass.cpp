@@ -29,8 +29,7 @@ namespace Render {
 BloomPass::BloomPass(
     lug::Graphics::Vulkan::Renderer& renderer,
     lug::Graphics::Vulkan::Render::Window& window,
-    lug::Graphics::Vulkan::Render::Technique::Forward& forward,
-    GpuProfiler& profiler) : _renderer(renderer), _window(window), _forward(forward), _profiler(profiler) {}
+    lug::Graphics::Vulkan::Render::Technique::Forward& forward) : _renderer(renderer), _window(window), _forward(forward) {}
 
 BloomPass::~BloomPass() {
     destroy();
@@ -162,7 +161,7 @@ bool BloomPass::restore(const std::vector<VkSemaphore>& signalSemaphores, uint32
     {
         std::vector<VkPipelineStageFlags> waitDstStageMasks{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
         if (_transferQueue->submit(frameData.transferCmdBuffers[1], signalSemaphores, {static_cast<VkSemaphore>(frameData.sampled)}, waitDstStageMasks, nullptr) == false) {
-            LUG_LOG.error("BloomPass::render Can't submit commandBuffer");
+            LUG_LOG.error("BloomPass::restore: Cannot submit command buffer");
             return false;
         }
     }
@@ -960,7 +959,7 @@ bool BloomPass::initBlurPass() {
         return false;
     }
 
-    if (!fence.wait() || !_transferQueue->waitIdle()) {
+    if (!fence.wait()) {
         LUG_LOG.error("BloomPass::initBlurPass: Can't wait fence");
         return false;
     }

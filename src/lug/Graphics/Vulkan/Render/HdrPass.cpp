@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <utility>
 #include <lug/Graphics/Vulkan/API/Builder/CommandBuffer.hpp>
 #include <lug/Graphics/Vulkan/API/Builder/Fence.hpp>
@@ -53,8 +52,13 @@ void HdrPass::releaseBinding(FrameData& frame) {
 
 bool HdrPass::releaseSwapchainResources(bool rebuildOffscreen) {
     _capture.collect();
-    if (_capture.getState() == ToneMappingCapture::State::Submitted) return false;
-    const auto resized = _window.getSwapchain().getImages().size() != _framesData.size();
+    if (_capture.getState() == ToneMappingCapture::State::Submitted) {
+        LUG_LOG.error("HdrPass: cannot release a framebuffer with a pending capture");
+        return false;
+    }
+    const auto count = _window.getSwapchain().getImages().size();
+    if (!count) return false;
+    const auto resized = count != _framesData.size();
     for (auto& frame : _framesData) {
         if (!frame.commands.reset()) return false;
         frame.framebuffer.destroy();

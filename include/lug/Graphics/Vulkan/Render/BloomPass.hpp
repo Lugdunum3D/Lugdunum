@@ -68,8 +68,7 @@ private:
     };
 
 public:
-    BloomPass(lug::Graphics::Vulkan::Renderer& renderer, lug::Graphics::Vulkan::Render::Window& window, lug::Graphics::Vulkan::Render::Technique::Forward& forward,
-              GpuProfiler& profiler);
+    BloomPass(lug::Graphics::Vulkan::Renderer& renderer, lug::Graphics::Vulkan::Render::Window& window, lug::Graphics::Vulkan::Render::Technique::Forward& forward);
 
     BloomPass(const BloomPass&) = delete;
     BloomPass(BloomPass&&) = delete;
@@ -110,7 +109,6 @@ private:
     lug::Graphics::Vulkan::Render::Window& _window;
     lug::Graphics::Vulkan::Render::Technique::Forward& _forward;
 
-    GpuProfiler& _profiler;
 
     const API::Queue* _transferQueue{nullptr};
     const API::Queue* _graphicsQueue{nullptr};
