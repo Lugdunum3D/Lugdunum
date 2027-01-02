@@ -68,7 +68,8 @@ Application::Application() : lug::Core::Application{{"Materials", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
-    if (!samples::parseUpscaling(argc, argv, getGraphicsInfo().rendererInitInfo)) return false;
+    bool fullHD = false;
+    if (!samples::parseDisplayOptions(argc, argv, getGraphicsInfo().rendererInitInfo, fullHD)) return false;
     if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
         return false;
     }
@@ -76,11 +77,14 @@ bool Application::init(int argc, char* argv[]) {
     if (_benchmark) {
         _benchmark->configurePostProcess(getGraphicsInfo().rendererInitInfo);
     } else if (!options.parse(argc, argv)) {
-        LUG_LOG.error("Expected [--lighting=classic|workshop|garage|garage-pex] "
-                      "[--subject=grid|chrome|satin|grey|blue|iron or --textured] [--msaa4x]");
+        LUG_LOG.error("Expected [--1080p] [--lighting=classic|workshop|garage|garage-pex] "
+                      "[--subject=grid|chrome|satin|grey|blue|iron or --textured] [--msaa4x | --bilinear | --fsr-quality]");
         return false;
     } else if (options.msaa) {
         getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;
+    }
+    if (fullHD) {
+        samples::setBorderlessResolution(getRenderWindowInfo().windowInitInfo, fullHD);
     }
     if (!beginInit(argc, argv)) {
         return false;
@@ -125,6 +129,7 @@ bool Application::init(int argc, char* argv[]) {
 
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
+    _quit = actions.registerAction("Application.Quit");
     _resetCamera = actions.registerAction("Camera.Reset");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
     if (!actions.loadFromFile("config/materials.ini")) {
@@ -368,6 +373,10 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
         }
         return;
     }
+    if (getInput().wasPressed(_quit)) {
+        close();
+        return;
+    }
     const auto& stats = getGraphics().getRenderer()->getRenderStats();
     if (stats.frame.frameNumber == 1) {
         LUG_LOG.info("Materials: first frame, {} scene draws, {} triangles",
@@ -506,7 +515,8 @@ void Application::drawOverlay() {
             ImGui::TextUnformatted("Default bindings\n"
                                    "Arrows          Move camera\n"
                                    "Space / LShift  Up / down\n"
-                                   "C / LAlt        Capture / release");
+                                   "C / LAlt        Capture / release\n"
+                                   "Esc             Quit");
         }
         _overlay.draw(*getWindow()->getRenderViews().front());
     }

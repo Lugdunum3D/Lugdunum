@@ -42,13 +42,14 @@ void collectBounds(const lug::Graphics::Scene::Node& node, lug::Math::Geometry::
 } // namespace
 
 bool Application::init(int argc, char* argv[]) {
-    if (!samples::parseUpscaling(argc, argv, getGraphicsInfo().rendererInitInfo)) return false;
+    bool fullHD = false;
+    if (!samples::parseDisplayOptions(argc, argv, getGraphicsInfo().rendererInitInfo, fullHD)) return false;
     if (!SampleBenchmark::parsePostProcess(argc, argv, _benchmark)) {
         return false;
     }
     hello::Reference reference;
     if (!_benchmark && !reference.parse(argc, argv)) {
-        LUG_LOG.error("Expected --reference=legacy|monument|workshop|khronos|pex [--view=front|three-quarter|visor] [--no-msaa]");
+        LUG_LOG.error("Expected [--1080p] [--bilinear | --fsr-quality] [--reference=legacy|monument|workshop|khronos|pex [--view=front|three-quarter|visor] [--no-msaa]]");
         return false;
     }
     if (reference.enabled()) {
@@ -63,7 +64,9 @@ bool Application::init(int argc, char* argv[]) {
         getRenderWindowInfo().windowInitInfo.title = "Lugdunum / Hello - " + reference.name;
         _showGui = false;
     }
-    if (_benchmark || reference.enabled()) {
+    if (fullHD) {
+        samples::setBorderlessResolution(getRenderWindowInfo().windowInitInfo, fullHD);
+    } else if (_benchmark || reference.enabled()) {
         getRenderWindowInfo().windowInitInfo.width = 1280;
         getRenderWindowInfo().windowInitInfo.height = 720;
     }
@@ -83,6 +86,7 @@ bool Application::init(int argc, char* argv[]) {
 
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
+    _quit = actions.registerAction("Application.Quit");
     _previousDisplayMode = actions.registerAction("Renderer.PreviousDisplayMode");
     _nextDisplayMode = actions.registerAction("Renderer.NextDisplayMode");
     _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
@@ -204,6 +208,10 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
         return;
     }
     const auto& input = getInput();
+    if (input.wasPressed(_quit)) {
+        close();
+        return;
+    }
     auto* renderer = _graphics.getRenderer();
     if (input.wasPressed(_previousDisplayMode) || input.wasPressed(_nextDisplayMode)) {
         const auto mode = static_cast<uint32_t>(renderer->getDisplayMode());
@@ -261,6 +269,7 @@ void Application::drawOverlay() {
             ImGui::TextDisabled("Last %d frames   Max %.1f ms", _frameCount, peak);
         }
         if (ImGui::CollapsingHeader("Input")) {
+            ImGui::TextDisabled("Esc   Quit (default)");
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::InputTextWithHint("##Filter", "Filter actions", _actionFilter, sizeof(_actionFilter));
             const auto& input = getInput();
