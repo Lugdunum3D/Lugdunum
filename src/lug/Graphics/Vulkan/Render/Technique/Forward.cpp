@@ -236,7 +236,7 @@ bool Forward::render(
     // Get the new (or old) camera buffer
     {
         // The GPU shifts only raster positions. Culling, light tiles and shadows keep the original projection.
-        const Math::Vec4f jitter{2.f * _jitter.x / extent.width, 2.f * _jitter.y / extent.height, 0.f, 0.f};
+        const Math::Vec4f jitter{2.f * _jitter.x / width, 2.f * _jitter.y / height, 0.f, 0.f};
         const auto* cameraBuffer = _pools.cameraBuffers.allocate(frameData.transferCmdBuffer, *_renderView.getCamera(), jitter);
 
         if (!cameraBuffer) {
