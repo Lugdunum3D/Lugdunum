@@ -155,6 +155,12 @@ bool Forward::render(
         return false;
     }
     _gpuProfiler.collect(currentImageIndex, stats.gpu);
+    const bool motion = _renderer.hasMotionVectors();
+    if (motion) {
+        auto camera = _renderView.getCamera();
+        _motion.begin(stats.frameNumber, camera->getHandle().value, _renderView.getHistoryRevision(),
+                      camera->getProjectionMatrix() * camera->getViewMatrix(), scene);
+    }
 
     // Allocate the blur chain only on first use. Keep it when toggling back
     // to the scene so in-flight frames can finish without a device stall.
@@ -274,6 +280,7 @@ bool Forward::render(
     {
         auto extraPart = basePipelineId.getModelExtraPart();
         extraPart.antialiasing = static_cast<uint32_t>(frameData.framebuffer.antialiasing);
+        extraPart.motionVectors = motion;
 
         basePipelineId = Pipeline::Id::createModel(basePipelineId.getModelPrimitivePart(), basePipelineId.getModelMaterialPart(), extraPart);
     }
@@ -402,14 +409,15 @@ bool Forward::render(
                 const auto& primitiveSet = *primitive.primitiveSet;
                 auto& material = *instance.material;
 
-                const API::CommandBuffer::CmdPushConstants cmdPushConstants{
-                    /* cmdPushConstants.layout      */ static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout()),
-                    /* cmdPushConstants.stageFlags  */ VK_SHADER_STAGE_VERTEX_BIT,
-                    /* cmdPushConstants.offset      */ 0,
-                    /* cmdPushConstants.size        */ sizeof(primitive.worldTransform),
-                    /* cmdPushConstants.values      */ &primitive.worldTransform
-                };
-                frameData.renderCmdBuffer.pushConstants(cmdPushConstants);
+                const auto layout = static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout());
+                if (motion) {
+                    const Math::Mat4x4f transforms[]{primitive.worldTransform, _motion.previousMVP(primitive)};
+                    static_assert(sizeof(transforms) == 128, "Two matrices must fit in 128 bytes");
+                    frameData.renderCmdBuffer.pushConstants({layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(transforms), transforms});
+                } else {
+                    frameData.renderCmdBuffer.pushConstants({layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                                                            sizeof(primitive.worldTransform), &primitive.worldTransform});
+                }
 
                 // Get the new (or old) material buffer
                 const BufferPool::SubBuffer* materialBuffer = _pools.materialBuffers.allocate(frameData.transferCmdBuffer, material);
@@ -559,6 +567,7 @@ bool Forward::render(
             {
                 Pipeline::Id::Skybox::ExtraPart extraPart;
                 extraPart.antialiasing = static_cast<uint32_t>(frameData.framebuffer.antialiasing);
+                extraPart.motionVectors = motion;
 
                 pipelineId = Pipeline::Id::createSkybox(extraPart);
             }
@@ -600,6 +609,9 @@ bool Forward::render(
 
             frameData.renderCmdBuffer.bindPipeline(pipeline->getPipelineAPI());
 
+            const auto& previous = _motion.previousVP();
+            frameData.renderCmdBuffer.pushConstants({static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout()),
+                                                    VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(previous), &previous});
             auto& primitiveSet = _renderer.getSkyBoxMesh()->getPrimitiveSets()[0];
 
             frameData.renderCmdBuffer.bindVertexBuffers(
@@ -915,6 +927,10 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
     }
     const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
     const auto samples = ForwardTargets::sampleCount(_renderer.getAntialiasing());
+    if (_renderer.hasMotionVectors() && !targets.supportsVelocity(next.renderExtent)) {
+        LUG_LOG.error("Forward: unsupported RG16F velocity attachment");
+        return false;
+    }
     if (!targets.supports(next.renderExtent, samples, next.isScaled())) {
         LUG_LOG.error("Forward: unsupported {}x{} at {}x MSAA (sampled depth: {})",
                       next.renderExtent.width, next.renderExtent.height, static_cast<uint32_t>(samples), next.isScaled());
@@ -931,6 +947,7 @@ bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews,
     if (!_framesData.empty() && !releasePostProcess(rebuildOffscreen)) {
         return false;
     }
+    _motion.reset();
     _resolution = next;
     if (!rebuildFrameResources(imageViews, rebuildOffscreen) ||
         !rebuildPostProcess(rebuildOffscreen)) {
@@ -1018,7 +1035,7 @@ bool Forward::initAttachments(FrameData& frameData) {
             imageBuilder.setSampleCount(samples);
             if (!buildColor(fb.skyboxImage.image, targets.presentation) ||
                 !buildColor(fb.sceneImage.image, targets.scene) ||
-                !buildColor(fb.glowImage.image, targets.bloom)) {
+                !buildColor(fb.glowImage.image, _renderer.hasMotionVectors() ? ForwardTargets::velocity : targets.bloom)) {
                 LUG_LOG.error("Forward::initAttachments: Can't create render image: {}", result);
                 return false;
             }
@@ -1290,6 +1307,7 @@ bool Forward::buildFramebuffer(FrameData& frameData) {
     auto extra = baseId.getModelExtraPart();
     const auto& fb = frameData.framebuffer;
     extra.antialiasing = static_cast<uint32_t>(fb.antialiasing);
+    extra.motionVectors = _renderer.hasMotionVectors();
     const auto& pipeline = _renderer.getPipeline(Pipeline::Id::createModel(
         baseId.getModelPrimitivePart(), baseId.getModelMaterialPart(), extra));
     if (!pipeline) {

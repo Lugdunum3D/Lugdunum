@@ -360,7 +360,7 @@ bool Pipeline::initModel() {
         const VkPushConstantRange pushConstant{
             /* pushConstant.stageFlags */ VK_SHADER_STAGE_VERTEX_BIT,
             /* pushConstant.offset */ 0,
-            /* pushConstant.size */ sizeof(Math::Mat4x4f)
+            /* pushConstant.size */ uint32_t(sizeof(Math::Mat4x4f)) * (extraPart.motionVectors ? 2u : 1u)
         };
 
         API::Builder::PipelineLayout pipelineLayoutBuilder(_renderer.getDevice());
@@ -379,7 +379,7 @@ bool Pipeline::initModel() {
 
     const auto aa = static_cast<Renderer::Antialiasing>(extraPart.antialiasing);
     const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
-    if (!targets.configurePipeline(_renderer.getDevice(), graphicsPipelineBuilder, aa, VK_IMAGE_LAYOUT_UNDEFINED)) {
+    if (!targets.configurePipeline(_renderer.getDevice(), graphicsPipelineBuilder, aa, VK_IMAGE_LAYOUT_UNDEFINED, extraPart.motionVectors)) {
         return false;
     }
 

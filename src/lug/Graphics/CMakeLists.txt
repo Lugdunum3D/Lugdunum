@@ -358,6 +358,7 @@ set(INC
     ${INCROOT}/Vulkan/Render/ToneMappingCapture.hpp
     ${INCROOT}/Vulkan/Render/Queue.hpp
     ${INCROOT}/Vulkan/Render/Technique/Forward.hpp
+    ${INCROOT}/Vulkan/Render/Technique/MotionHistory.hpp
     ${INCROOT}/Vulkan/Render/Technique/Technique.hpp
     ${INCROOT}/Vulkan/Render/Texture.hpp
     ${INCROOT}/Vulkan/Render/Texture.inl

@@ -151,6 +151,7 @@ bool Pipeline::initSkybox() {
         API::PipelineLayout pipelineLayout{};
         API::Builder::PipelineLayout pipelineLayoutBuilder(_renderer.getDevice());
 
+        pipelineLayoutBuilder.setPushConstants({{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Math::Mat4x4f)}});
         pipelineLayoutBuilder.setDescriptorSetLayouts(std::move(descriptorSetLayouts));
 
         VkResult result{VK_SUCCESS};
@@ -164,7 +165,7 @@ bool Pipeline::initSkybox() {
 
     const auto aa = static_cast<Renderer::Antialiasing>(extraPart.antialiasing);
     const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
-    if (!targets.configurePipeline(_renderer.getDevice(), graphicsPipelineBuilder, aa, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)) {
+    if (!targets.configurePipeline(_renderer.getDevice(), graphicsPipelineBuilder, aa, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, extraPart.motionVectors)) {
         return false;
     }
 

@@ -22,6 +22,7 @@ namespace {
 
 size_t texelSize(VkFormat format) {
     switch (format) {
+        case VK_FORMAT_R16G16_SFLOAT:
         case VK_FORMAT_R8G8B8A8_SRGB:
         case VK_FORMAT_R8G8B8A8_UNORM:
         case VK_FORMAT_B8G8R8A8_UNORM:
@@ -61,7 +62,9 @@ bool ImageReadback::Pixels::rgba(uint32_t x, uint32_t y, std::array<float, 4>& c
     }
 
     const auto* pixel = bytes.data() + static_cast<size_t>(index) * stride;
-    if (format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+    if (format == VK_FORMAT_R16G16_SFLOAT) {
+        color = {{decodeHalf(pixel), decodeHalf(pixel + 2), 0.f, 1.f}};
+    } else if (format == VK_FORMAT_R16G16B16A16_SFLOAT) {
         for (size_t i = 0; i < color.size(); ++i) {
             color[i] = decodeHalf(pixel + 2 * i);
         }

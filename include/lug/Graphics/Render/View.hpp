@@ -141,6 +141,10 @@ public:
     /// Maps the frozen clip volume back to world space when isFrustumFrozen().
     const Math::Mat4x4f& getFrozenInverseViewProjection() const;
 
+    /// Call after a camera cut or a discontinuous scene change.
+    void resetTemporalHistory() { ++_historyRevision; }
+    uint64_t getHistoryRevision() const { return _historyRevision; }
+
     void setShadowDebugMode(ShadowDebugMode mode) { _shadowDebugMode = mode; }
     ShadowDebugMode getShadowDebugMode() const { return _shadowDebugMode; }
 
@@ -164,6 +168,7 @@ protected:
 
     const Target* _renderTarget;
     InitInfo _info;
+    uint64_t _historyRevision{0};
 
     Viewport _viewport{};
     Scissor _scissor{};

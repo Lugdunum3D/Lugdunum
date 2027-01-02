@@ -6,6 +6,9 @@
 
 layout (push_constant) uniform modelBlock {
     mat4 transform;
+#if MOTION_VECTORS
+    mat4 previousMVP;
+#endif
 } model;
 
 layout(std140, set = 0, binding = 0) uniform cameraBlock {
@@ -80,6 +83,10 @@ layout (location = IN_COLOR_2_LOCATION) out vec4 outColor2;
 #endif
 
 layout (location = IN_FREE_LOCATION) out vec3 outCameraPositionWorldSpace;
+#if MOTION_VECTORS
+layout (location = IN_FREE_LOCATION + 1) out vec4 currentClip;
+layout (location = IN_FREE_LOCATION + 2) out vec4 previousClip;
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 // MAIN BLOCK
@@ -144,4 +151,9 @@ void main() {
 
     gl_Position = camera.proj * camera.view * model.transform * vec4(inPosition, 1.0);
     gl_Position.y = -gl_Position.y;
+#if MOTION_VECTORS
+    currentClip = gl_Position;
+    previousClip = model.previousMVP * vec4(inPosition, 1.0);
+    previousClip.y = -previousClip.y;
+#endif
 }

@@ -23,6 +23,7 @@
 #include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 #include <lug/Graphics/Vulkan/Render/LightGrid.hpp>
 #include <lug/Graphics/Vulkan/Render/RenderResolution.hpp>
+#include <lug/Graphics/Vulkan/Render/Technique/MotionHistory.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -39,6 +40,7 @@ class BloomPass;
 class HdrPass;
 class ShadowMapPass;
 struct ForwardFrameTest;
+struct MotionProbe;
 struct BloomFrameTest;
 struct ShadowFrameTest;
 
@@ -63,6 +65,7 @@ struct ForwardPools {
 
 class LUG_GRAPHICS_API Forward final : public Technique {
     friend struct Render::ForwardFrameTest;
+    friend struct Render::MotionProbe;
     friend struct Render::BloomFrameTest;
     friend struct Render::ShadowFrameTest;
 
@@ -178,6 +181,7 @@ private:
     const API::Queue* _transferQueue{nullptr};
     API::CommandPool _transferCommandPool;
 
+    MotionHistory _motion;
     GpuProfiler _gpuProfiler;
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;

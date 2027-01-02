@@ -28,6 +28,7 @@ public:
         /// One world-space box per primitive set, in mesh order. Invalid means unknown.
         std::vector<Math::Geometry::BoundingBoxf> worldBounds;
         bool castShadows{true};
+        uint64_t id{0}; // Stable until the mesh is detached or replaced.
     };
 
 public:

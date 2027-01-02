@@ -55,6 +55,7 @@ std::vector<uint32_t> Pipeline::ShaderBuilder::buildShaderFromString(
         Pipeline::Id::Model::MaterialPart materialPart = id.getModelMaterialPart();
         Pipeline::Id::Model::ExtraPart extraPart = id.getModelExtraPart();
 
+        options.AddMacroDefinition("MOTION_VECTORS", extraPart.motionVectors ? "1" : "0");
         options.AddMacroDefinition("DISPLAY_MODE", std::to_string(extraPart.displayMode));
         options.AddMacroDefinition("ALPHA_TO_COVERAGE", extraPart.alphaToCoverage ? "1" : "0");
 

@@ -22,6 +22,7 @@ void Queue::build(const RenderScene& scene, const ::lug::Graphics::Render::Visib
     }
 
     Pipeline::Id::Model::ExtraPart extra{};
+    extra.motionVectors = renderer.hasMotionVectors();
     extra.displayMode = static_cast<uint32_t>(renderer.getDisplayMode());
     extra.antialiasing = static_cast<uint32_t>(renderer.getAntialiasing());
     const bool alphaToCoverage = renderer.isAlphaToCoverageEnabled() &&

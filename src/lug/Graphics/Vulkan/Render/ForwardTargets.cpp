@@ -73,6 +73,12 @@ bool ForwardTargets::init(const API::Device& device, VkFormat swapchainFormat) {
         (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
         _maxSampledDepthExtent = {properties.maxExtent.width, properties.maxExtent.height};
     }
+    _maxVelocityExtent = {};
+    if (vkGetPhysicalDeviceImageFormatProperties(gpu.handle, velocity, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                                                 colorUsage, 0, &properties) == VK_SUCCESS &&
+        (properties.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+        _maxVelocityExtent = {properties.maxExtent.width, properties.maxExtent.height};
+    }
     return includeLimits(depth, depthUsage);
 }
 
@@ -95,8 +101,12 @@ bool ForwardTargets::supports(VkExtent2D extent, VkSampleCountFlagBits samples, 
            extent.width <= _maxExtent.width && extent.height <= _maxExtent.height && (_supportedSamples & samples);
 }
 
+bool ForwardTargets::supportsVelocity(VkExtent2D extent) const {
+    return extent.width && extent.height && extent.width <= _maxVelocityExtent.width && extent.height <= _maxVelocityExtent.height;
+}
+
 bool ForwardTargets::configurePipeline(const API::Device& device, API::Builder::GraphicsPipeline& pipeline,
-                                       Antialiasing aa, VkImageLayout initialColorLayout) const {
+                                       Antialiasing aa, VkImageLayout initialColorLayout, bool motionVectors) const {
     const auto samples = sampleCount(aa);
     pipeline.getMultisampleState().setRasterizationSamples(samples);
     API::Builder::RenderPass builder(device);
@@ -114,7 +124,7 @@ bool ForwardTargets::configurePipeline(const API::Device& device, API::Builder::
     subpass.colorAttachments = {
         {addAttachment(presentation, initialColorLayout, colorLayout), colorLayout},
         {addAttachment(scene, initialColorLayout, colorLayout), colorLayout},
-        {addAttachment(bloom, initialColorLayout, colorLayout), colorLayout}
+        {addAttachment(motionVectors ? velocity : bloom, initialColorLayout, colorLayout), colorLayout}
     };
     subpass.depthStencilAttachment = {addAttachment(depth, VK_IMAGE_LAYOUT_UNDEFINED, depthLayout), depthLayout};
     builder.addSubpass(subpass);

@@ -176,6 +176,9 @@ int run(int argc, char* argv[]) {
     if (option("--bloom-image-count") || dynamic) {
         app.getGraphicsInfo().rendererInitInfo.gpuProfiling = option("--profile");
     }
+    if (option("--motion")) {
+        app.getGraphicsInfo().rendererInitInfo.temporal = lug::Graphics::Renderer::TemporalMode::MotionVectors;
+    }
     const int sampleArgc = static_cast<int>(sampleArgs.size());
     sampleArgs.push_back(nullptr);
     CHECK(app.init(sampleArgc, sampleArgs.data()));
@@ -226,7 +229,8 @@ int run(int argc, char* argv[]) {
         CHECK(renderer.endFrame() == FrameStatus::Ready);
         if (timings) timings->presented(capturing);
         const auto& stats = renderer.getRenderStats().frame;
-        CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u));
+        CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u) ||
+              (option("--motion") && stats.sceneDrawCalls == 48u));
         CHECK(stats.skyBoxDrawCalls == 0);
         if (overlay) {
             CHECK(stats.guiDrawCalls > 0);
@@ -253,6 +257,10 @@ int run(int argc, char* argv[]) {
 
     const auto firstFrame = draw();
 #if defined(LUG_SYSTEM_WINDOWS)
+    if (option("--motion")) {
+        testMotion(app, [&] { draw(); }, exportDirectory);
+        return 0;
+    }
     if (option("--render-resolution")) {
         testForwardResolution(app, [&] { draw(); });
         return 0;
