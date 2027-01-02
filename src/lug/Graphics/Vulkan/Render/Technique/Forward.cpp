@@ -409,19 +409,14 @@ bool Forward::render(
                 const auto& primitiveSet = *primitive.primitiveSet;
                 auto& material = *instance.material;
 
-                const API::CommandBuffer::CmdPushConstants cmdPushConstants{
-                    /* cmdPushConstants.layout      */ static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout()),
-                    /* cmdPushConstants.stageFlags  */ VK_SHADER_STAGE_VERTEX_BIT,
-                    /* cmdPushConstants.offset      */ 0,
-                    /* cmdPushConstants.size        */ sizeof(primitive.worldTransform),
-                    /* cmdPushConstants.values      */ &primitive.worldTransform
-                };
-                frameData.renderCmdBuffer.pushConstants(cmdPushConstants);
+                const auto layout = static_cast<VkPipelineLayout>(*pipeline->getPipelineAPI().getLayout());
                 if (motion) {
-                    const auto previous = _motion.track(primitive);
-                    static_assert(sizeof(previous) == 64, "Two matrices must fit in 128 bytes");
-                    frameData.renderCmdBuffer.pushConstants({cmdPushConstants.layout, VK_SHADER_STAGE_VERTEX_BIT,
-                                                            sizeof(previous), sizeof(previous), &previous});
+                    const Math::Mat4x4f transforms[]{primitive.worldTransform, _motion.previousMVP(primitive)};
+                    static_assert(sizeof(transforms) == 128, "Two matrices must fit in 128 bytes");
+                    frameData.renderCmdBuffer.pushConstants({layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(transforms), transforms});
+                } else {
+                    frameData.renderCmdBuffer.pushConstants({layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                                                            sizeof(primitive.worldTransform), &primitive.worldTransform});
                 }
 
                 // Get the new (or old) material buffer

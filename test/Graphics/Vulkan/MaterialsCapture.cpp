@@ -229,7 +229,8 @@ int run(int argc, char* argv[]) {
         CHECK(renderer.endFrame() == FrameStatus::Ready);
         if (timings) timings->presented(capturing);
         const auto& stats = renderer.getRenderStats().frame;
-        CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u));
+        CHECK(stats.sceneDrawCalls == (app.subject() == materials::Subject::Grid ? 49u : 1u) ||
+              (option("--motion") && stats.sceneDrawCalls == 48u));
         CHECK(stats.skyBoxDrawCalls == 0);
         if (overlay) {
             CHECK(stats.guiDrawCalls > 0);

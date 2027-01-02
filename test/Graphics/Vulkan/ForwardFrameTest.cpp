@@ -246,6 +246,9 @@ void testMotion(Application& app, const std::function<void()>& draw, const std::
     auto* eye = camera->getParent();
     auto* sphere = eye->getScene().getSceneNode("sphere24");
     CHECK(sphere && renderer.hasMotionVectors());
+    using AA = lug::Graphics::Renderer::Antialiasing;
+    renderer.setAntialiasing(AA::MSAA4X);
+    CHECK(renderer.getAntialiasing() == AA::NoAA);
     renderer.isBloomEnabled(true);
     CHECK(!renderer.isBloomEnabled());
     const auto projection = camera->getProjectionMatrix();
@@ -304,6 +307,18 @@ void testMotion(Application& app, const std::function<void()>& draw, const std::
     eye->translate(-delta, Space::World);
     draw();
     probe("reduced", 1, false);
+    const auto outside = app.rig().world({120.f, 0.f, 0.f});
+    sphere->translate(outside, Space::World);
+    draw();
+    CHECK(renderer.getRenderStats().frame.sceneDrawCalls == 48);
+    sphere->translate(-outside, Space::World);
+    draw();
+    CHECK(renderer.getRenderStats().frame.sceneDrawCalls == 49);
+    const auto image = vk::Render::MotionProbe::read(renderer, view);
+    std::array<float, 4> pixel{};
+    CHECK(image.rgba(image.width / 2, image.height / 2, pixel));
+    CHECK(pixel[0] > .99f);
+    std::cout << "Motion on re-entry from the right: " << pixel[0] << " UV\n";
     std::cout << "PASS motion in previous minus current UV, rigid instance, camera, cut and resize\n";
 }
 

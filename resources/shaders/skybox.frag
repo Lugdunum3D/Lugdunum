@@ -27,5 +27,5 @@ void main() {
     // Zero history also keeps the sky out of the native bloom mask.
     outGlowColor = previousClip.w > 1e-5
         ? vec4(clamp(0.5 * (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w), vec2(-1.0), vec2(1.0)), 0.0, 0.0)
-        : vec4(0.0);
+        : (previousClip == vec4(0.0) ? vec4(0.0) : vec4(1.0, 1.0, 0.0, 0.0));
 }

@@ -24,6 +24,10 @@ public:
         _sky = sky;
         _previous.swap(_current);
         _current.clear();
+        // A culled instance can enter this view in the very next frame.
+        for (const auto& primitive : scene.getPrimitives()) {
+            _current.emplace(primitive.instanceId, primitive.worldTransform);
+        }
         if (!_valid) _previous.clear();
         _previousVP = _valid ? _viewProjection : Math::Mat4x4f(0.f);
         _viewProjection = viewProjection;
@@ -35,9 +39,8 @@ public:
     bool valid() const { return _valid; }
     const Math::Mat4x4f& previousVP() const { return _previousVP; }
 
-    // A zero clip w tells the fragment shader to emit zero for newly visible instances.
-    Math::Mat4x4f track(const ::lug::Graphics::Render::RenderScene::Primitive& primitive) {
-        _current.emplace(primitive.instanceId, primitive.worldTransform);
+    // An all-zero clip position identifies an instance with no history.
+    Math::Mat4x4f previousMVP(const ::lug::Graphics::Render::RenderScene::Primitive& primitive) const {
         const auto it = _previous.find(primitive.instanceId);
         if (it == _previous.end()) return Math::Mat4x4f(0.f);
         return _previousVP * it->second;

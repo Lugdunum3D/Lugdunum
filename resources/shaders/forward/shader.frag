@@ -168,7 +168,7 @@ void storeAuxiliary(vec4 glow) {
     // Vulkan framebuffer UV, previous minus current. Divide after perspective interpolation.
     outVelocity = previousClip.w > 1e-5
         ? clamp(0.5 * (previousClip.xy / previousClip.w - currentClip.xy / currentClip.w), vec2(-1.0), vec2(1.0))
-        : vec2(0.0);
+        : (previousClip == vec4(0.0) ? vec2(0.0) : vec2(1.0)); // Reset or behind the previous camera.
 }
 #else
 layout (location = 2) out vec4 outGlowColor;
