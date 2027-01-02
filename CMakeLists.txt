@@ -310,6 +310,7 @@ if(BUILD_GPU_TESTS)
                 test/Graphics/Vulkan/SwapchainFrameTest.cpp
                 test/Graphics/Vulkan/SwapchainResources.cpp)
             lug_test_capture(image-count lug-materials-capture-tests --image-count --disabled)
+            lug_test_capture(jitter lug-materials-capture-tests --jitter)
             lug_test_capture(motion lug-materials-capture-tests --motion)
             lug_test_capture(render-resolution lug-materials-capture-tests --render-resolution)
             lug_test_capture(hdr-presentation lug-materials-capture-tests --hdr-presentation)

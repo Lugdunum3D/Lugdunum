@@ -1,4 +1,5 @@
 #include <lug/Graphics/Vulkan/Render/RenderResolution.hpp>
+#include <lug/Graphics/Vulkan/Render/TemporalJitter.hpp>
 #include "../BilinearReference.hpp"
 #include "../PbrColorReference.hpp"
 #include <iostream>
@@ -9,6 +10,21 @@ using lug::Graphics::Vulkan::Render::RenderResolution;
 #define CHECK(condition) do { if (!(condition)) { std::cerr << "Failed: " #condition << '\n'; return 1; } } while (false)
 
 int main() {
+    lug::Graphics::Vulkan::Render::TemporalJitter jitter;
+    CHECK(!jitter.phases(0, 1280) && !jitter.phases(1920, 1280));
+    jitter.advance(false, 1280, 1280);
+    CHECK(jitter.phase == 0 && jitter.count == 8 && jitter.x == 0.f && std::abs(jitter.y + 1.f / 6.f) < 1.e-6f);
+    jitter.advance(true, 853, 1280);
+    CHECK(jitter.phase == 0 && jitter.count == 18);
+    for (unsigned phase = 1; phase <= 36; ++phase) {
+        jitter.advance(true, 853, 1280);
+        CHECK(jitter.phase == phase % 18 && std::abs(jitter.x) < .5f && std::abs(jitter.y) < .5f);
+    }
+    jitter.advance(true, 853, 1280);
+    CHECK(jitter.x == -.25f);
+    jitter.advance(false, 853, 1280);
+    CHECK(!jitter.phase && jitter.x == 0.f);
+
     const auto native = RenderResolution::fromDisplay({853, 481});
     CHECK(!native.isScaled() && native.renderExtent.width == 853 && native.renderExtent.height == 481);
     const auto hd = RenderResolution::fromDisplay({1920, 1080}, 2.0 / 3.0);

@@ -2,6 +2,7 @@
 
 #include <lug/Graphics/Vulkan/Render/BufferPool/BufferPool.hpp>
 #include <lug/Math/Matrix.hpp>
+#include <lug/Math/Vector.hpp>
 
 namespace lug {
 namespace Graphics {
@@ -21,7 +22,13 @@ class CommandBuffer;
 namespace Render {
 namespace BufferPool {
 
-class LUG_GRAPHICS_API Camera : public BufferPool<10, sizeof(Math::Mat4x4f) * 2> {
+struct CameraData {
+    Math::Mat4x4f view, projection;
+    Math::Vec4f jitter;
+};
+static_assert(sizeof(CameraData) == 144, "std140 cameraBlock");
+
+class LUG_GRAPHICS_API Camera : public BufferPool<10, sizeof(CameraData)> {
 public:
     Camera(Renderer& renderer);
 
@@ -33,7 +40,8 @@ public:
 
     ~Camera() = default;
 
-    const SubBuffer* allocate(const API::CommandBuffer& cmdBuffer, ::lug::Graphics::Render::Camera::Camera& camera);
+    const SubBuffer* allocate(const API::CommandBuffer& cmdBuffer, ::lug::Graphics::Render::Camera::Camera& camera,
+                              const Math::Vec4f& jitter);
 };
 
 } // BufferPool

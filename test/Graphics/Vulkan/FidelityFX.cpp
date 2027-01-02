@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <lug/Graphics/Vulkan/Render/TemporalJitter.hpp>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -30,6 +32,14 @@ void checkContext(const Renderer& renderer) {
     ffxQueryDescUpscaleGetJitterPhaseCount jitter{{FFX_API_QUERY_DESC_TYPE_UPSCALE_GETJITTERPHASECOUNT}, 1280, 1920, &phases};
     CHECK(api.Query(nullptr, &jitter.header) == FFX_API_RETURN_OK && phases == 18);
 
+    Render::TemporalJitter sample;
+    for (int32_t i = 0; i < phases; ++i) {
+        float x{}, y{};
+        ffxQueryDescUpscaleGetJitterOffset offset{{FFX_API_QUERY_DESC_TYPE_UPSCALE_GETJITTEROFFSET}, i, phases, &x, &y};
+        CHECK(api.Query(nullptr, &offset.header) == FFX_API_RETURN_OK);
+        sample.advance(i != 0, 1280, 1920);
+        CHECK(std::abs(x - sample.x) < 1.e-6f && std::abs(y - sample.y) < 1.e-6f);
+    }
     ffxCreateContextDescUpscale desc{{FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE, &backend.header}};
     desc.maxRenderSize = {1280, 720};
     desc.maxUpscaleSize = {1920, 1080};

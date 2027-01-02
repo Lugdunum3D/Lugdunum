@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <set>
@@ -235,6 +236,58 @@ bool testForwardFrameCount(Application& app) {
     auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
     auto& forward = static_cast<vk::Render::Technique::Forward&>(*view.getRenderTechnique());
     return vk::Render::ForwardFrameTest::run(app, renderer, forward);
+}
+
+void testJitter(Application& app, const std::function<void()>& draw) {
+    namespace vk = lug::Graphics::Vulkan;
+    using Probe = vk::Render::MotionProbe;
+    auto& renderer = static_cast<vk::Renderer&>(*app.getGraphics().getRenderer());
+    auto& view = static_cast<vk::Render::View&>(*app.getWindow()->getRenderViews().front());
+    const auto projection = view.getCamera()->getProjectionMatrix();
+
+    // Measure actual subpixel displacement using the symmetric grid silhouette.
+    // Cleared pixels form the background. No tone mapping or lighting threshold.
+    const auto inspect = [&](unsigned phase, unsigned count) {
+        const auto jitter = Probe::jitter(view);
+        CHECK(jitter.count == count && jitter.phase == phase);
+        CHECK(view.getCamera()->getProjectionMatrix() == projection);
+        const auto scene = Probe::read(renderer, view, true);
+        const auto motion = Probe::read(renderer, view);
+        CHECK(scene.width == motion.width && scene.height == motion.height);
+        double sumX = 0, sumY = 0;
+        unsigned covered = 0;
+        for (uint32_t y = 0; y < scene.height; ++y) {
+            for (uint32_t x = 0; x < scene.width; ++x) {
+                std::array<float, 4> velocity{};
+                CHECK(motion.rgba(x, y, velocity));
+                CHECK(std::abs(velocity[0] * scene.width) < .002f && std::abs(velocity[1] * scene.height) < .002f);
+                if (std::memcmp(scene.bytes.data(), scene.bytes.data() + 8 * (x + y * scene.width), 8) != 0) {
+                    ++covered;
+                    sumX += x + .5;
+                    sumY += y + .5;
+                }
+            }
+        }
+        CHECK(covered > scene.width * scene.height / 10);
+        const double dx = sumX / covered - .5 * scene.width, dy = sumY / covered - .5 * scene.height;
+        std::cout << "Jitter " << phase << "/" << count << " px " << dx << "," << dy
+                  << " expected " << jitter.x << "," << jitter.y << '\n';
+        CHECK(std::abs(dx - jitter.x) < .25 && std::abs(dy - jitter.y) < .25);
+    };
+
+    inspect(0, 8);
+    for (unsigned frame = 1; frame <= 8; ++frame) {
+        draw();
+        inspect(frame % 8, 8);
+    }
+    vk::Render::ForwardFrameTest::setScale(renderer, view, 2.0 / 3.0);
+    for (unsigned frame = 0; frame < 18; ++frame) {
+        draw();
+        inspect(frame, 18);
+    }
+    view.resetTemporalHistory();
+    draw();
+    inspect(0, 18);
 }
 
 void testMotion(Application& app, const std::function<void()>& draw, const std::string& directory) {

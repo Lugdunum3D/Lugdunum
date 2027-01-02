@@ -23,6 +23,7 @@
 #include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 #include <lug/Graphics/Vulkan/Render/LightGrid.hpp>
 #include <lug/Graphics/Vulkan/Render/RenderResolution.hpp>
+#include <lug/Graphics/Vulkan/Render/TemporalJitter.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/MotionHistory.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
@@ -182,6 +183,7 @@ private:
     API::CommandPool _transferCommandPool;
 
     MotionHistory _motion;
+    TemporalJitter _jitter;
     GpuProfiler _gpuProfiler;
     ForwardPools& _pools;
     std::unique_ptr<BloomPass> _bloomPass;
