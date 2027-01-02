@@ -22,6 +22,7 @@
 #include <lug/Graphics/Vulkan/Render/DescriptorSetCache/SkyBox.hpp>
 #include <lug/Graphics/Vulkan/Render/GpuProfiler.hpp>
 #include <lug/Graphics/Vulkan/Render/LightGrid.hpp>
+#include <lug/Graphics/Vulkan/Render/RenderResolution.hpp>
 #include <lug/Graphics/Vulkan/Render/Technique/Technique.hpp>
 
 namespace lug {
@@ -138,6 +139,9 @@ public:
     bool onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) override final;
 
     ToneMappingCapture* getToneMappingCapture() override;
+    VkRect2D getDisplayArea() const { return _resolution.displayArea; }
+    VkRect2D getDisplayScissor() const;
+    const API::Image& getBackgroundImage(uint32_t currentImageIndex) const;
     const API::Image& getGlowOffscreenImage(uint32_t currentImageIndex) const;
     const API::ImageView& getGlowOffscreenImageView(uint32_t currentImageIndex) const;
     const API::Image& getSceneOffscreenImage(uint32_t currentImageIndex) const;
@@ -153,11 +157,15 @@ private:
     bool initShadowFallback(const API::CommandBuffer& commands);
     bool initFrameData(size_t count);
     void destroyFrameData();
+    bool configureResolution(const std::vector<API::ImageView>& imageViews, double scale);
+    bool usesSwapchainBackground(const FrameData& frame) const;
+    const API::ImageView* backgroundView(const FrameData& frame) const;
     bool rebuildFrameResources(const std::vector<API::ImageView>& imageViews, bool rebuildOffscreen);
     bool initAttachments(FrameData& frameData);
     bool buildFramebuffer(FrameData& frameData);
 
 private:
+    RenderResolution _resolution;
     LightGrid _lightGrid;
     std::vector<FrameData> _framesData;
 

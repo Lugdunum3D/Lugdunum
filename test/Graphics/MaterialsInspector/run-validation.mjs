@@ -37,7 +37,7 @@ function compile(input, full, step) {
     }
     const suites = full ? ['System','Math','Graphics'] : ['Graphics'];
     const targets = ['lug-pbr-reference', ...suites.map(s => 'run'+s+'UnitTests')];
-    if (full) targets.push('lug-image-readback-tests','lug-materials-capture-tests','lug-emissive-chart-tests');
+    if (full) targets.push('lug-render-resolution-tests','lug-image-readback-tests','lug-materials-capture-tests','lug-emissive-chart-tests');
     step('compile','cmake',['--build',input,'--parallel','6','--target',...targets],{timeout:1200000});
 
     const paths = [join(input,'lib')];
@@ -59,8 +59,11 @@ function capture(input, output, ctest, step) {
     process.env.VK_LAYER_SETTINGS_PATH = output;
     ctest('graphics.image-readback',true);
     ctest('graphics.capture.disabled',true);
+    ctest('graphics.render-resolution');
+    ctest('graphics.capture.render-resolution',true);
+    ctest('graphics.capture.hdr-presentation-msaa',true);
 
-    // The six export invocations also run the corresponding windowed assertions.
+    // Seven export invocations also run the corresponding windowed assertions.
     const cwd = join(input,'samples','materials');
     const materials = join(output,'materials'), charts = join(output,'charts');
     mkdirSync(materials);
@@ -75,6 +78,10 @@ function capture(input, output, ctest, step) {
         step('chart-'+samples+'x',join(cwd,'lug-emissive-chart-tests.exe'),
             [...aa,'--export',charts],{cwd,gpu:true});
     }
+    const resolution = join(output,'resolution');
+    mkdirSync(resolution);
+    step('resolution',join(cwd,'lug-materials-capture-tests.exe'),
+        ['--hdr-presentation','--export',resolution],{cwd,gpu:true});
 }
 
 function replay(root, output, script) {
@@ -83,7 +90,12 @@ function replay(root, output, script) {
     const charts = join(root,'charts');
     if (!existsSync(charts)) throw Error('Missing chart directory '+charts);
     const html = join(output,'Materials.html');
-    script('build',sources[0],html,'--charts',charts);
+    const resolution = join(root,'resolution');
+    script('build',sources[0],html,'--charts',charts,...(existsSync(resolution) ? ['--resolution',resolution] : []));
+    if (existsSync(resolution)) {
+        script('verify-metrics');
+        script('verify-resolution',resolution,sources[0],html);
+    }
     script('verify-charts',charts,html);
     script('verify',sources[0],html);
     console.log('Verified report:',html);

@@ -32,52 +32,6 @@ namespace Render {
 
 namespace {
 
-// The normal tone mapping capture precedes ImGui. Append a copy only to the
-// test frame's GUI commands to include the inspector without changing the engine.
-class InspectorReadback {
-public:
-    InspectorReadback(const API::CommandBuffer& commands, const API::Image& image, ImageReadback& copy)
-        : _commands(commands), _image(image), _copy(copy) {
-        _active = this;
-        vkEndCommandBuffer = end;
-    }
-    ~InspectorReadback() {
-        vkEndCommandBuffer = _original;
-        _active = nullptr;
-    }
-    InspectorReadback(const InspectorReadback&) = delete;
-    InspectorReadback& operator=(const InspectorReadback&) = delete;
-
-    ImageReadback::Pixels take(const API::Fence& fence) {
-        CHECK(_recorded);
-        _copy.submitted(fence);
-        ImageReadback::Pixels result;
-        CHECK(fence.wait() && _copy.tryRead(result) == VK_SUCCESS);
-        return result;
-    }
-
-private:
-    static VKAPI_ATTR VkResult VKAPI_CALL end(VkCommandBuffer cmd) {
-        auto& self = *_active;
-        if (cmd == static_cast<VkCommandBuffer>(self._commands)) {
-            const ImageReadback::Access color{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
-            self._recorded = self._copy.record(self._commands, self._image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                                color, {VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT});
-        }
-        return self._original(cmd);
-    }
-
-    static InspectorReadback* _active;
-    const PFN_vkEndCommandBuffer _original{vkEndCommandBuffer};
-    const API::CommandBuffer& _commands;
-    const API::Image& _image;
-    ImageReadback& _copy;
-    bool _recorded{false};
-};
-
-InspectorReadback* InspectorReadback::_active = nullptr;
-
 constexpr unsigned tile = 128;
 
 void checkIdentical(const ImageReadback::Pixels& before, const ImageReadback::Pixels& after) {
@@ -276,9 +230,7 @@ struct ShadowFrameTest {
             auto& frame = gui._framesData.at(index);
             ImageReadback::Pixels pixels;
             if (capture) {
-                InspectorReadback probe(frame.commandBuffer, window.getCurrentImage(), readback);
-                CHECK(renderer.endFrame() == FrameStatus::Ready);
-                pixels = probe.take(frame.fence);
+                pixels = captureGuiFrame(window, readback);
                 if (show) checkPreviews(pixels, layers);
             } else {
                 CHECK(renderer.endFrame() == FrameStatus::Ready);

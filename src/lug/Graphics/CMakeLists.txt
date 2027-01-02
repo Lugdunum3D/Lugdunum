@@ -313,6 +313,7 @@ set(INC
 
     ${INCROOT}/Vulkan/Render/BloomPass.hpp
     ${INCROOT}/Vulkan/Render/ForwardTargets.hpp
+    ${INCROOT}/Vulkan/Render/RenderResolution.hpp
     ${INCROOT}/Vulkan/Render/ShadowMapPass.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/BufferPool.hpp
     ${INCROOT}/Vulkan/Render/BufferPool/BufferPool.inl

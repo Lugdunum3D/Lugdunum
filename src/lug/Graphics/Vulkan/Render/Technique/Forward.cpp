@@ -156,18 +156,18 @@ bool Forward::render(
     _gpuProfiler.collect(currentImageIndex, stats.gpu);
 
     const auto& viewport = _renderView.getViewport();
-    const bool offscreen = frameData.framebuffer.antialiasing != Renderer::Antialiasing::NoAA;
-    const VkOffset2D origin = offscreen ? VkOffset2D{0, 0} :
-        VkOffset2D{static_cast<int32_t>(viewport.offset.x), static_cast<int32_t>(viewport.offset.y)};
+    const auto extent = _resolution.renderExtent;
+    // Preserve fractional native viewports (e.g. half an odd-sized window).
+    // Forward+ and rasterization must use the same pixel coordinates.
+    const float width = _resolution.isScaled() ? static_cast<float>(extent.width) : viewport.extent.width;
+    const float height = _resolution.isScaled() ? static_cast<float>(extent.height) : viewport.extent.height;
 
     const auto& lights = renderQueue.getLights();
     const auto start = std::chrono::steady_clock::now();
     if (_renderView.isForwardPlusEnabled() && _renderView.isFrustumCullingEnabled() && lights.size() > 32) {
         auto camera = _renderView.getCamera();
         _lightGrid.build(lights, camera->getViewMatrix(), camera->getProjectionMatrix(),
-                         camera->getZNear(), camera->getZFar(), viewport.extent.width, viewport.extent.height);
-        _lightGrid.header.originX = static_cast<float>(origin.x);
-        _lightGrid.header.originY = static_cast<float>(origin.y);
+                         camera->getZNear(), camera->getZFar(), width, height);
     } else {
         _lightGrid.header = {};
     }
@@ -280,8 +280,8 @@ bool Forward::render(
             /* beginRenderPass.clearValues  */ {}
         };
 
-        beginRenderPass.renderArea.offset = origin;
-        beginRenderPass.renderArea.extent = {static_cast<uint32_t>(viewport.extent.width), static_cast<uint32_t>(viewport.extent.height)};
+        // Geometry, light tiles and resolves use view-local pixels. Only HDR places the result.
+        beginRenderPass.renderArea = {{0, 0}, extent};
 
         const auto& clearColor = _renderView.getClearColor();
         beginRenderPass.clearValues.resize(4);
@@ -297,25 +297,14 @@ bool Forward::render(
         const VkViewport vkViewport{
             /* vkViewport.x         */ static_cast<float>(beginRenderPass.renderArea.offset.x),
             /* vkViewport.y         */ static_cast<float>(beginRenderPass.renderArea.offset.y),
-            /* vkViewport.width     */ viewport.extent.width,
-            /* vkViewport.height    */ viewport.extent.height,
+            /* vkViewport.width     */ width,
+            /* vkViewport.height    */ height,
             /* vkViewport.minDepth  */ viewport.minDepth,
             /* vkViewport.maxDepth  */ viewport.maxDepth,
         };
 
-        const VkRect2D scissor{
-            /* scissor.offset */ {
-               static_cast<int32_t>(_renderView.getScissor().offset.x),
-               static_cast<int32_t>(_renderView.getScissor().offset.y)
-            },
-            /* scissor.extent */ {
-               static_cast<uint32_t>(_renderView.getScissor().extent.width),
-               static_cast<uint32_t>(_renderView.getScissor().extent.height)
-            }
-        };
-
         frameData.renderCmdBuffer.setViewport({vkViewport});
-        frameData.renderCmdBuffer.setScissor({scissor});
+        frameData.renderCmdBuffer.setScissor({_resolution.localScissor(getDisplayScissor())});
     }
 
     // Get the new (or old) camera descriptor set
@@ -654,43 +643,13 @@ bool Forward::render(
 
     // Resolve the image if antialiasing is enabled
     if (resolve) {
-        const VkImageResolve imageResolve = {
-            {
-                VK_IMAGE_ASPECT_COLOR_BIT,
-                0,
-                0,
-                1
-            },
-            {
-                0,
-                0,
-                0
-            },
-            {
-                VK_IMAGE_ASPECT_COLOR_BIT,
-                0,
-                0,
-                1
-            },
-            {
-                static_cast<int32_t>(viewport.offset.x),
-                static_cast<int32_t>(viewport.offset.y),
-                0
-            },
-            {
-                static_cast<uint32_t>(viewport.extent.width),
-                static_cast<uint32_t>(viewport.extent.height),
-                1
-            }
-        };
-
         const auto& fb = frameData.framebuffer;
         struct ResolvePair {
             const API::Image* src;
             const API::Image* dst;
         };
         const ResolvePair resolves[] = {
-            {&fb.skyboxImage.image, fb.swapchainImageView->getImage()},
+            {&fb.skyboxImage.image, &getBackgroundImage(currentImageIndex)},
             {&fb.sceneImage.image, &fb.sampledSceneImage.image},
             {&fb.glowImage.image, &fb.sampledGlowImage.image}
         };
@@ -724,6 +683,8 @@ bool Forward::render(
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
         frameData.renderCmdBuffer.pipelineBarrier(beforeResolve, 0, attachmentAndTransfer, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
+        constexpr VkImageSubresourceLayers color{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        const VkImageResolve imageResolve{color, {}, color, {}, {extent.width, extent.height, 1}};
         for (const auto& pair : resolves) {
             vkCmdResolveImage(
                 static_cast<VkCommandBuffer>(frameData.renderCmdBuffer),
@@ -818,7 +779,7 @@ bool Forward::init(const std::vector<API::ImageView>& imageViews) {
     }
 
     _bloomPass = std::make_unique<BloomPass>(_renderer, *_renderer.getRenderWindow(), *this, _gpuProfiler);
-    return _bloomPass->init() && rebuildFrameResources(imageViews, true) && _bloomPass->onSwapchainRecreated(true);
+    return _bloomPass->init() && configureResolution(imageViews, 1.0);
 }
 
 bool Forward::initFrameData(size_t count) {
@@ -918,22 +879,56 @@ void Forward::destroyFrameData() {
 }
 
 bool Forward::onSwapchainRecreated(const std::vector<API::ImageView>& imageViews) {
-    if (imageViews.empty() || _framesData.empty()) {
+    return !_framesData.empty() && configureResolution(imageViews, _resolution.scale);
+}
+
+bool Forward::configureResolution(const std::vector<API::ImageView>& imageViews, double scale) {
+    const auto& viewport = _renderView.getViewport();
+    if (imageViews.empty()) {
+        return false;
+    }
+    const auto& target = imageViews.front().getImage()->getExtent();
+    // Bound the floating-point view coordinates before conversion to Vulkan pixels.
+    if (!(viewport.extent.width > 0.f && viewport.extent.width <= target.width &&
+          viewport.extent.height > 0.f && viewport.extent.height <= target.height &&
+          viewport.offset.x >= 0.f && viewport.offset.x < target.width &&
+          viewport.offset.y >= 0.f && viewport.offset.y < target.height)) {
+        return false;
+    }
+    const auto next = RenderResolution::fromDisplay(
+        {static_cast<uint32_t>(viewport.extent.width), static_cast<uint32_t>(viewport.extent.height)}, scale,
+        {static_cast<int32_t>(viewport.offset.x), static_cast<int32_t>(viewport.offset.y)});
+    if (!next.fits({target.width, target.height})) {
+        LUG_LOG.error("Forward: display area outside the presentation image");
+        return false;
+    }
+    const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
+    const auto samples = ForwardTargets::sampleCount(_renderer.getAntialiasing());
+    if (!targets.supports(next.renderExtent, samples, next.isScaled())) {
+        LUG_LOG.error("Forward: unsupported {}x{} at {}x MSAA (sampled depth: {})",
+                      next.renderExtent.width, next.renderExtent.height, static_cast<uint32_t>(samples), next.isScaled());
         return false;
     }
 
-    // All images in this view share one extent and sample count.
-    const auto& first = _framesData.front().framebuffer;
-    const auto& extent = _renderView.getViewport().extent;
+    // The display can change by a pixel while the rounded internal size stays the same.
     const bool rebuildOffscreen = imageViews.size() != _framesData.size() ||
-        !static_cast<VkImage>(first.depthBuffer.image) ||
-        first.antialiasing != _renderer.getAntialiasing() ||
-        first.depthBuffer.image.getExtent().width != static_cast<uint32_t>(extent.width) ||
-        first.depthBuffer.image.getExtent().height != static_cast<uint32_t>(extent.height);
+        !static_cast<VkImage>(_framesData.front().framebuffer.depthBuffer.image) ||
+        _framesData.front().framebuffer.antialiasing != _renderer.getAntialiasing() ||
+        _resolution.renderExtent.width != next.renderExtent.width ||
+        _resolution.renderExtent.height != next.renderExtent.height || _resolution.isScaled() != next.isScaled();
 
-    return _bloomPass->releaseSwapchainResources(rebuildOffscreen) &&
-           rebuildFrameResources(imageViews, rebuildOffscreen) &&
-           _bloomPass->onSwapchainRecreated(rebuildOffscreen);
+    if (!_framesData.empty() && !_bloomPass->releaseSwapchainResources(rebuildOffscreen)) {
+        return false;
+    }
+    _resolution = next;
+    if (!rebuildFrameResources(imageViews, rebuildOffscreen) ||
+        !_bloomPass->onSwapchainRecreated(rebuildOffscreen)) {
+        // A valid first slot doesn't imply all remaining attachments survived.
+        // Force a complete rebuild on retry while retaining the requested scale.
+        _resolution.renderExtent = {};
+        return false;
+    }
+    return true;
 }
 
 // The GPU must be idle and dependent passes must have released their image bindings.
@@ -976,15 +971,9 @@ bool Forward::rebuildFrameResources(const std::vector<API::ImageView>& imageView
 
 bool Forward::initAttachments(FrameData& frameData) {
     const auto& targets = _renderer.getRenderWindow()->getForwardTargets();
-    const auto& viewport = _renderView.getViewport();
-    const VkExtent3D extent{static_cast<uint32_t>(viewport.extent.width), static_cast<uint32_t>(viewport.extent.height), 1};
+    const VkExtent3D extent{_resolution.renderExtent.width, _resolution.renderExtent.height, 1};
     const auto aa = _renderer.getAntialiasing();
     const auto samples = ForwardTargets::sampleCount(aa);
-    if (!targets.supports(extent, samples)) {
-        LUG_LOG.error("Forward::initAttachments: unsupported {}x{} at {}x MSAA", extent.width, extent.height,
-                      static_cast<uint32_t>(samples));
-        return false;
-    }
 
     auto& fb = frameData.framebuffer;
     fb.framebuffer.destroy();
@@ -1047,9 +1036,10 @@ bool Forward::initAttachments(FrameData& frameData) {
         {
             API::Builder::Image imageBuilder(_renderer.getDevice());
 
-            imageBuilder.setUsage(ForwardTargets::depthUsage);
+            imageBuilder.setUsage(_resolution.isScaled() ? ForwardTargets::sampledDepthUsage : ForwardTargets::depthUsage);
             imageBuilder.setPreferedFormats({targets.depth});
-            imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+            imageBuilder.setFeatureFlags(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                         (_resolution.isScaled() ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT : 0u));
             imageBuilder.setSampleCount(samples);
             imageBuilder.setExtent(extent);
 
@@ -1261,6 +1251,29 @@ bool Forward::initAttachments(FrameData& frameData) {
     return true;
 }
 
+VkRect2D Forward::getDisplayScissor() const {
+    const auto& rect = _renderView.getScissor();
+    if (!(rect.extent.width > 0 && rect.extent.height > 0)) return {};
+    return _resolution.displayScissor({
+        {static_cast<int32_t>(rect.offset.x), static_cast<int32_t>(rect.offset.y)},
+        {static_cast<uint32_t>(rect.extent.width), static_cast<uint32_t>(rect.extent.height)}
+    });
+}
+
+bool Forward::usesSwapchainBackground(const FrameData& frame) const {
+    // A partial view must not discard other views when its geometry pass clears attachment 0.
+    const auto& target = frame.framebuffer.swapchainImageView->getImage()->getExtent();
+    const auto clip = getDisplayScissor();
+    return _resolution.renderExtent.width == target.width && _resolution.renderExtent.height == target.height &&
+           clip.extent.width == target.width && clip.extent.height == target.height;
+}
+
+const API::ImageView* Forward::backgroundView(const FrameData& frame) const {
+    const auto& fb = frame.framebuffer;
+    return !usesSwapchainBackground(frame) || fb.antialiasing != Renderer::Antialiasing::NoAA
+        ? &fb.skyboxImage.imageView : fb.swapchainImageView;
+}
+
 bool Forward::buildFramebuffer(FrameData& frameData) {
     auto baseId = Pipeline::getModelBaseId();
     auto extra = baseId.getModelExtraPart();
@@ -1274,7 +1287,7 @@ bool Forward::buildFramebuffer(FrameData& frameData) {
 
     API::Builder::Framebuffer builder(_renderer.getDevice());
     builder.setRenderPass(pipeline->getPipelineAPI().getRenderPass());
-    builder.addAttachment(fb.antialiasing == Renderer::Antialiasing::NoAA ? fb.swapchainImageView : &fb.skyboxImage.imageView);
+    builder.addAttachment(backgroundView(frameData));
     builder.addAttachment(&fb.sceneImage.imageView);
     builder.addAttachment(&fb.glowImage.imageView);
     builder.addAttachment(&fb.depthBuffer.imageView);
@@ -1307,6 +1320,15 @@ const API::ImageView& Forward::getGlowOffscreenImageView(uint32_t currentImageIn
     }
 
     return _framesData[currentImageIndex].framebuffer.glowImage.imageView;
+}
+
+const API::Image& Forward::getBackgroundImage(uint32_t currentImageIndex) const {
+    const auto& frame = _framesData[currentImageIndex];
+    const auto& fb = frame.framebuffer;
+    if (usesSwapchainBackground(frame)) {
+        return *fb.swapchainImageView->getImage();
+    }
+    return fb.antialiasing == Renderer::Antialiasing::NoAA ? fb.skyboxImage.image : fb.sampledSkyboxImage.image;
 }
 
 const API::Image& Forward::getSceneOffscreenImage(uint32_t currentImageIndex) const {

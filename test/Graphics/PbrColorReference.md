@@ -47,7 +47,7 @@ Use [run-validation.mjs](MaterialsInspector/run-validation.mjs) from the reposit
 | Mode | Input | What runs |
 |---|---|---|
 | `--cpu-only` (default) | Configured Ninja build | Graphics unit tests, C++ exposure reference, JavaScript comparison and synthetic resolve checks |
-| `--full` | Configured Ninja build and desktop Vulkan session | CPU checks, System and Math tests, eight Vulkan checks, fresh exports and offline verification |
+| `--full` | Configured Ninja build and desktop Vulkan session | CPU checks, System and Math tests, eleven Vulkan checks, fresh exports and offline verification |
 | `--offline` | Directory containing a previous export set | Rebuild and verify the report directly from the saved bytes, with no compiler, window or GPU |
 
 ### Prepare a Windows x64 build
@@ -71,9 +71,9 @@ For `--full`, make `VK_LAYER_KHRONOS_validation` discoverable. If it was unpacke
 node test\Graphics\MaterialsInspector\run-validation.mjs build --full
 ```
 
-Each invocation prints a fresh output directory. Compiled runs default to `<build>\pbr-validation`, offline runs to `build\pbr-validation` under the current directory. Use `--output "D:\Lug reports"` to choose a different parent. A full run contains `materials\`, `charts\`, `exposure.csv`, per-step logs, `validation.json` and `Materials.html`. Keep generated artifacts outside version control.
+Each invocation prints a fresh output directory. Compiled runs default to `<build>\pbr-validation`, offline runs to `build\pbr-validation` under the current directory. Use `--output "D:\Lug reports"` to choose a different parent. A full run contains `materials\`, `charts\`, `resolution\`, `exposure.csv`, per-step logs, `validation.json` and `Materials.html`. Keep generated artifacts outside version control.
 
-To replay the same pixels, replace `full-XXXXXX` with the directory printed by the full run. The two input directories must be siblings. Manual exports may use `captures\` in place of `materials\`. Providing both names is ambiguous. For the 18 Materials views alone, use the [standalone generator](#offline-materials-inspector).
+To replay the same pixels, replace `full-XXXXXX` with the directory printed by the full run. Keep `materials` and `charts` in the same parent directory. If a sibling `resolution` folder is present, replay also verifies all eight presentation captures. Manual exports may use `captures\` in place of `materials\`. Providing both names is ambiguous. For the 18 Materials views alone, use the [standalone generator](#offline-materials-inspector).
 
 ```bat
 node test\Graphics\MaterialsInspector\run-validation.mjs build\pbr-validation\full-XXXXXX --offline
@@ -97,7 +97,7 @@ This independent step opens both reports. It checks chart histograms, A/B contro
 
 ### Interpret a run
 
-`validation.json` records the selected mode, input, output and step results. A full run executes the readback and disabled-capture checks through CTest. It runs the other six Vulkan tests directly with `--export` so the checked frames are the ones embedded in the report.
+`validation.json` records the selected mode, input, output and step results. A full run executes the readback and disabled-capture checks through CTest. It runs seven Vulkan tests directly with `--export`. The full HTML embeds all 30 captures. The resolution tab reuses the existing two native 1× grid views.
 
 | Exit code | Meaning | What to inspect |
 |---|---|---|
@@ -106,8 +106,8 @@ This independent step opens both reports. It checks chart histograms, A/B contro
 | 77 | Required GPU check skipped, campaign incomplete | Surface transfer-source support and the skipped check's log |
 
 - **CPU** — Compare 42,713 reference rows across 121 exposures. Require identical final byte codes and scaled intermediate error at most 1e−12.
-- **GPU** — Require confirmed synchronization validation in all eight runs. Validation errors, `VUID-` and `SYNC-HAZARD` fail the campaign. Warnings remain in the logs for review.
-- **Replay** — Verify 18 Materials captures and four charts from the same GPU and driver using the fixed 0 EV curve. A difference greater than one code in any RGB channel fails even if it agrees with the exported error count. Check `verify.log` and `verify-charts.log` for pixel counts and errors.
+- **GPU** — Require confirmed synchronization validation in all nine GPU runs. Validation errors, `VUID-` and `SYNC-HAZARD` fail the campaign. Warnings remain in the logs for review.
+- **Replay** — Verify 18 Materials captures and four charts from the same GPU and driver using the fixed 0 EV curve. A difference greater than one code in any RGB channel fails even if it agrees with the exported error count. Check `verify.log` and `verify-charts.log` for pixel counts and errors. `verify-resolution.log` reports the [eight presentation cases](#resolution-aware-exports) separately.
 - **MSAA** — Check the resolve against neighboring stored colors before applying the tone curve. Allow either adjacent binary16 value when a mean requires rounding. The legacy UNORM8 replay accepts either code at a half step. Unknown sample positions disable the 50/50 prediction.
 
 The following sections describe the individual checks and manual commands for isolating failures.
@@ -179,11 +179,11 @@ The tests cover the grid and textured sphere with bloom on and off, single sampl
 
 ## Full-frame composition and export
 
-Use `request(ToneMappingCapture::Mode::WithBackground)` to also read `frame.background`. It contains the resolved destination immediately before the tone mapping pass overwrites it. Its RGB values track the sky or clear color in UNORM, with black under opaque geometry. All three copies belong to the same frame and share a fence. Plain `request()` leaves this plane empty.
+Use `request(ToneMappingCapture::Mode::WithBackground)` to also read `frame.background`. It contains the resolved background at render resolution. This image can be separate from the presentation target. Its RGB values track the sky or clear color in UNORM, with black under opaque geometry. All three copies belong to the same frame and share a fence. Plain `request()` leaves this plane empty.
 
 The [full-frame check](Vulkan/MaterialsCaptureReport.hpp) applies the CPU curve to each RGB channel of `before` at 0 EV, then clamps and rounds to UNORM8. New manifests set backgroundInScene to true. Without that flag the inspector reproduces the legacy additive blend. With bloom enabled, the measured input already includes bloom. The test checks composition independently of lighting, bloom generation and ImGui.
 
-The test fails if any pixel differs by more than one code in any RGB channel. It also counts how many pixels would fail if the background were added again. A destination between black and the clear color identifies partially covered pixels in this scene. The reference uses the resolved HDR value even at these edges.
+At native resolution the test fails if any pixel differs by more than one code in any RGB channel. It also counts how many pixels would fail if the background were added again. A destination between black and the clear color identifies partially covered pixels in this scene. The reference uses the resolved HDR value even at these edges.
 
 CTest keeps the results in memory. To save the data for offline inspection, use the same DLL paths and validation environment, then run these commands from the repository root. Use a fresh output directory for each run because the names are deterministic.
 
@@ -201,6 +201,50 @@ The four runs produce 18 JSON manifests covering eight home views and five orbit
 - `before.raw`, `background.raw` and `after.raw` retain the native bytes, including alpha. Read each numeric `vkFormat` separately. Format 44 is BGRA8 UNORM, 37 is RGBA8 UNORM and 97 is RGBA16 float.
 - `reference.rgb8` is the CPU prediction in RGB channel order. `error.r8` stores the largest absolute channel difference per pixel without amplification.
 - `stats.exact` counts pixels with identical RGB. `overOne` and `partialOverOne` count pixels above tolerance in the entire frame and on silhouettes respectively. `sumAbsoluteError` sums absolute errors over all three channels.
+
+## Resolution-aware exports
+
+Version 2 records `renderExtent` for the linear input and `displayExtent` for the entire output. The top-level `width` and `height` mirror the latter. `displayArea` is a rectangle in output pixels from the top left. Compare `renderExtent` to the size of this rectangle to determine `upscaling` (`native` or `bilinear`). A native inset can occupy only a fraction of the output. Each plane has its own width, height and tightly packed byte count.
+
+| Planes | Dimensions |
+|---|---|
+| `before`, `background` | Render extent |
+| `after` | Full display extent, before ImGui |
+| `reference`, `error` | Display area, starting at local (0, 0) |
+
+The [reader](MaterialsInspector/pixels.mjs) treats version 1 as native full-frame. It preserves the original composition rule, including additive backgrounds for old captures without `backgroundInScene`. Charts use the same layout metadata and retain their three original planes and CRC32 checks.
+
+To export only the presentation cases, use a fresh directory in the Materials build folder. Run the last command from the repository root.
+
+```bat
+cd build\samples\materials
+mkdir resolution
+lug-materials-capture-tests.exe --hdr-presentation --export resolution
+cd ..\..\..
+node test\Graphics\MaterialsInspector\verify-resolution.mjs build\samples\materials\resolution
+```
+
+The test renders at 960 × 540, 853 × 480 and 640 × 360 with and without bloom for a 1280 × 720 output. Two more cases map 640 × 360 and 320 × 180 to a 640 × 360 inset at (320, 180). The offline verifier recomputes clamped bilinear samples at pixel centers in linear HDR, then applies the tone curve. It compares against the GPU within the view only.
+
+`stats.overOne` counts pixels exceeding one code relative to the ideal filter. For each such channel, `subTexelPrecisionBits` determines the neighboring representable weights on both axes. The four combinations bound the filtered value. `stats.outsideChannels` counts channels outside this range after tone mapping and a one-code rounding allowance. Any such channel fails verification. The native Materials edge and double-add diagnostics apply only to the original full-frame cases.
+
+### Compare render resolutions
+
+The validation campaign builds this report automatically. For manual exports from the same run, include the presentation directory.
+
+```bat
+node test\Graphics\MaterialsInspector\build.mjs build\samples\materials\captures build\Materials.html --charts build\samples\materials\charts --resolution build\samples\materials\resolution
+```
+
+**Résolution** opens on the 1× grid at 1280 × 720 versus 853 × 480. Select A and B independently, toggle bloom, drag the split, zoom with the wheel and pan by dragging the enlarged image. Use **Écart maximal** to inspect a peak or Shift-drag to measure a region. **Vue décalée** compares the two inset captures without bloom. **Voir le cadre** includes B's outer frame for context. Measurements and probe coordinates remain local to the inset.
+
+- **Qualité** compares GPU outputs at 0 EV. The error view displays absolute RGB differences multiplied by the selected gain. The gain does not change the measurements.
+- **Calcul** compares GPU B to its own CPU reference at 0 EV. The probe shows B's four clamped HDR texels, ideal bilinear weights and linear result before tone mapping.
+- **Entrée HDR** previews the raw linear input of B, clipped to [0, 1] and enlarged with nearest sampling. Its numerical values remain available in the probe. The scores still describe the two SDR outputs.
+
+MAE and RMSE use all RGB8 channel samples. PSNR uses a peak of 255. P95 and P99 use nearest ranks on the maximum absolute channel difference per pixel. SSIM uses Rec. 709 luma on SDR codes, population moments and disjoint 8 × 8 blocks clipped to the selection, weighted by pixel count. Constants are (0.01 × 255)² and (0.03 × 255)². The common clear color can dominate whole-view statistics. Inspect a silhouette or highlight separately.
+
+Use the X and Y fields for an exact pixel or step through neighboring pixels with the arrow keys on the image. Wheel zoom preserves a pinned probe, including when zooming outside the inset. Only the selected pair is decoded in this mode. Replay checks every embedded presentation plane against its export. Older reports without a resolution directory keep the native inspector. Early v2 exports with a different grid clear color still undergo numerical verification. The generator warns and omits the resolution tab when the upper-left background samples disagree.
 
 ## Offline Materials inspector
 

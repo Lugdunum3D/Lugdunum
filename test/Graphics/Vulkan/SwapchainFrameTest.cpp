@@ -24,6 +24,52 @@ namespace Render {
 
 namespace {
 
+// Tone mapping captures precede ImGui. Read the final presentation image
+// after the test frame's GUI draws without changing the engine.
+class GuiReadback {
+public:
+    GuiReadback(const API::CommandBuffer& commands, const API::Image& image, ImageReadback& copy)
+        : _commands(commands), _image(image), _copy(copy) {
+        _active = this;
+        vkEndCommandBuffer = end;
+    }
+    ~GuiReadback() {
+        vkEndCommandBuffer = _original;
+        _active = nullptr;
+    }
+    GuiReadback(const GuiReadback&) = delete;
+    GuiReadback& operator=(const GuiReadback&) = delete;
+
+    ImageReadback::Pixels take(const API::Fence& fence) {
+        CHECK(_recorded);
+        _copy.submitted(fence);
+        ImageReadback::Pixels result;
+        CHECK(fence.wait() && _copy.tryRead(result) == VK_SUCCESS);
+        return result;
+    }
+
+private:
+    static VKAPI_ATTR VkResult VKAPI_CALL end(VkCommandBuffer cmd) {
+        auto& self = *_active;
+        if (cmd == static_cast<VkCommandBuffer>(self._commands)) {
+            const ImageReadback::Access color{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+            self._recorded = self._copy.record(self._commands, self._image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                                color, {VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT});
+        }
+        return self._original(cmd);
+    }
+
+    static GuiReadback* _active;
+    const PFN_vkEndCommandBuffer _original{vkEndCommandBuffer};
+    const API::CommandBuffer& _commands;
+    const API::Image& _image;
+    ImageReadback& _copy;
+    bool _recorded{false};
+};
+
+GuiReadback* GuiReadback::_active = nullptr;
+
 // Narrow the reported range within the driver's limits for one recreation.
 // Never synthesize successful acquisitions, images or synchronization signals.
 class SurfaceProbe {
@@ -115,6 +161,13 @@ SurfaceProbe* SurfaceProbe::active = nullptr;
 
 // Isolate per-pass allocation checks from the full beginFrame integration tests.
 struct SwapchainFrameTest {
+    static ImageReadback::Pixels capture(Window& window, ImageReadback& readback) {
+        auto& frame = window._guiInstance._framesData.at(window._currentImageIndex);
+        GuiReadback probe(frame.commandBuffer, window.getCurrentImage(), readback);
+        CHECK(window._renderer.endFrame() == FrameStatus::Ready);
+        return probe.take(frame.fence);
+    }
+
     static bool replace(Window& window, uint32_t minimum, const RebindFrames& rebind) {
         SwapchainConfig config;
         CHECK(window.prepareSwapchain(config) == FrameStatus::Ready);
@@ -262,6 +315,10 @@ struct SwapchainFrameTest {
         return transitions != 0;
     }
 };
+
+ImageReadback::Pixels captureGuiFrame(Window& window, ImageReadback& readback) {
+    return SwapchainFrameTest::capture(window, readback);
+}
 
 } // Render
 } // Vulkan

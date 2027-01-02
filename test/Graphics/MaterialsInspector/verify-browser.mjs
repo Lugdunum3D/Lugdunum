@@ -69,9 +69,100 @@ async function fit() {
         'Horizontal overflow at '+await evaluate('innerWidth'));
 }
 
+async function checkResolution() {
+    const loaded='document.getElementById("resStatus").hidden && document.getElementById("resPanel").getAttribute("aria-busy")==="false"';
+    const select = async (id,value)=>{
+        await evaluate('(()=>{const el=document.getElementById("'+id+'");el.value="'+value+'";el.dispatchEvent(new Event("change"));})()');
+        await ready(loaded);
+    };
+    const score = () => evaluate('Array.from(document.querySelectorAll("#resScores>div:first-child span"),e=>e.lastChild.textContent)');
+    const drag = async (start,end,modifiers=0)=>{
+        const {x,y,width,height}=await evaluate('document.getElementById("resImage").getBoundingClientRect().toJSON()');
+        for (const type of ['mousePressed','mouseMoved','mouseReleased']) {
+            const [u,v]=type==='mousePressed'?start:end;
+            await send('Input.dispatchMouseEvent',{type,x:x+width*u,y:y+height*v,button:'left',clickCount:1,modifiers});
+        }
+    };
+    await ready(loaded);
+    const baseline=await score();
+    assert.equal(await evaluate('document.getElementById("resB").value'),'853');
+    assert.equal(await evaluate('document.querySelectorAll("#resTaps tr").length'),4);
+    const probe = await evaluate(`Array.from(document.querySelectorAll("#resPair canvas"),c=>{
+        const pixel=c.getContext('2d').getImageData(15,8,1,1).data;
+        return Array.from(pixel.slice(0,3));
+    })`);
+    assert.equal(Math.max(...probe[0].map((v,i)=>Math.abs(v-probe[1][i]))),Number(baseline.at(-1)));
+    await drag([.5,.5],[.72,.5]);
+    assert.equal(await evaluate('document.getElementById("resLine").getAttribute("aria-valuenow")'),'72');
+    await drag([.2,.2],[.4,.4],8);
+    assert.equal(await evaluate('document.getElementById("resScores").children.length'),2);
+    await click('resClear');
+    await click('resPeak');
+    assert.equal(await evaluate('document.getElementById("resFit").textContent'),'8×');
+    await click('resFit');
+    await click('resSwap');
+    await ready(loaded);
+    assert.deepEqual(await score(),baseline);
+    await click('resSwap');
+    await ready(loaded);
+    await click('resDiff');
+    await select('resGain',16);
+    await click('resDiff');
+    for (const width of [320,390,768,1280,1920]) {
+        await resize(width);
+        await fit();
+        assert.ok(await evaluate('Array.from(document.querySelectorAll("#resTaps td")).every(c=>c.scrollWidth<=c.clientWidth)'));
+    }
+    for (const bloom of [false,true]) {
+        if (bloom) await click('resBloom');
+        await select('resMode','math');
+        for (const size of [1280,960,853,640]) {
+            await select('resB',size);
+            assert.ok(Number((await score()).at(-1))<=1);
+        }
+    }
+    await select('resMode','hdr');
+    assert.ok(await evaluate('document.getElementById("resDiff").disabled'));
+    await select('resMode','quality');
+    await click('resInset');
+    await ready(loaded);
+    const inset=await score();
+    assert.equal(inset[0].replace(/\D/g,''),'230400');
+    await click('resFull');
+    assert.deepEqual(await score(),inset);
+    assert.equal(await evaluate('document.getElementById("resImage").width'),1280);
+    await select('resX',0);
+    await select('resY',0);
+    assert.ok(await evaluate('document.getElementById("resPrecision").textContent.includes("(320, 180)")'));
+    assert.ok(await evaluate('Array.from(document.querySelectorAll("#resTaps td:first-child")).every(t=>t.textContent==="0 0")'));
+    for (const u of [.05,.7]) {
+        await evaluate(`(()=>{const c=document.getElementById("resImage"),r=c.getBoundingClientRect();
+            c.dispatchEvent(new WheelEvent("wheel",{clientX:r.x+${u}*r.width,clientY:r.y+r.height/2,
+                deltaY:-100,bubbles:true,cancelable:true}));})()`);
+        assert.equal(await evaluate('document.getElementById("resFit").textContent'),'2×');
+        assert.ok(await evaluate('document.getElementById("resPrecision").textContent.includes("(320, 180)")'));
+        await click('resFit');
+    }
+    await select('resB',640);
+    assert.equal((await score()).at(-1),'0');
+    await evaluate('for(const id of ["resHome","resInset","resHome"]) document.getElementById(id).click()');
+    await ready(loaded);
+    assert.deepEqual(await score(),baseline);
+    await click('grid');
+    await ready('document.getElementById("resPanel").hidden && document.getElementById("stage").dataset.capture?.startsWith("grid-")');
+    await click('resolution');
+    await ready(loaded);
+    assert.deepEqual(await score(),baseline);
+    console.log('PASS multiresolution views, bloom, ROI, split, HDR, peak, inset, navigation and responsive layouts');
+}
+
 async function checkCharts() {
     const loaded = 'document.getElementById("chartContent")?.hidden === false';
     await open(report);
+    if (await evaluate('!!document.getElementById("resolution-manifest")')) {
+        await checkResolution();
+        await click('chart');
+    }
     await ready(loaded);
     for (const aa of ['noAA','msaa4']) {
         await click(aa);

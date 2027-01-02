@@ -13,9 +13,7 @@ ToneMappingCapture::ToneMappingCapture(const API::Device& device) : _before{devi
 void ToneMappingCapture::configure(const API::Image& input, const API::Image& output) {
     // Recreation runs with the device idle. Keep an unread frame at its original size.
     collect();
-    _supported = ImageReadback::supports(input) && ImageReadback::supports(output) &&
-                 input.getExtent().width == output.getExtent().width &&
-                 input.getExtent().height == output.getExtent().height;
+    _supported = ImageReadback::supports(input) && ImageReadback::supports(output);
     if (!_supported && _state == State::Requested) {
         _state = State::Failed;
     }
@@ -31,7 +29,7 @@ bool ToneMappingCapture::request(Mode mode) {
 }
 
 bool ToneMappingCapture::recordBefore(const API::CommandBuffer& commands, const API::Image& image,
-                                      const API::Image& target) {
+                                      const API::Image& background) {
     if (_state != State::Requested) {
         return false;
     }
@@ -44,24 +42,24 @@ bool ToneMappingCapture::recordBefore(const API::CommandBuffer& commands, const 
 
     _complete = true;
     if (_mode == Mode::WithBackground) {
-        // The destination was written by Forward or its MSAA resolve. Restore
-        // it for the HDR pass's attachment load and additive blend.
+        // Forward or its MSAA resolve wrote the background. It can alias the HDR destination.
         const ImageReadback::Access producer{
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
         };
-        const ImageReadback::Access blend{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                          VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
-        _complete = _background.record(commands, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, producer, blend);
+        const ImageReadback::Access attachment{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                              VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+        _complete = _background.record(commands, background, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, producer, attachment);
     }
     return true;
 }
 
-void ToneMappingCapture::recordAfter(const API::CommandBuffer& commands, const API::Image& image) {
+void ToneMappingCapture::recordAfter(const API::CommandBuffer& commands, const API::Image& image, VkRect2D displayArea) {
     const ImageReadback::Access write{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
     const ImageReadback::Access next{VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                                      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
     if (_complete) {
+        _frame.displayArea = displayArea;
         _complete = _after.record(commands, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, write, next);
     }
 }

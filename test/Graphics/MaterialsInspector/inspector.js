@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const manifest = JSON.parse($('manifest').textContent);
 const chartManifest = JSON.parse($('chart-manifest')?.textContent ?? '[]');
+let resolutionActive = false;
 const fmt = (v, digits = 0) => v.toLocaleString('fr-FR', {maximumFractionDigits: digits, minimumFractionDigits: digits});
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const press = (id, value) => $(id).setAttribute('aria-pressed', String(value));
@@ -194,8 +195,8 @@ function setStats() {
 
 function controls() {
     const allowed = scene === 'iron' && !bloom;
-    press('grid', !lab && scene === 'grid');
-    press('iron', !lab && scene === 'iron');
+    press('grid', !resolutionActive && !lab && scene === 'grid');
+    press('iron', !resolutionActive && !lab && scene === 'iron');
     press('one', samples === 1);
     press('four', samples === 4);
     $('bloom').checked = bloom;
@@ -236,6 +237,7 @@ async function selectFrame() {
         while (!current || current.m !== manifest[wanted]) {
             const index = wanted;
             const decoded = await decode(index);
+            if (resolutionActive) return;
             if (wanted !== index) continue;
             current = decoded;
             const {width, height} = current.m;
@@ -399,7 +401,7 @@ stage.addEventListener('wheel',e => {
 
 const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
 document.addEventListener('keydown', e => {
-    if (lab || e.ctrlKey || e.metaKey || e.altKey || $('guide').open || e.target.matches('input,select')) return;
+    if (resolutionActive || lab || e.ctrlKey || e.metaKey || e.altKey || $('guide').open || e.target.matches('input,select')) return;
     const key = e.key.toLowerCase();
     if (e.target === $('divider') && ['ArrowLeft','ArrowRight','End','Home'].includes(e.key)) {
         split = key === 'home' ? 0 : key === 'end' ? 1 : clamp(split+arrows[e.key][0]*.01,0,1);
@@ -424,6 +426,7 @@ function startInspector() {
     setupEV();
     sources(...previousModes);
     setZoom(1);
-    if (chartManifest.length) showLab(true);
+    if ($('resolution-manifest')) setupResolution();
+    else if (chartManifest.length) showLab(true);
     else selectFrame();
 }
