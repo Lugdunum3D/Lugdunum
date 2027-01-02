@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
     InputManager input;
     auto& map = input.getActionMap();
     for (auto name : {
+        "Application.Quit",
         "Camera.MoveForward", "Camera.MoveBackward", "Camera.MoveLeft", "Camera.MoveRight",
         "Camera.MoveUp", "Camera.MoveDown", "Camera.CaptureMouse", "Camera.ReleaseMouse",
         "Renderer.PreviousDisplayMode", "Renderer.NextDisplayMode", "Renderer.ToggleBloom",
@@ -43,6 +44,7 @@ int main(int argc, char** argv) {
     }) {
         CHECK(map.registerAction(name));
     }
+    const auto quit = map.getActionId("Application.Quit");
     const auto forward = map.getActionId("Camera.MoveForward");
     const auto bloom = map.getActionId("Renderer.ToggleBloom");
     CHECK(forward == map.registerAction("Camera.MoveForward"));
@@ -82,7 +84,13 @@ int main(int argc, char** argv) {
     CHECK(!input.isDown(forward) && !input.wasPressed(forward) && !input.wasReleased(forward));
     input.processEvent(key(Type::KeyPressed, Key::B));
     CHECK(!input.wasPressed(bloom));
+    input.processEvent(key(Type::KeyPressed, Key::Escape));
+    input.processEvent(key(Type::KeyReleased, Key::Escape));
+    CHECK(!input.wasPressed(quit));
     input.setKeyboardCaptured(false);
+    input.processEvent(key(Type::KeyPressed, Key::Escape));
+    input.processEvent(key(Type::KeyReleased, Key::Escape));
+    CHECK(input.wasPressed(quit) && !input.isDown(quit));
     input.processEvent(key(Type::KeyPressed, Key::Up, Scan::Unknown, true));
     CHECK(!input.isDown(forward));
     input.processEvent(key(Type::KeyReleased, Key::Up));

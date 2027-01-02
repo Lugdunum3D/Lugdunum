@@ -31,6 +31,7 @@ private:
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Scene::Scene> _scene;
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Texture> _texture;
     lug::Core::FreeMovement _cameraMover;
+    lug::Core::Input::ActionId _quit;
     lug::Core::Input::ActionId _previousDisplayMode;
     lug::Core::Input::ActionId _nextDisplayMode;
     lug::Core::Input::ActionId _toggleBloom;

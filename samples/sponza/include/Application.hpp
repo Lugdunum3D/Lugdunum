@@ -31,6 +31,7 @@ private:
     lug::Graphics::Resource::SharedPtr<lug::Graphics::Render::Light> _sun;
     lug::Graphics::Scene::Node* _camera{nullptr};
     lug::Core::FreeMovement _cameraMover;
+    lug::Core::Input::ActionId _quit;
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleBloom;
     lug::Core::Input::ActionId _toggleGui;

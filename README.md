@@ -106,21 +106,35 @@ To reuse an existing SDK Git checkout, add `-DLUG_FSR_SDK_DIR=C:/path/to/Fidelit
 
 CMake copies `amd_fidelityfx_vk.dll` and `LICENSE-FidelityFX.txt` to the engine and sample output directories. The Vulkan renderer loads the DLL from the executable directory. If the DLL or a required GPU capability is missing, the renderer continues on the selected GPU with FSR unavailable. On a compatible GPU, the headless test verifies the provider version and creates and destroys an FSR 3.1.4 context before and after device recreation. Samples use their native resolution by default.
 
-Try the same camera at native resolution, with a bilinear upscale (`--bilinear`) and with temporal reconstruction (`--fsr-quality`). For example, run these from the repository root after building the samples.
+Hello, Materials and Sponza accept `--1080p` to open a borderless 1920 × 1080 window. On its own, this renders at native 1080p. Add `--fsr-quality` or `--bilinear` to render at 1280 × 720 and upscale to 1920 × 1080. Without `--1080p`, Materials and Sponza open at 1280 × 720 and Hello opens at 800 × 600 (1280 × 720 for reference views).
+
+Start at the repository root and run each executable **from its own sample directory** so it can find its shaders and assets. These commands use the `build/fsr` directory configured above.
 
 ```bat
-build\fsr\samples\materials\materials.exe --fsr-quality
-build\fsr\samples\hello\hello.exe --bilinear
-build\fsr\samples\sponza\sponza.exe --night --fsr-quality
+pushd build\fsr\samples\sponza
+.\sponza.exe --night --fsr-quality --1080p
+popd
+
+pushd build\fsr\samples\materials
+.\materials.exe --1080p --fsr-quality
+popd
+
+pushd build\fsr\samples\hello
+.\hello.exe --1080p --bilinear
+popd
 ```
 
-Both switches use single-sample rendering at two thirds of the display size on each axis (853 × 480 at 1280 × 720). They start with bloom off and enable GPU timings. Only the bilinear path can turn bloom back on. Bilinear works without the AMD SDK. Quality requires the FSR provider, sampled D32 depth and an internal image of at least 2 × 2 pixels. Requesting it on an unsupported configuration fails at initialization. It adds subpixel jitter and rigid motion vectors and reconstructs HDR before tone mapping. The overlay includes the reconstruction time in Forward. These switches cannot be combined with benchmark presets, MSAA, alpha-to-coverage or the PEX preset. They do not enable frame generation.
+Both upscaling modes use single-sample rendering at two thirds of the display size on each axis (853 × 480 at 1280 × 720). They start with bloom off and enable GPU timings. Only the bilinear path can turn bloom back on. Neither mode can be combined with benchmark presets, MSAA, alpha-to-coverage or the PEX preset.
+
+Bilinear works without the AMD SDK. Quality requires the FSR provider, sampled D32 depth and an internal image of at least 2 × 2 pixels. Requesting it on an unsupported configuration fails at initialization. It adds subpixel jitter and rigid motion vectors and reconstructs HDR before tone mapping. The overlay includes the reconstruction time in Forward. Neither mode enables frame generation.
 
 When integrating cameras, call `View::resetTemporalHistory()` on cuts. Camera replacement, resolution changes and view recreation reset history automatically. The current path supports opaque and cutout geometry, rigid transforms and skybox rotation. It has no reactive mask for animated materials.
 
 ### 5. Build and run a sample
 
 Choose [Triangle](#triangle), [Hello](#hello), [Materials](#materials), [Stress](#stress) or [Sponza](#sponza) and run its commands from the repository root. Each target builds the five engine libraries, compiles the shaders and copies the runtime resources. Use `pushd` so the executable can find its `shaders` directory. After closing the window, use `popd` to return to the repository root.
+
+Press **Esc** to quit an interactive Hello, Materials or Sponza session, including in borderless mode. To remap it, set `Quit` under `[Application]` in the sample's local input file. When an ImGui field has keyboard focus, Esc cancels the edit first.
 
 #### Triangle
 

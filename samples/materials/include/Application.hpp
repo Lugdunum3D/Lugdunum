@@ -78,6 +78,7 @@ private:
     lug::Math::Mat4x4f _framedView;
     float _viewportAspect{1.f};
     lug::Core::FreeMovement _cameraMover;
+    lug::Core::Input::ActionId _quit;
     lug::Core::Input::ActionId _resetCamera;
     lug::Core::Input::ActionId _toggleGui;
     RenderStatsOverlay _overlay;

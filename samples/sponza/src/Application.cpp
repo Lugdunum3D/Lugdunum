@@ -11,9 +11,6 @@
 #include <lug/Graphics/Vulkan/Renderer.hpp>
 #include <lug/Graphics/Vulkan/Render/Window.hpp>
 #include <lug/System/Logger/Logger.hpp>
-#if defined(LUG_SYSTEM_WINDOWS)
-#include <windows.h>
-#endif
 
 Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
     auto& window = getRenderWindowInfo().windowInitInfo;
@@ -28,7 +25,11 @@ Application::Application() : lug::Core::Application{{"Sponza", {0, 1, 0}}} {
 }
 
 bool Application::init(int argc, char* argv[]) {
-    if (!samples::parseUpscaling(argc, argv, getGraphicsInfo().rendererInitInfo)) return false;
+    bool fullHD = false;
+    if (!samples::parseDisplayOptions(argc, argv, getGraphicsInfo().rendererInitInfo, fullHD)) return false;
+    if (fullHD) {
+        samples::setBorderlessResolution(getRenderWindowInfo().windowInitInfo, fullHD);
+    }
     const bool alphaToCoverage = argc == 2 && std::string(argv[1]) == "--alpha-to-coverage";
     if (alphaToCoverage) {
         getGraphicsInfo().rendererInitInfo.antialiasing = lug::Graphics::Renderer::Antialiasing::MSAA4X;
@@ -43,22 +44,13 @@ bool Application::init(int argc, char* argv[]) {
     } else if (argc > 1) {
         SampleBenchmark::Options options;
         if (!SampleBenchmark::parseOptions(argc, argv, options) || (!options.lights && !options.postProcess && !options.culling && options.shadows == SampleBenchmark::Shadows::None && options.inspectorModes.empty())) {
-            LUG_LOG.error("Usage: sponza [--bounds | --night | --alpha-to-coverage | (--benchmark-lights[-quick] [--no-forward-plus] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]]");
+            LUG_LOG.error("Usage: sponza [--1080p] [--bounds | --night] [--bilinear | --fsr-quality] or sponza [--1080p] --alpha-to-coverage");
+            LUG_LOG.error("Benchmarks: sponza (--benchmark-lights[-quick] [--no-forward-plus] [--1080p] [--msaa4x] | --benchmark-postprocess[-quick] [--msaa4x] | --benchmark-culling[-quick] | --benchmark-shadows[-quick] | --benchmark-shadow-filtering[-quick] | --benchmark-shadow-cascades[-quick] | --benchmark-shadow-sampling[-quick] | --benchmark-inspector[-quick] A|BCDEF) [--vsync]");
             return false;
         }
         _night = options.lights;
-#if defined(LUG_SYSTEM_WINDOWS)
-        // Request physical pixels even on a desktop with display scaling.
         if (options.lights) {
-            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        }
-#endif
-        if (options.lights) {
-            // Keep the client extent independent of the desktop's scaled window borders.
-            auto& window = getRenderWindowInfo().windowInitInfo;
-            window.style = lug::Window::Style::None;
-            window.width = options.fullHD ? 1920 : 1280;
-            window.height = options.fullHD ? 1080 : 720;
+            samples::setBorderlessResolution(getRenderWindowInfo().windowInitInfo, options.fullHD);
         }
         _benchmark = std::make_unique<SampleBenchmark>(options);
         getGraphicsInfo().rendererInitInfo.gpuProfiling = _benchmark->usesTimings();
@@ -110,6 +102,7 @@ bool Application::init(int argc, char* argv[]) {
 
     _cameraMover.setEventSource(*getWindow(), getInput());
     auto& actions = getInput().getActionMap();
+    _quit = actions.registerAction("Application.Quit");
     _resetCamera = actions.registerAction("Camera.Reset");
     _toggleBloom = actions.registerAction("Renderer.ToggleBloom");
     _toggleGui = actions.registerAction("Debug.ToggleGui");
@@ -217,6 +210,10 @@ void Application::onFrame(const lug::System::Time& elapsedTime) {
     _overlay.record(stats);
 
     const auto& input = getInput();
+    if (input.wasPressed(_quit)) {
+        close();
+        return;
+    }
     if (input.wasPressed(_toggleBloom)) {
         auto* renderer = _graphics.getRenderer();
         renderer->isBloomEnabled(!renderer->isBloomEnabled());
@@ -274,7 +271,8 @@ void Application::drawOverlay() {
                                    "B               Toggle bloom\n"
                                    "F3              Toggle overlay\n"
                                    "F4              Toggle bounds\n"
-                                   "F5              Shadow map inspector");
+                                   "F5              Shadow map inspector\n"
+                                   "Esc             Quit");
         }
     }
     ImGui::End();
